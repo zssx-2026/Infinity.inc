@@ -1,0 +1,16 @@
+{
+  "name": "infinity-shell",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Infinity.Inc Electron shell - one window per application, wrapping the local interface the C++ program serves over loopback",
+  "main": "main.js",
+  "author": "Infinity.Inc",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "pack": "node build.mjs"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0"
+  }
+}

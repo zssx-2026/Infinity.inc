@@ -1,0 +1,9 @@
+﻿{
+    "exe":  "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\Infinity Cloud\\tools\\perf\\_after\\inc_after.exe",
+    "label":  "",
+    "token":  "present(len=93)",
+    "childArgs":  "gui",
+    "mem_privateWorkingSetMB":  3.87,
+    "mem_privateBytes64MB":  6.18,
+    "mem_workingSet64MB":  25.55
+}

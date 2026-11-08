@@ -1,0 +1,82 @@
+# Build outputs
+build/
+out/
+release-files/
+cpp/build/
+cpp/out/
+cpp/release/
+**/build/
+**/out/
+**/release-files/
+**/release/
+
+# Binaries and archives
+*.exe
+*.msi
+*.blob
+*.zip
+*.7z
+*.arc
+*.dll
+*.node
+
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Scratch and backups
+temp/
+**/temp/
+.download_temp/
+**/.download_temp/
+_recycle/
+recyle.bin/
+
+# Duplicate working copies
+InfinityPackageManager - 副本/
+dist/
+usertest/
+
+# Logs
+*.log
+!work/worklog.log
+
+# Task history logs: machine transcripts, not source
+history.txt
+**/history.txt
+history/
+**/history/
+
+# Session transcripts. Four files, ~141 MB, and none of them has ever made it
+# through the Git Data API - a 68 MB blob comes back 422 or 504, and because
+# the API push rebuilds the whole tree, one of them stalls every sync. They
+# are archived to the private backup Release instead.
+work/session-history/
+
+# Electron runtime and shell output
+shell/node_modules/
+shell/build/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.swp
+# --- never published: local toolchains, binary runtimes, retired builds ---
+Chormium/
+Python/
+work/chromium-trim/
+work/webview2/
+work/_retired-products/
+work/_retired-iim/
+work/_retired-*/
+work/archive/
+work/_append-segment/
+IPM Applications/
+ITB Tools/
+ITB Tools.retired-*/
+cpp/apps/int.retired-*/
+*.itbt
+%SystemDrive%/
+workitbt_sandbox.retired-*/
+work/_gitee-mirror/
+
