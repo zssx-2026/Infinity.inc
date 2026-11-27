@@ -1,0 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
+const here = path.join(process.env.LOCALAPPDATA, 'Programs', 'Infinity.Inc', 'Infinity Cloud', 'inc_shell');
+const name = 'inc_cli.exe';
+const out = [path.join(here, name), path.join(here, '..', name)];
+const root = path.join(process.env.LOCALAPPDATA, 'Programs', 'Infinity.Inc');
+out.push(path.join(root, 'Infinity Cloud', name));
+out.push(path.join(root, name));
+out.push(path.join(here, '..', '..', '..', '..', 'cpp', 'out', 'inc', name));
+out.push(path.join(here, '..', '..', '..', 'cpp', 'out', 'inc', name));
+for (const c of out) console.log((fs.existsSync(c) ? 'FOUND ' : 'no    ') + c);

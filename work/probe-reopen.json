@@ -1,0 +1,165 @@
+{
+  "dpr": 1.5,
+  "cssW": 1180,
+  "cssH": 752,
+  "screenW": 1280,
+  "screenH": 800,
+  "availH": 752,
+  "title": "InfinityViewer",
+  "origin": "infinity-shell://ui",
+  "lsKeys": "infinity-shell-state,infinity.history.v1",
+  "hasSession": false,
+  "tabCount": 1,
+  "apps": {
+    "inc": {
+      "name": "Infinity Cloud",
+      "url": "",
+      "installed": true
+    },
+    "ipm": {
+      "name": "InfinityPackageManager",
+      "url": "",
+      "installed": true
+    },
+    "int": {
+      "name": "Infinity Toolbox",
+      "url": "",
+      "installed": true
+    },
+    "ifm": {
+      "name": "Infinity File Manager",
+      "url": "",
+      "installed": false
+    }
+  },
+  "audioElements": 0,
+  "frameSrc": "",
+  "dlOpen": false,
+  "dlItems": 0,
+  "dlText": "还没有下载。粘贴一个地址，或让页面里的链接开始下载。",
+  "dlBadge": "0",
+  "menuVersion": "v1.0.0",
+  "homeSetting": "about:home",
+  "hostPill": "宿主 · bridge",
+  "ntpFooter": "",
+  "ntpNodes": 0,
+  "ntpFootNodes": 0,
+  "viewClasses": "view",
+  "keyProbe": {},
+  "histProbe": {},
+  "aboutProbe": {},
+  "pagesProbe": {
+    "pages": []
+  },
+  "sessionProbe": {},
+  "exitProbe": {},
+  "bodyText": "Infinity Cloud\nhttp://\nII\n侧栏\n应用\nINC\nInfinity 云\nITB\nInfinity 工具箱\nIIM\nInfinity 安装管",
+  "scaleFactor": 1.5,
+  "userData": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\probe-reopen-profile",
+  "sessionFile": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\probe-reopen-profile\\shell-session.json",
+  "bounds": {
+    "x": 50,
+    "y": 0,
+    "width": 1180,
+    "height": 752
+  },
+  "contentSize": [
+    1180,
+    752
+  ],
+  "reopenProbe": {
+    "steps": {
+      "initial": {
+        "count": 1,
+        "closed": [],
+        "max": 12
+      },
+      "opened": {
+        "count": 4,
+        "nodes": 4,
+        "urls": [
+          "http://127.0.0.1:7621/",
+          "http://127.0.0.1:59850/alpha.html",
+          "http://127.0.0.1:59850/beta.html",
+          "http://127.0.0.1:59850/gamma.html"
+        ]
+      },
+      "closedGamma": "ok",
+      "afterFirstClose": {
+        "count": 3,
+        "nodes": 4,
+        "closed": [
+          "http://127.0.0.1:59850/gamma.html"
+        ]
+      },
+      "closedBeta": "ok",
+      "afterSecondClose": {
+        "count": 2,
+        "closed": [
+          "http://127.0.0.1:59850/gamma.html",
+          "http://127.0.0.1:59850/beta.html"
+        ]
+      },
+      "keyPrevented": true,
+      "reopenedFirst": {
+        "count": 3,
+        "nodes": 3,
+        "urls": [
+          "http://127.0.0.1:7621/",
+          "http://127.0.0.1:59850/alpha.html",
+          "http://127.0.0.1:59850/beta.html"
+        ],
+        "activeUrl": "http://127.0.0.1:59850/beta.html",
+        "activeTitle": "Beta Notes",
+        "closed": [
+          "http://127.0.0.1:59850/gamma.html"
+        ],
+        "toast": "已重新打开：Beta Notes"
+      },
+      "reopenedSecond": {
+        "count": 4,
+        "urls": [
+          "http://127.0.0.1:7621/",
+          "http://127.0.0.1:59850/alpha.html",
+          "http://127.0.0.1:59850/beta.html",
+          "http://127.0.0.1:59850/gamma.html"
+        ],
+        "closed": [],
+        "toast": "已重新打开：Gamma Sheet"
+      },
+      "closedAlpha": "ok",
+      "beforeMenu": {
+        "count": 3,
+        "closed": [
+          "http://127.0.0.1:59850/alpha.html"
+        ]
+      },
+      "menuClicked": "ok",
+      "reopenedByMenu": {
+        "count": 4,
+        "urls": [
+          "http://127.0.0.1:7621/",
+          "http://127.0.0.1:59850/beta.html",
+          "http://127.0.0.1:59850/gamma.html",
+          "http://127.0.0.1:59850/alpha.html"
+        ],
+        "closed": []
+      },
+      "emptyStack": {
+        "count": 4,
+        "closed": [],
+        "toast": "没有可重新打开的标签页"
+      },
+      "capClosed": {
+        "clicked": 13,
+        "ids": 13
+      },
+      "capped": {
+        "closed": 12,
+        "max": 12,
+        "count": 4
+      }
+    },
+    "base": "http://127.0.0.1:59850"
+  }
+}

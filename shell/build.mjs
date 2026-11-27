@@ -103,6 +103,14 @@ function writeApp(dir, app) {
   const appDir = path.join(dir, 'resources', 'app');
   fs.mkdirSync(appDir, { recursive: true });
   fs.copyFileSync(path.join(HERE, 'main.js'), path.join(appDir, 'main.js'));
+  /* The chrome page and its bridge travel with the shell: without ui/ the
+   * window would have nothing to draw, and without preload.js it could not
+   * reach the window commands. */
+  fs.copyFileSync(path.join(HERE, 'preload.js'), path.join(appDir, 'preload.js'));
+  /* The download manager is required by main.js, so it must be staged too or
+   * the window dies on startup with MODULE_NOT_FOUND. */
+  fs.copyFileSync(path.join(HERE, 'downloads.js'), path.join(appDir, 'downloads.js'));
+  fs.cpSync(path.join(HERE, '..', 'work', 'webview2', 'ui'), path.join(appDir, 'ui'), { recursive: true });
   fs.writeFileSync(path.join(appDir, 'package.json'), JSON.stringify({
     name: 'infinity-shell',
     version: '1.0.0',
@@ -111,6 +119,28 @@ function writeApp(dir, app) {
     author: 'Infinity.Inc',
     license: 'MIT'
   }, null, 2), 'utf8');
+}
+
+/* The window cannot start without its own CLI: main.js spawns
+ * <prefix>_cli.exe --serve-ui from beside the executable and shows a fatal
+ * page when it is absent. Packaging staged the CLI, so a tree built by this
+ * script alone booted into "找不到 ..._cli.exe" - a build that produces an
+ * unrunnable tree is a defect, not a missing prerequisite. The compiled CLI
+ * lives in cpp/out/<product>/; stage it when it exists and say so when it
+ * does not, instead of shipping a window that can never open. */
+function stageCli(dir, name) {
+  const prefix = name.replace(/_gui$/, '');
+  const outRoot = path.join(HERE, '..', 'cpp', 'out');
+  const ext = '.exe';
+  /* inx is the admin build of inc, so its CLI sits in cpp/out/inc/; the other
+   * admin builds drop the trailing x to find their product directory. */
+  const dirName = prefix === 'inx' ? 'inc' : prefix.replace(/x$/, '');
+  const cand = path.join(outRoot, dirName, prefix + '_cli' + ext);
+  const src = fs.existsSync(cand) ? cand : null;
+  if (!src) { log('  cli  ' + name + '  MISSING (' + cand + ')'); return false; }
+  fs.copyFileSync(src, path.join(dir, prefix + '_cli' + ext));
+  log('  cli  ' + name + '  ' + fs.statSync(src).size + ' B');
+  return true;
 }
 
 function copyAs(srcDir, srcExe, newName, arch) {
@@ -124,8 +154,11 @@ function copyAs(srcDir, srcExe, newName, arch) {
   return dstDir;
 }
 
-/* Windows on three architectures, the same three the installers target. */
-export const ARCHES = ['x64', 'ia32', 'arm64'];
+/* Windows on three architectures, the same three the installers target.
+ * INC_SHELL_ARCHES narrows a run (for example x64) so a single-architecture
+ * release does not spend 600 MB of I/O staging shells nobody installs. */
+export const ARCHES = String(process.env.INC_SHELL_ARCHES || 'x64,ia32,arm64')
+  .split(',').map(function (s) { return s.trim(); }).filter(Boolean);
 
 function main() {
   const version = electronVersion();
@@ -143,7 +176,9 @@ function main() {
     const first = 'inc_gui';
     const base = path.join(OUT, first + '-win32-' + arch);
     fs.mkdirSync(base, { recursive: true });
-    execFileSync('unzip', ['-q', '-o', zip, '-d', base], { stdio: ['ignore', 'pipe', 'pipe'] });
+    /* Windows has no unzip, but it does ship bsdtar, which reads the zip the
+     * Electron runtime comes in. */
+    execFileSync('tar', ['-xf', zip, '-C', base], { stdio: ['ignore', 'pipe', 'pipe'] });
     fs.renameSync(path.join(base, 'electron.exe'), path.join(base, first + '.exe'));
     writeApp(base, TARGETS[0].app);
 
@@ -154,6 +189,9 @@ function main() {
         const exe = path.join(dir, name + '.exe');
         const size = fs.existsSync(exe) ? fs.statSync(exe).size : 0;
         log(name.padEnd(12) + arch.padEnd(6) + size + ' B');
+        /* The CLI travels with the window it serves, exactly where main.js
+         * looks for it (next to the executable). */
+        stageCli(dir, name);
         made.push({ name: name, arch: arch, dir: dir, exe: exe, app: t.app });
       }
     }

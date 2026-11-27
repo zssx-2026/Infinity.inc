@@ -1,0 +1,221 @@
+{
+  "blocks": [
+    {
+      "name": "pages",
+      "ranges": [
+        [
+          892,
+          1180
+        ]
+      ],
+      "exports": [
+        "buildInternal",
+        "buildProfile"
+      ],
+      "deps": [
+        "t",
+        "PROTOCOL",
+        "esc",
+        "settings",
+        "SEARCH_BASE",
+        "canWebview",
+        "saveSettings",
+        "historyLog",
+        "collections",
+        "clearHistory",
+        "saveCollection",
+        "removeCollection",
+        "restoreCollection",
+        "host",
+        "send",
+        "activeTab",
+        "hostOf",
+        "renderView",
+        "updateFavoriteButton",
+        "openUrl",
+        "toast",
+        "downloads",
+        "dlOpen"
+      ]
+    },
+    {
+      "name": "dialogs",
+      "ranges": [
+        [
+          1428,
+          1461
+        ],
+        [
+          1480,
+          1512
+        ]
+      ],
+      "exports": [
+        "toggleMenu",
+        "openDialog",
+        "closeDialog",
+        "renderHostInfo",
+        "setDevtools"
+      ],
+      "deps": [
+        "Icons",
+        "t",
+        "VERSION",
+        "PROTOCOL",
+        "$",
+        "$all",
+        "esc",
+        "settings",
+        "host",
+        "state",
+        "els",
+        "applyTheme",
+        "renderAboutRows",
+        "setSidebar",
+        "updateSessionInfo"
+      ]
+    },
+    {
+      "name": "playzone",
+      "ranges": [
+        [
+          2330,
+          2455
+        ]
+      ],
+      "exports": [
+        "pzById",
+        "pzActive",
+        "pzNewZone",
+        "pzLoad",
+        "pzSave",
+        "pzBroadcast",
+        "pzWireChannel",
+        "pzOpen",
+        "pzClose",
+        "pzToggle",
+        "pzRender",
+        "pzGuardText"
+      ],
+      "deps": [
+        "t",
+        "$",
+        "$all",
+        "esc",
+        "uid",
+        "els",
+        "toast",
+        "windowId",
+        "PZ_KEY",
+        "PZ_CHANNEL",
+        "PZ_PALETTE",
+        "playzone"
+      ]
+    },
+    {
+      "name": "downloads",
+      "ranges": [
+        [
+          2461,
+          2557
+        ]
+      ],
+      "exports": [
+        "dlCommand",
+        "dlOpen",
+        "dlClose",
+        "dlToggle",
+        "dlAddFromInput",
+        "dlBytes",
+        "dlRate",
+        "dlEta",
+        "dlRender",
+        "dlSnapshot"
+      ],
+      "deps": [
+        "Icons",
+        "t",
+        "esc",
+        "send",
+        "els",
+        "hostOf",
+        "toast",
+        "downloads"
+      ]
+    },
+    {
+      "name": "anim",
+      "ranges": [
+        [
+          2036,
+          2219
+        ]
+      ],
+      "exports": [
+        "startAnimDemo",
+        "writeAnimProbe",
+        "freezeAnim"
+      ],
+      "deps": [
+        "$",
+        "$all",
+        "esc",
+        "state",
+        "els",
+        "newTab",
+        "closeTab",
+        "showTab",
+        "TabAnim",
+        "renderTabs",
+        "boot"
+      ]
+    }
+  ],
+  "depUnion": [
+    "t",
+    "PROTOCOL",
+    "esc",
+    "settings",
+    "SEARCH_BASE",
+    "canWebview",
+    "saveSettings",
+    "historyLog",
+    "collections",
+    "clearHistory",
+    "saveCollection",
+    "removeCollection",
+    "restoreCollection",
+    "host",
+    "send",
+    "activeTab",
+    "hostOf",
+    "renderView",
+    "updateFavoriteButton",
+    "openUrl",
+    "toast",
+    "downloads",
+    "dlOpen",
+    "Icons",
+    "VERSION",
+    "$",
+    "$all",
+    "state",
+    "els",
+    "applyTheme",
+    "renderAboutRows",
+    "setSidebar",
+    "updateSessionInfo",
+    "uid",
+    "windowId",
+    "PZ_KEY",
+    "PZ_CHANNEL",
+    "PZ_PALETTE",
+    "playzone",
+    "newTab",
+    "closeTab",
+    "showTab",
+    "TabAnim",
+    "renderTabs",
+    "boot"
+  ]
+}

@@ -1,0 +1,134 @@
+{
+  "dpr": 1.5,
+  "cssW": 1180,
+  "cssH": 752,
+  "screenW": 1280,
+  "screenH": 800,
+  "availH": 752,
+  "title": "InfinityViewer",
+  "origin": "infinity-shell://ui",
+  "lsKeys": "infinity-shell-state,infinity.history.v1",
+  "hasSession": false,
+  "tabCount": 1,
+  "apps": {
+    "inc": {
+      "name": "Infinity Cloud",
+      "url": "",
+      "installed": true
+    },
+    "ipm": {
+      "name": "InfinityPackageManager",
+      "url": "",
+      "installed": true
+    },
+    "int": {
+      "name": "Infinity Toolbox",
+      "url": "",
+      "installed": true
+    },
+    "ifm": {
+      "name": "Infinity File Manager",
+      "url": "",
+      "installed": false
+    }
+  },
+  "audioElements": 0,
+  "frameSrc": "",
+  "dlOpen": false,
+  "dlItems": 0,
+  "dlText": "还没有下载。粘贴一个地址，或让页面里的链接开始下载。",
+  "dlBadge": "0",
+  "menuVersion": "v1.0.0",
+  "homeSetting": "about:home",
+  "hostPill": "宿主 · bridge",
+  "ntpFooter": "",
+  "ntpNodes": 0,
+  "ntpFootNodes": 0,
+  "viewClasses": "view",
+  "keyProbe": {},
+  "histProbe": {},
+  "aboutProbe": {},
+  "pagesProbe": {
+    "pages": []
+  },
+  "sessionProbe": {},
+  "exitProbe": {},
+  "bodyText": "Infinity Cloud\nhttp://\nII\n侧栏\n应用\nINC\nInfinity 云\nITB\nInfinity 工具箱\nIIM\nInfinity 安装管",
+  "scaleFactor": 1.5,
+  "userData": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\probe-uiactions-profile",
+  "sessionFile": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\probe-uiactions-profile\\shell-session.json",
+  "bounds": {
+    "x": 50,
+    "y": 0,
+    "width": 1180,
+    "height": 752
+  },
+  "contentSize": [
+    1180,
+    752
+  ],
+  "uiActions": {
+    "steps": {
+      "drag": {
+        "order0": [
+          "tab-1wol5",
+          "tab-afen7",
+          "tab-d3v5h"
+        ],
+        "mid": [
+          "tab-d3v5h",
+          "tab-1wol5",
+          "tab-afen7"
+        ],
+        "lastId": "tab-d3v5h"
+      },
+      "dragAfter": {
+        "state": [
+          "tab-d3v5h",
+          "tab-1wol5",
+          "tab-afen7"
+        ],
+        "dom": [
+          "tab-d3v5h",
+          "tab-1wol5",
+          "tab-afen7"
+        ]
+      },
+      "dialogOpen": {
+        "overlay": true,
+        "dialog": true
+      },
+      "sessionSave": {
+        "before": "尚未保存",
+        "saved": true,
+        "tabs": 3,
+        "activeId": "tab-d3v5h",
+        "info": "已保存 3 个标签 · 15:32:20"
+      },
+      "sessionClear": {
+        "cleared": true,
+        "info": "尚未保存"
+      },
+      "beforeReset": {
+        "clicked": true,
+        "locale": "en-US",
+        "lang": "en-US",
+        "theme": "light"
+      },
+      "reset": {
+        "locale": "zh-CN",
+        "themeMode": "dark",
+        "lang": "zh-CN",
+        "theme": "dark",
+        "home": "about:home",
+        "homeInput": "about:home",
+        "storeLocale": "zh-CN"
+      }
+    },
+    "urls": [
+      "http://127.0.0.1:54268/alpha.html",
+      "http://127.0.0.1:54268/beta.html",
+      "http://127.0.0.1:54268/gamma.html"
+    ]
+  }
+}

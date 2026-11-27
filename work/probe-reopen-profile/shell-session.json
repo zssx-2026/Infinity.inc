@@ -1,0 +1,40 @@
+{
+  "reason": "hidden",
+  "windowId": "win-7j4is",
+  "savedAt": 1794746072340,
+  "activeTabId": "tab-qcnao",
+  "tabs": [
+    {
+      "id": "tab-1g1go",
+      "url": "http://127.0.0.1:7621/",
+      "title": "Infinity Cloud",
+      "kind": "web",
+      "appId": null,
+      "frameUrl": "http://127.0.0.1:7621/"
+    },
+    {
+      "id": "tab-kymuo",
+      "url": "http://127.0.0.1:59850/beta.html",
+      "title": "Beta Notes",
+      "kind": "web",
+      "appId": null,
+      "frameUrl": "http://127.0.0.1:59850/beta.html"
+    },
+    {
+      "id": "tab-n4efa",
+      "url": "http://127.0.0.1:59850/gamma.html",
+      "title": "Gamma Sheet",
+      "kind": "web",
+      "appId": null,
+      "frameUrl": "http://127.0.0.1:59850/gamma.html"
+    },
+    {
+      "id": "tab-qcnao",
+      "url": "http://127.0.0.1:59850/alpha.html",
+      "title": "Alpha Report",
+      "kind": "web",
+      "appId": null,
+      "frameUrl": "http://127.0.0.1:59850/alpha.html"
+    }
+  ]
+}

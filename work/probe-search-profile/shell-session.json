@@ -1,0 +1,32 @@
+{
+  "reason": "hidden",
+  "windowId": "win-75wo8",
+  "savedAt": 1794727997834,
+  "activeTabId": "tab-dzinp",
+  "tabs": [
+    {
+      "id": "tab-1hsl7",
+      "url": "http://127.0.0.1:53092/alpha.html",
+      "title": "Alpha Report",
+      "kind": "web",
+      "appId": null,
+      "frameUrl": "http://127.0.0.1:53092/alpha.html"
+    },
+    {
+      "id": "tab-amjlc",
+      "url": "http://127.0.0.1:53092/beta.html",
+      "title": "Beta Notes",
+      "kind": "web",
+      "appId": null,
+      "frameUrl": "http://127.0.0.1:53092/beta.html"
+    },
+    {
+      "id": "tab-dzinp",
+      "url": "http://127.0.0.1:53092/needle-url.html",
+      "title": "Third Page",
+      "kind": "web",
+      "appId": null,
+      "frameUrl": "http://127.0.0.1:53092/needle-url.html"
+    }
+  ]
+}

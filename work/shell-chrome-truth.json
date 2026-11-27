@@ -1,0 +1,138 @@
+{
+  "dpr": 1.5,
+  "cssW": 1180,
+  "cssH": 752,
+  "screenW": 1280,
+  "screenH": 800,
+  "availH": 752,
+  "title": "InfinityViewer",
+  "origin": "infinity-shell://ui",
+  "lsKeys": "infinity-shell-state,infinity.history.v1",
+  "hasSession": false,
+  "tabCount": 3,
+  "apps": {
+    "inc": {
+      "name": "Infinity Cloud",
+      "url": "",
+      "installed": true
+    },
+    "ipm": {
+      "name": "InfinityPackageManager",
+      "url": "",
+      "installed": true
+    },
+    "int": {
+      "name": "Infinity Toolbox",
+      "url": "",
+      "installed": true
+    },
+    "ifm": {
+      "name": "Infinity File Manager",
+      "url": "",
+      "installed": false
+    }
+  },
+  "audioElements": 0,
+  "frameSrc": "",
+  "dlOpen": false,
+  "dlItems": 0,
+  "dlText": "还没有下载。粘贴一个地址，或让页面里的链接开始下载。",
+  "dlBadge": "0",
+  "menuVersion": "v1.0.0",
+  "homeSetting": "about:home",
+  "hostPill": "宿主 · bridge",
+  "ntpFooter": "InfinityViewer · Infinity.Inc 外壳|Chromium Trim",
+  "ntpNodes": 1,
+  "ntpFootNodes": 1,
+  "viewClasses": "view|view|view",
+  "keyProbe": {
+    "ctrlJOpens": true,
+    "ctrlJCloses": true,
+    "ctrlHKind": "history",
+    "ctrlHHistory": true
+  },
+  "histProbe": {
+    "rows": 2,
+    "count": "1 条",
+    "empty": false
+  },
+  "aboutProbe": {
+    "version": "v1.0.0",
+    "host": "bridge",
+    "hostTitle": "window.__INFINITY_HOST__.postMessage",
+    "apps": "INC · ITB · IIM",
+    "shell": "Electron · HTML/CSS/JS",
+    "visible": true
+  },
+  "pagesProbe": {
+    "pages": [
+      {
+        "url": "about:history",
+        "want": "history",
+        "kind": "history",
+        "internal": 1,
+        "rows": 1,
+        "title": "历史记录",
+        "views": 1
+      },
+      {
+        "url": "about:favorites",
+        "want": "favorites",
+        "kind": "favorites",
+        "internal": 1,
+        "rows": 4,
+        "title": "收藏夹",
+        "views": 1
+      },
+      {
+        "url": "about:collections",
+        "want": "collections",
+        "kind": "collections",
+        "internal": 1,
+        "rows": 0,
+        "title": "集锦",
+        "views": 1
+      },
+      {
+        "url": "about:profile",
+        "want": "profile",
+        "kind": "profile",
+        "internal": 1,
+        "rows": 0,
+        "title": "个人资料",
+        "views": 1
+      },
+      {
+        "url": "about:extensions",
+        "want": "extensions",
+        "kind": "extensions",
+        "internal": 1,
+        "rows": 6,
+        "title": "扩展",
+        "views": 1
+      }
+    ]
+  },
+  "sessionProbe": {},
+  "exitProbe": {
+    "sidebarOff": 1,
+    "visible": true,
+    "body": "将保存当前标签页；「启动时恢复会话」已关闭，下次启动不会自动恢复。",
+    "bodyEn": "The current tab list will be saved; “Restore session on launch” is off, so the next launch starts empty.",
+    "localeEn": "en-US"
+  },
+  "bodyText": "历史记录\n新建标签页\n历史记录\nII\n侧栏\n应用\nINC\nInfinity 云\nITB\nInfinity 工具箱\nIIM\nInfinity 安装管理器\nIFM\n",
+  "scaleFactor": 1.5,
+  "userData": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\probe-profile-fresh",
+  "sessionFile": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\probe-profile-fresh\\shell-session.json",
+  "bounds": {
+    "x": 50,
+    "y": 0,
+    "width": 1180,
+    "height": 752
+  },
+  "contentSize": [
+    1180,
+    752
+  ]
+}

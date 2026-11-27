@@ -1,0 +1,32 @@
+{
+  "reason": "hidden",
+  "windowId": "win-74d15",
+  "savedAt": 1794707271102,
+  "activeTabId": "tab-e0qji",
+  "tabs": [
+    {
+      "id": "tab-1fwbh",
+      "url": "about:history",
+      "title": "历史记录",
+      "kind": "history",
+      "appId": null,
+      "frameUrl": null
+    },
+    {
+      "id": "tab-bu6ki",
+      "url": "about:home",
+      "title": "新建标签页",
+      "kind": "ntp",
+      "appId": null,
+      "frameUrl": null
+    },
+    {
+      "id": "tab-e0qji",
+      "url": "about:history",
+      "title": "历史记录",
+      "kind": "history",
+      "appId": null,
+      "frameUrl": null
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+[
+ {
+  "id": "dmwhjgbqy2",
+  "seq": 2,
+  "url": "http://127.0.0.1:63520/small.bin",
+  "name": "small.bin",
+  "file": "C:\\Users\\REDMI\\Downloads\\InfinityViewer\\small (3).bin",
+  "total": 43500,
+  "received": 43500,
+  "status": "done",
+  "segments": null,
+  "error": null,
+  "createdAt": "2026-11-15T07:54:04.294Z"
+ }
+]

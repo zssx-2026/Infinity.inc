@@ -1,0 +1,252 @@
+{
+  "dpr": 1.5,
+  "cssW": 1180,
+  "cssH": 752,
+  "screenW": 1280,
+  "screenH": 800,
+  "availH": 752,
+  "title": "InfinityViewer",
+  "origin": "infinity-shell://ui",
+  "lsKeys": "infinity-shell-state,infinity.history.v1",
+  "hasSession": false,
+  "tabCount": 1,
+  "apps": {
+    "inc": {
+      "name": "Infinity Cloud",
+      "url": "",
+      "installed": true
+    },
+    "ipm": {
+      "name": "InfinityPackageManager",
+      "url": "",
+      "installed": true
+    },
+    "int": {
+      "name": "Infinity Toolbox",
+      "url": "",
+      "installed": true
+    },
+    "ifm": {
+      "name": "Infinity File Manager",
+      "url": "",
+      "installed": false
+    }
+  },
+  "audioElements": 0,
+  "frameSrc": "",
+  "dlOpen": false,
+  "dlItems": 0,
+  "dlText": "还没有下载。粘贴一个地址，或让页面里的链接开始下载。",
+  "dlBadge": "0",
+  "menuVersion": "v1.0.0",
+  "homeSetting": "about:home",
+  "hostPill": "宿主 · bridge",
+  "ntpFooter": "",
+  "ntpNodes": 0,
+  "ntpFootNodes": 0,
+  "viewClasses": "view",
+  "keyProbe": {},
+  "histProbe": {},
+  "aboutProbe": {},
+  "pagesProbe": {
+    "pages": []
+  },
+  "sessionProbe": {},
+  "exitProbe": {},
+  "bodyText": "Infinity Cloud\nhttp://\nII\n侧栏\n应用\nINC\nInfinity 云\nITB\nInfinity 工具箱\nIIM\nInfinity 安装管",
+  "scaleFactor": 1.5,
+  "userData": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\probe-downloads-profile",
+  "sessionFile": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\probe-downloads-profile\\shell-session.json",
+  "bounds": {
+    "x": 50,
+    "y": 0,
+    "width": 1180,
+    "height": 752
+  },
+  "contentSize": [
+    1180,
+    752
+  ],
+  "downloadsProbe": {
+    "steps": {
+      "open": {
+        "open": true,
+        "count": 0,
+        "status": "",
+        "received": 0,
+        "total": 0,
+        "file": "",
+        "name": "",
+        "btns": "",
+        "rows": 0,
+        "items": []
+      },
+      "started": {
+        "open": true,
+        "count": 1,
+        "status": "running",
+        "received": 2097152,
+        "total": 25165824,
+        "file": "C:\\Users\\REDMI\\Downloads\\InfinityViewer\\blob.bin",
+        "name": "blob.bin",
+        "btns": "pause,cancel,remove",
+        "rows": 1,
+        "items": [
+          {
+            "id": "dmwhjg8pk1",
+            "status": "running",
+            "received": 2097152,
+            "total": 25165824,
+            "file": "C:\\Users\\REDMI\\Downloads\\InfinityViewer\\blob.bin",
+            "name": "blob.bin"
+          }
+        ],
+        "diskBytes": 25165824
+      },
+      "pauseClick": {
+        "clicked": true
+      },
+      "paused": {
+        "open": true,
+        "count": 1,
+        "status": "paused",
+        "received": 3145728,
+        "total": 25165824,
+        "file": "C:\\Users\\REDMI\\Downloads\\InfinityViewer\\blob.bin",
+        "name": "blob.bin",
+        "btns": "resume,cancel,remove",
+        "rows": 1,
+        "items": [
+          {
+            "id": "dmwhjg8pk1",
+            "status": "paused",
+            "received": 3145728,
+            "total": 25165824,
+            "file": "C:\\Users\\REDMI\\Downloads\\InfinityViewer\\blob.bin",
+            "name": "blob.bin"
+          }
+        ],
+        "diskBytes": 25165824
+      },
+      "frozen": {
+        "open": true,
+        "count": 1,
+        "status": "paused",
+        "received": 3145728,
+        "total": 25165824,
+        "file": "C:\\Users\\REDMI\\Downloads\\InfinityViewer\\blob.bin",
+        "name": "blob.bin",
+        "btns": "resume,cancel,remove",
+        "rows": 1,
+        "items": [
+          {
+            "id": "dmwhjg8pk1",
+            "status": "paused",
+            "received": 3145728,
+            "total": 25165824,
+            "file": "C:\\Users\\REDMI\\Downloads\\InfinityViewer\\blob.bin",
+            "name": "blob.bin"
+          }
+        ],
+        "diskBytes": 25165824
+      },
+      "resumeClick": {
+        "clicked": true
+      },
+      "resumed": {
+        "open": true,
+        "count": 1,
+        "status": "running",
+        "received": 4718592,
+        "total": 25165824,
+        "file": "C:\\Users\\REDMI\\Downloads\\InfinityViewer\\blob.bin",
+        "name": "blob.bin",
+        "btns": "pause,cancel,remove",
+        "rows": 1,
+        "items": [
+          {
+            "id": "dmwhjg8pk1",
+            "status": "running",
+            "received": 4718592,
+            "total": 25165824,
+            "file": "C:\\Users\\REDMI\\Downloads\\InfinityViewer\\blob.bin",
+            "name": "blob.bin"
+          }
+        ],
+        "diskBytes": 25165824
+      },
+      "cancelClick": {
+        "clicked": true
+      },
+      "canceled": {
+        "open": true,
+        "count": 1,
+        "status": "canceled",
+        "received": 5242880,
+        "total": 25165824,
+        "file": "C:\\Users\\REDMI\\Downloads\\InfinityViewer\\blob.bin",
+        "name": "blob.bin",
+        "btns": "cancel,remove",
+        "rows": 1,
+        "items": [
+          {
+            "id": "dmwhjg8pk1",
+            "status": "canceled",
+            "received": 5242880,
+            "total": 25165824,
+            "file": "C:\\Users\\REDMI\\Downloads\\InfinityViewer\\blob.bin",
+            "name": "blob.bin"
+          }
+        ],
+        "diskBytes": -1,
+        "diskExists": false
+      },
+      "removeClick": {
+        "clicked": true
+      },
+      "removed": {
+        "open": true,
+        "count": 0,
+        "status": "",
+        "received": 0,
+        "total": 0,
+        "file": "",
+        "name": "",
+        "btns": "",
+        "rows": 0,
+        "items": []
+      },
+      "small": {
+        "open": true,
+        "count": 1,
+        "status": "done",
+        "received": 43500,
+        "total": 43500,
+        "file": "C:\\Users\\REDMI\\Downloads\\InfinityViewer\\small (3).bin",
+        "name": "small.bin",
+        "btns": "open,remove",
+        "rows": 1,
+        "items": [
+          {
+            "id": "dmwhjgbqy2",
+            "status": "done",
+            "received": 43500,
+            "total": 43500,
+            "file": "C:\\Users\\REDMI\\Downloads\\InfinityViewer\\small (3).bin",
+            "name": "small.bin"
+          }
+        ],
+        "diskBytes": 43500,
+        "sha": "e30755c47875ae827201db30c23532542b4dbe6f284ca37be9e6908f326124f6"
+      }
+    },
+    "bigBytes": 25165824,
+    "smallBytes": 43500,
+    "console": [],
+    "urls": {
+      "big": "http://127.0.0.1:63520/blob.bin",
+      "small": "http://127.0.0.1:63520/small.bin"
+    },
+    "smallShaExpected": "e30755c47875ae827201db30c23532542b4dbe6f284ca37be9e6908f326124f6"
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "dpr": 1.5,
+  "cssW": 1180,
+  "cssH": 752,
+  "screenW": 1280,
+  "screenH": 800,
+  "availH": 752,
+  "title": "InfinityViewer",
+  "origin": "infinity-shell://ui",
+  "lsKeys": "infinity-shell-session,infinity-shell-state,infinity.history.v1",
+  "hasSession": true,
+  "tabCount": 2,
+  "apps": {
+    "inc": {
+      "name": "Infinity Cloud",
+      "url": "",
+      "installed": true
+    },
+    "ipm": {
+      "name": "InfinityPackageManager",
+      "url": "",
+      "installed": false
+    },
+    "int": {
+      "name": "Infinity Toolbox",
+      "url": "",
+      "installed": false
+    },
+    "ifm": {
+      "name": "Infinity File Manager",
+      "url": "",
+      "installed": false
+    }
+  },
+  "audioElements": 0,
+  "frameSrc": "",
+  "dlOpen": false,
+  "dlItems": 0,
+  "dlText": "还没有下载。粘贴一个地址，或让页面里的链接开始下载。",
+  "dlBadge": "0",
+  "menuVersion": "v1.0.0",
+  "homeSetting": "about:home",
+  "hostPill": "宿主 · bridge",
+  "ntpFooter": "",
+  "ntpNodes": 0,
+  "ntpFootNodes": 0,
+  "viewClasses": "view",
+  "keyProbe": {},
+  "histProbe": {},
+  "aboutProbe": {},
+  "pagesProbe": {
+    "pages": []
+  },
+  "sessionProbe": {
+    "tabs": [
+      "web http://127.0.0.1:7621/",
+      "history about:history"
+    ],
+    "restored": 2,
+    "stored": true,
+    "restoreSetting": true,
+    "home": "http://127.0.0.1:7621/",
+    "localRaw": "{\"v\":1,\"windowId\":\"win-7l8f1\",\"savedAt\":1794715239358,\"activeTabId\":\"tab-9ys74\",\"home\":\"about:home\",\"tabs\":[{\"id\":\"tab-1ip42\",\"url\":\"http://127.0.0.1:7621/\",\"title\":\"Infinity Cloud\",\"kind\":\"web\",\"appId\":null,\"frameUrl\":\"http://127.0.0.1:7621/\"},{\"id\":\"tab-9ys74\",\"url\":\"about:history\",\"title\":\"历史记录\",\"kind\":\"history\",\"appId\":null,\"frameUrl\":null}]}"
+  },
+  "exitProbe": {},
+  "bodyText": "Infinity Cloud\n历史记录\nII\n侧栏\n应用\nINC\nInfinity 云\nITB\nInfinity 工具箱\nIIM\nInfinity 安装管理器\n",
+  "scaleFactor": 1.5,
+  "userData": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\qa-session-profile",
+  "sessionFile": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\qa-session-profile\\shell-session.json",
+  "bounds": {
+    "x": 50,
+    "y": 0,
+    "width": 1180,
+    "height": 752
+  },
+  "contentSize": [
+    1180,
+    752
+  ]
+}

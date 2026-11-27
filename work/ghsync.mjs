@@ -107,11 +107,12 @@ function newestReleaseDir() {
 const RELEASE_DIR = process.env.INC_RELEASE
   ? DIR + '/cpp/release/' + process.env.INC_RELEASE
   : newestReleaseDir();
-/* v1.0pre4 ships six C++ installers as separate application repos; keep this
- * list in step with cpp/release/<version>/release-assets.json. InfinityServer
- * is a product of its own and is released separately from these C++ installers. */
-const EXPECTED_REPOS = ['Infinity-Cloud', 'Infinity-File-Manager', 'InfinityPackageManager', 'Infinity-Installer-Manager', 'Infinity-Toolbox', 'Infinity-Games'];
-const EXPECTED_APPS = ['inc', 'ifm', 'ipm', 'iim', 'itb', 'ig'];
+/* The current release ships three C++ installers as separate application
+ * repos; keep this list in step with cpp/tools/manifest.mjs and
+ * cpp/release/<version>/release-assets.json. InfinityServer and InfinityStudio
+ * are products of their own and are released separately from these C++ installers. */
+const EXPECTED_REPOS = ['Infinity-Cloud', 'InfinityPackageManager', 'Infinity-Toolbox'];
+const EXPECTED_APPS = ['inc', 'ipm', 'int'];
 const RELEASE_PROBLEMS = [];
 function problem(m) { RELEASE_PROBLEMS.push(m); }
 function sha256File(file) {
@@ -252,8 +253,9 @@ function staleFindings() {
 
 /* The Node-era installers that used to be listed here (an older pre-N tag,
  * under InfinityPackageManager/build/setup and the three product source
- * trees) no longer exist on disk: the C++ rewrite ships exactly six win64
- * NSIS installers in cpp/release/<version>, and README.md points at those.
+ * trees) no longer exist on disk: the C++ rewrite ships three win64 NSIS
+ * installers (plus same-directory portable zips that are not catalogue assets)
+ * in cpp/release/<version>, and README.md points at those.
  * The publishable asset list is therefore the validated C++ manifest above
  * and nothing else, so no stale release number is referenced anywhere. */
 
@@ -271,14 +273,11 @@ function staleFindings() {
  * repository. The page keeps one copy of each installer, about 1.8 MiB for
  * the whole suite.
  *
- * `application-inc` held the Node v0.1 build of Infinity Cloud. The current
- * C++ rewrite of all six applications takes the page over rather than sitting
- * next to a build nothing else references any more, so the page always names
- * exactly the release in cpp/release/<version>.
+ * `application-inc` names exactly the release in cpp/release/<version>:
+ * nothing else stays on the page.
  */
 const CATALOG_REPO = 'applications';
 const CATALOG_TAG = 'application-inc';
-const CATALOG_OBSOLETE = /^InfinityCloud_v0\.1_.*\.(exe|msi)$/;
 
 function stamp() { return new Date().toISOString(); }
 
@@ -554,15 +553,16 @@ async function publishCatalog() {
     log('catalog: created ' + CATALOG_TAG);
   }
 
-  const lines = [];
   const expected = [];
   let missing = false;
   for (const a of CPP_ASSETS) {
     if (!fs.existsSync(a.file)) { done.push(a.name + ' -> missing file'); missing = true; continue; }
-    lines.push(a.catalogAsset);
     expected.push({ name: a.name, size: fs.statSync(a.file).size });
   }
-  const manifest = lines.join('\n') + '\n';
+  /* The catalogue file is the one on disk (work/nametxt-cross.mjs, CRLF) and is
+   * uploaded as-is, so the page and the checkout cannot drift apart. */
+  const nameFile = RELEASE_DIR + '/name.txt';
+  const nameBytes = fs.statSync(nameFile).size;
 
   /*
    * The page is rewritten only when it is not already the page we would write.
@@ -573,7 +573,7 @@ async function publishCatalog() {
   const same = !missing && expected.every(function (e) {
     const a = have.find(function (x) { return x.name === e.name; });
     return a && a.size === e.size;
-  }) && have.some(function (x) { return x.name === 'name.txt' && x.size === Buffer.byteLength(manifest); });
+  }) && have.some(function (x) { return x.name === 'name.txt' && x.size === nameBytes; });
   if (same) return ['catalogue -> already current'];
 
   /*
@@ -582,9 +582,8 @@ async function publishCatalog() {
    * downloads that 404.
    */
   for (const a of have) {
-    const obsolete = CATALOG_OBSOLETE.test(a.name);
     const replacing = CPP_ASSETS.some(function (x) { return x.name === a.name; });
-    if (!obsolete && !replacing && a.name !== 'name.txt') continue;
+    if (replacing || a.name === 'name.txt') continue;
     const del = await api('DELETE', '/repos/' + OWNER + '/' + CATALOG_REPO + '/releases/assets/' + a.id);
     if (del.status === 204 || del.status === 200) log('catalog: removed ' + a.name);
     else done.push(a.name + ' -> could not clear (' + del.status + ')');
@@ -595,12 +594,7 @@ async function publishCatalog() {
     done.push(a.name + ' -> ' + uploadAsset(CATALOG_REPO, rel.id, a.file, a.name));
   }
 
-  /* The file the page is generated from. It already holds exactly these
-   * lines, so it is only rewritten when something changed; cpp/release is not
-   * tracked: it is a build artifact. */
-  const tmp = RELEASE_DIR + '/name.txt';
-  if (fs.readFileSync(tmp, 'utf8') !== manifest) fs.writeFileSync(tmp, manifest, 'utf8');
-  done.push('name.txt -> ' + uploadAsset(CATALOG_REPO, rel.id, tmp, 'name.txt'));
+  done.push('name.txt -> ' + uploadAsset(CATALOG_REPO, rel.id, nameFile, 'name.txt'));
   return done;
 }
 
@@ -739,12 +733,11 @@ async function dryRun() {
     problem('catalogue ' + CATALOG_TAG + ': lookup HTTP ' + g.status);
   } else {
     const have = g.data.assets || [];
-    const manifestBytes = Buffer.byteLength(CATALOG_LINES.join('\n') + '\n');
+    const manifestBytes = fs.statSync(RELEASE_DIR + '/name.txt').size;
     const wanted = function (n) { return CPP_ASSETS.find(function (a) { return a.name === n; }); };
     const wouldDelete = [];
     for (const x of have) {
       const expect = wanted(x.name);
-      if (CATALOG_OBSOLETE.test(x.name)) { wouldDelete.push(x.name); continue; }
       if (x.name === 'name.txt') {
         /*
          * Size alone is not evidence: the pre5 manifest and the pre4 one on the page are
@@ -758,7 +751,7 @@ async function dryRun() {
         else log('catalogue name.txt: same size (' + x.size + ' B), page reports no digest -> compared at publish time');
         continue;
       }
-      if (!expect) { log('catalogue: keeps foreign asset ' + x.name + ' (' + x.size + ' B) -> untouched'); continue; }
+      if (!expect) { wouldDelete.push(x.name); continue; }
       if (x.size !== fs.statSync(expect.file).size) wouldDelete.push(x.name);
     }
     const missing = CPP_ASSETS.filter(function (a) {

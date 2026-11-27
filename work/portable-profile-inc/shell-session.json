@@ -1,0 +1,16 @@
+{
+  "reason": "hidden",
+  "windowId": "win-76sc5",
+  "savedAt": 1794747314093,
+  "activeTabId": "tab-16mi8",
+  "tabs": [
+    {
+      "id": "tab-16mi8",
+      "url": "http://127.0.0.1:7622/",
+      "title": "Infinity Cloud",
+      "kind": "web",
+      "appId": "cloud",
+      "frameUrl": "http://127.0.0.1:7622/"
+    }
+  ]
+}

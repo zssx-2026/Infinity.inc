@@ -1,0 +1,226 @@
+{
+  "dpr": 1.5,
+  "cssW": 1180,
+  "cssH": 752,
+  "screenW": 1280,
+  "screenH": 800,
+  "availH": 752,
+  "title": "InfinityViewer",
+  "origin": "infinity-shell://ui",
+  "lsKeys": "infinity-shell-session,infinity-shell-state,infinity.collections.v1,infinity.history.v1",
+  "hasSession": true,
+  "tabCount": 1,
+  "apps": {
+    "inc": {
+      "name": "Infinity Cloud",
+      "url": "",
+      "installed": true
+    },
+    "ipm": {
+      "name": "InfinityPackageManager",
+      "url": "",
+      "installed": true
+    },
+    "int": {
+      "name": "Infinity Toolbox",
+      "url": "",
+      "installed": true
+    },
+    "ifm": {
+      "name": "Infinity File Manager",
+      "url": "",
+      "installed": false
+    }
+  },
+  "audioElements": 0,
+  "frameSrc": "",
+  "dlOpen": false,
+  "dlItems": 1,
+  "dlText": "probe.bin已完成6.0 MB / 6.0 MB打开位置移除",
+  "dlBadge": "0",
+  "menuVersion": "v1.0.0",
+  "homeSetting": "about:home",
+  "hostPill": "宿主 · bridge",
+  "ntpFooter": "",
+  "ntpNodes": 0,
+  "ntpFootNodes": 0,
+  "viewClasses": "view",
+  "keyProbe": {},
+  "histProbe": {},
+  "aboutProbe": {},
+  "pagesProbe": {
+    "pages": []
+  },
+  "sessionProbe": {},
+  "exitProbe": {},
+  "bodyText": "扩展\nII\n侧栏\n应用\nINC\nInfinity 云\nITB\nInfinity 工具箱\nIIM\nInfinity 安装管理器\nIFM\nInfinity 文件管理",
+  "scaleFactor": 1.5,
+  "userData": "C:\\Users\\REDMI\\AppData\\Roaming\\infinity-shell",
+  "sessionFile": "C:\\Users\\REDMI\\AppData\\Roaming\\infinity-shell\\shell-session.json",
+  "bounds": {
+    "x": 50,
+    "y": 0,
+    "width": 1180,
+    "height": 752
+  },
+  "contentSize": [
+    1180,
+    752
+  ],
+  "partsProbe": {
+    "steps": [
+      {
+        "step": "boot",
+        "v": {
+          "loaded": [
+            "dialogs",
+            "downloads",
+            "pages",
+            "playzone"
+          ],
+          "pending": [],
+          "scripts": [
+            "dialogs.js",
+            "downloads.js",
+            "pages.js",
+            "playzone.js"
+          ],
+          "partError": null,
+          "waiting": 0,
+          "internal": 1,
+          "dlOpen": false,
+          "menuOpen": false,
+          "pzOpen": false,
+          "core": true,
+          "errs": []
+        }
+      },
+      {
+        "step": "history",
+        "v": {
+          "loaded": [
+            "dialogs",
+            "downloads",
+            "pages",
+            "playzone"
+          ],
+          "pending": [],
+          "scripts": [
+            "dialogs.js",
+            "downloads.js",
+            "pages.js",
+            "playzone.js"
+          ],
+          "partError": null,
+          "waiting": 0,
+          "internal": 1,
+          "dlOpen": false,
+          "menuOpen": false,
+          "pzOpen": false,
+          "core": true,
+          "errs": []
+        }
+      },
+      {
+        "step": "dlclick",
+        "v": {
+          "ok": true,
+          "hidden": false
+        }
+      },
+      {
+        "step": "downloads",
+        "v": {
+          "loaded": [
+            "dialogs",
+            "downloads",
+            "pages",
+            "playzone"
+          ],
+          "pending": [],
+          "scripts": [
+            "dialogs.js",
+            "downloads.js",
+            "pages.js",
+            "playzone.js"
+          ],
+          "partError": null,
+          "waiting": 0,
+          "internal": 1,
+          "dlOpen": true,
+          "menuOpen": false,
+          "pzOpen": false,
+          "core": true,
+          "errs": []
+        }
+      },
+      {
+        "step": "menuclick",
+        "v": {
+          "ok": true,
+          "hidden": false
+        }
+      },
+      {
+        "step": "menu",
+        "v": {
+          "loaded": [
+            "dialogs",
+            "downloads",
+            "pages",
+            "playzone"
+          ],
+          "pending": [],
+          "scripts": [
+            "dialogs.js",
+            "downloads.js",
+            "pages.js",
+            "playzone.js"
+          ],
+          "partError": null,
+          "waiting": 0,
+          "internal": 1,
+          "dlOpen": true,
+          "menuOpen": true,
+          "pzOpen": false,
+          "core": true,
+          "errs": []
+        }
+      },
+      {
+        "step": "pzclick",
+        "v": {
+          "ok": true,
+          "hidden": false
+        }
+      },
+      {
+        "step": "playzone",
+        "v": {
+          "loaded": [
+            "dialogs",
+            "downloads",
+            "pages",
+            "playzone"
+          ],
+          "pending": [],
+          "scripts": [
+            "dialogs.js",
+            "downloads.js",
+            "pages.js",
+            "playzone.js"
+          ],
+          "partError": null,
+          "waiting": 0,
+          "internal": 1,
+          "dlOpen": true,
+          "menuOpen": false,
+          "pzOpen": true,
+          "core": true,
+          "errs": []
+        }
+      }
+    ],
+    "errors": []
+  }
+}

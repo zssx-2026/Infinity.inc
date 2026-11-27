@@ -1,0 +1,233 @@
+{
+  "port": 59687,
+  "size": 33554432,
+  "name": "ours.bin",
+  "summary": {
+    "size": 33554432,
+    "total": 9,
+    "rangeRequests": 8,
+    "headRequests": 1,
+    "plainRequests": 0,
+    "uniqueConnections": 10,
+    "burstFirst4s": 8,
+    "minSeg": 4194304,
+    "maxSeg": 33554432,
+    "medianSeg": 8388608,
+    "userAgents": [
+      "InfinityViewer/1.0 (download manager)"
+    ],
+    "acceptEncoding": [
+      "identity"
+    ],
+    "segments": [
+      {
+        "start": 0,
+        "len": 33554432,
+        "t": 253,
+        "ua": "InfinityViewer/1.0 (download manager)"
+      },
+      {
+        "start": 16777216,
+        "len": 16777216,
+        "t": 266,
+        "ua": "InfinityViewer/1.0 (download manager)"
+      },
+      {
+        "start": 8388608,
+        "len": 8388608,
+        "t": 272,
+        "ua": "InfinityViewer/1.0 (download manager)"
+      },
+      {
+        "start": 25165824,
+        "len": 8388608,
+        "t": 281,
+        "ua": "InfinityViewer/1.0 (download manager)"
+      },
+      {
+        "start": 4194304,
+        "len": 4194304,
+        "t": 286,
+        "ua": "InfinityViewer/1.0 (download manager)"
+      },
+      {
+        "start": 20971520,
+        "len": 4194304,
+        "t": 288,
+        "ua": "InfinityViewer/1.0 (download manager)"
+      },
+      {
+        "start": 12582912,
+        "len": 4194304,
+        "t": 293,
+        "ua": "InfinityViewer/1.0 (download manager)"
+      },
+      {
+        "start": 29360128,
+        "len": 4194304,
+        "t": 296,
+        "ua": "InfinityViewer/1.0 (download manager)"
+      }
+    ]
+  },
+  "requests": [
+    {
+      "n": 1,
+      "t": 230,
+      "method": "HEAD",
+      "url": "/ours.bin",
+      "range": "",
+      "ua": "InfinityViewer/1.0 (download manager)",
+      "conn": "keep-alive",
+      "accept": "",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "",
+      "ifrange": ""
+    },
+    {
+      "n": 2,
+      "t": 253,
+      "method": "GET",
+      "url": "/ours.bin",
+      "range": "bytes=0-33554431",
+      "ua": "InfinityViewer/1.0 (download manager)",
+      "conn": "keep-alive",
+      "accept": "",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "",
+      "ifrange": "",
+      "start": 0,
+      "end": 33554431,
+      "len": 33554432,
+      "status": 206
+    },
+    {
+      "n": 3,
+      "t": 266,
+      "method": "GET",
+      "url": "/ours.bin",
+      "range": "bytes=16777216-33554431",
+      "ua": "InfinityViewer/1.0 (download manager)",
+      "conn": "keep-alive",
+      "accept": "",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "",
+      "ifrange": "",
+      "start": 16777216,
+      "end": 33554431,
+      "len": 16777216,
+      "status": 206
+    },
+    {
+      "n": 4,
+      "t": 272,
+      "method": "GET",
+      "url": "/ours.bin",
+      "range": "bytes=8388608-16777215",
+      "ua": "InfinityViewer/1.0 (download manager)",
+      "conn": "keep-alive",
+      "accept": "",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "",
+      "ifrange": "",
+      "start": 8388608,
+      "end": 16777215,
+      "len": 8388608,
+      "status": 206
+    },
+    {
+      "n": 5,
+      "t": 281,
+      "method": "GET",
+      "url": "/ours.bin",
+      "range": "bytes=25165824-33554431",
+      "ua": "InfinityViewer/1.0 (download manager)",
+      "conn": "keep-alive",
+      "accept": "",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "",
+      "ifrange": "",
+      "start": 25165824,
+      "end": 33554431,
+      "len": 8388608,
+      "status": 206
+    },
+    {
+      "n": 6,
+      "t": 286,
+      "method": "GET",
+      "url": "/ours.bin",
+      "range": "bytes=4194304-8388607",
+      "ua": "InfinityViewer/1.0 (download manager)",
+      "conn": "keep-alive",
+      "accept": "",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "",
+      "ifrange": "",
+      "start": 4194304,
+      "end": 8388607,
+      "len": 4194304,
+      "status": 206
+    },
+    {
+      "n": 7,
+      "t": 288,
+      "method": "GET",
+      "url": "/ours.bin",
+      "range": "bytes=20971520-25165823",
+      "ua": "InfinityViewer/1.0 (download manager)",
+      "conn": "keep-alive",
+      "accept": "",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "",
+      "ifrange": "",
+      "start": 20971520,
+      "end": 25165823,
+      "len": 4194304,
+      "status": 206
+    },
+    {
+      "n": 8,
+      "t": 293,
+      "method": "GET",
+      "url": "/ours.bin",
+      "range": "bytes=12582912-16777215",
+      "ua": "InfinityViewer/1.0 (download manager)",
+      "conn": "keep-alive",
+      "accept": "",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "",
+      "ifrange": "",
+      "start": 12582912,
+      "end": 16777215,
+      "len": 4194304,
+      "status": 206
+    },
+    {
+      "n": 9,
+      "t": 296,
+      "method": "GET",
+      "url": "/ours.bin",
+      "range": "bytes=29360128-33554431",
+      "ua": "InfinityViewer/1.0 (download manager)",
+      "conn": "keep-alive",
+      "accept": "",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "",
+      "ifrange": "",
+      "start": 29360128,
+      "end": 33554431,
+      "len": 4194304,
+      "status": 206
+    }
+  ]
+}

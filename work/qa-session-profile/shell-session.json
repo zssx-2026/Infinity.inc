@@ -1,0 +1,24 @@
+{
+  "reason": "hidden",
+  "windowId": "win-9kqzy",
+  "savedAt": 1794715275201,
+  "activeTabId": "tab-2ah92",
+  "tabs": [
+    {
+      "id": "tab-156a2",
+      "url": "http://127.0.0.1:7621/",
+      "title": "Infinity Cloud",
+      "kind": "web",
+      "appId": null,
+      "frameUrl": "http://127.0.0.1:7621/"
+    },
+    {
+      "id": "tab-2ah92",
+      "url": "inc://toolbox",
+      "title": "Infinity 工具箱",
+      "kind": "app",
+      "appId": "toolbox",
+      "frameUrl": null
+    }
+  ]
+}

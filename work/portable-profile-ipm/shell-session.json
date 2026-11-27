@@ -1,0 +1,16 @@
+{
+  "reason": "hidden",
+  "windowId": "win-7e2nl",
+  "savedAt": 1795693470522,
+  "activeTabId": "tab-11937",
+  "tabs": [
+    {
+      "id": "tab-11937",
+      "url": "http://127.0.0.1:7633/",
+      "title": "InfinityPackageManager",
+      "kind": "web",
+      "appId": "installer",
+      "frameUrl": "http://127.0.0.1:7633/"
+    }
+  ]
+}

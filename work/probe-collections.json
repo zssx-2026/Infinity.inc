@@ -1,0 +1,150 @@
+{
+  "dpr": 1.5,
+  "cssW": 1180,
+  "cssH": 752,
+  "screenW": 1280,
+  "screenH": 800,
+  "availH": 752,
+  "title": "InfinityViewer",
+  "origin": "infinity-shell://ui",
+  "lsKeys": "infinity-shell-state,infinity.history.v1",
+  "hasSession": false,
+  "tabCount": 1,
+  "apps": {
+    "inc": {
+      "name": "Infinity Cloud",
+      "url": "",
+      "installed": true
+    },
+    "ipm": {
+      "name": "InfinityPackageManager",
+      "url": "",
+      "installed": true
+    },
+    "int": {
+      "name": "Infinity Toolbox",
+      "url": "",
+      "installed": true
+    },
+    "ifm": {
+      "name": "Infinity File Manager",
+      "url": "",
+      "installed": false
+    }
+  },
+  "audioElements": 0,
+  "frameSrc": "",
+  "dlOpen": false,
+  "dlItems": 0,
+  "dlText": "还没有下载。粘贴一个地址，或让页面里的链接开始下载。",
+  "dlBadge": "0",
+  "menuVersion": "v1.0.0",
+  "homeSetting": "about:home",
+  "hostPill": "宿主 · bridge",
+  "ntpFooter": "",
+  "ntpNodes": 0,
+  "ntpFootNodes": 0,
+  "viewClasses": "view",
+  "keyProbe": {},
+  "histProbe": {},
+  "aboutProbe": {},
+  "pagesProbe": {
+    "pages": []
+  },
+  "sessionProbe": {},
+  "exitProbe": {},
+  "bodyText": "Infinity Cloud\nhttp://\nII\n侧栏\n应用\nINC\nInfinity 云\nITB\nInfinity 工具箱\nIIM\nInfinity 安装管",
+  "scaleFactor": 1.5,
+  "userData": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\probe-collections-profile",
+  "sessionFile": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\probe-collections-profile\\shell-session.json",
+  "bounds": {
+    "x": 50,
+    "y": 0,
+    "width": 1180,
+    "height": 752
+  },
+  "contentSize": [
+    1180,
+    752
+  ],
+  "collectionsProbe": {
+    "steps": [
+      {
+        "step": "cleared",
+        "left": 0
+      },
+      {
+        "step": "save-clicked",
+        "result": "ok"
+      },
+      {
+        "step": "saved",
+        "count": 1,
+        "names": [
+          "2026/11/15 19:41:45"
+        ],
+        "tabs": [
+          2
+        ],
+        "rows": 1,
+        "rowTitles": [
+          "2026/11/15 19:41:45"
+        ]
+      },
+      {
+        "step": "rename-clicked",
+        "result": "ok"
+      },
+      {
+        "step": "editor-open",
+        "editing": true,
+        "value": "2026/11/15 19:41:45"
+      },
+      {
+        "step": "rename-committed",
+        "result": "ok"
+      },
+      {
+        "step": "renamed",
+        "names": [
+          "Probe Collection"
+        ],
+        "rows": 1,
+        "rowTitles": [
+          "Probe Collection"
+        ]
+      },
+      {
+        "step": "api-agrees",
+        "name": "Probe Collection"
+      },
+      {
+        "step": "after-reload",
+        "names": [
+          "Probe Collection"
+        ]
+      },
+      {
+        "step": "row-after-reload",
+        "rows": 2,
+        "rowTitles": [
+          "Probe Collection",
+          "Probe Collection"
+        ]
+      },
+      {
+        "step": "empty-rejected",
+        "names": [
+          "Probe Collection"
+        ],
+        "toast": "名字不能为空"
+      },
+      {
+        "step": "deleted",
+        "count": 0,
+        "rows": 0
+      }
+    ],
+    "base": "http://127.0.0.1:54911"
+  }
+}

@@ -14,6 +14,8 @@
  * Build: see build.ps1 (MinGW-w64 gcc, C mode; WebView2.h is MIDL C bindings).
  */
 #define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <objbase.h>
 #include <stdio.h>
@@ -43,6 +45,16 @@ typedef struct {
   wchar_t runtimeVersion[128];
   wchar_t theme[16];
   wchar_t error[1024];
+  /* Shell mode: the host owns the product window, so it can start the app's UI
+   * server itself (--spawn/--port), stay on screen until the user closes it
+   * (--show) and carry the product name in the title (--title). */
+  wchar_t title[MAXP];
+  wchar_t spawnExe[MAXP];
+  wchar_t spawnArgs[1024];
+  wchar_t appName[64];
+  HANDLE job;
+  int port, waitMs;
+  int show, interactive;
   int width, height, holdMs, timeoutMs;
   int ok;
 
@@ -53,6 +65,12 @@ typedef struct {
   wchar_t probeJson[8192];
   wchar_t bridge[4096];
   int bridgeCount;
+  /* Window protocol: the shell draws the only chrome the user sees, so its
+   * buttons post shell.window and the host is the side that can move a real
+   * window. Every action is applied here and recorded for the probe report. */
+  wchar_t winLog[1024];
+  int winAcks;
+  int msgTest, msgTestDone;
 } Host;
 
 static Host g;
@@ -123,6 +141,100 @@ static void jsonEscape(wchar_t *dst, size_t cap, const wchar_t *src) {
     else dst[o++] = *p;
   }
   dst[o] = 0;
+}
+
+/* Pull one string field out of a small flat JSON object. The host reads a
+ * single value per message, so a scan beats carrying a parser here. */
+static int jsonStr(const wchar_t *json, const wchar_t *key, wchar_t *out, size_t cap) {
+  wchar_t pat[64];
+  const wchar_t *p;
+  size_t i = 0;
+  if (!out || !cap) return 0;
+  out[0] = 0;
+  if (!json || !key || !key[0]) return 0;
+  _snwprintf(pat, 64, L"\"%ls\":\"", key);
+  p = wcsstr(json, pat);
+  if (!p) return 0;
+  p += wcslen(pat);
+  while (*p && *p != L'\"' && i + 1 < cap) out[i++] = *p++;
+  out[i] = 0;
+  return 1;
+}
+
+/* A boolean field in a small flat JSON object (jsonStr only reads strings). */
+static int jsonBool(const wchar_t *json, const wchar_t *key, int dflt) {
+  wchar_t pat[64];
+  const wchar_t *p;
+  if (!json || !key || !key[0]) return dflt;
+  _snwprintf(pat, 64, L"\"%ls\":", key);
+  p = wcsstr(json, pat);
+  if (!p) return dflt;
+  p += wcslen(pat);
+  while (*p == L' ') p++;
+  if (!wcsncmp(p, L"true", 4)) return 1;
+  if (!wcsncmp(p, L"false", 5)) return 0;
+  return dflt;
+}
+
+static int dirExistsW(const wchar_t *p) {
+  DWORD a = GetFileAttributesW(p);
+  return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+/* Which products the installers actually put on this machine. The page labels a
+ * card "not installed" from this answer instead of letting the click fail, so
+ * the list has to come from the disk, not from a constant. */
+static void appsJson(wchar_t *out, size_t cap) {
+  static const struct { const wchar_t *prefix, *dir; } P[] = {
+    {L"inc", L"Infinity Cloud"},
+    {L"ipm", L"InfinityPackageManager"},
+    {L"int", L"InfinityToolbox"},
+    {L"ifm", L"InfinityFileManager"},
+  };
+  wchar_t local[MAXP], root[MAXP];
+  size_t o = 0;
+  DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAXP);
+  if (!n || n >= MAXP) local[0] = 0;
+  joinW(root, MAXP, local, L"Programs\\Infinity.Inc");
+  out[0] = 0;
+  for (size_t i = 0; i < sizeof(P) / sizeof(P[0]); i++) {
+    wchar_t d[MAXP], one[128];
+    joinW(d, MAXP, root, P[i].dir);
+    _snwprintf(one, 128, L"%ls\"%ls\":{\"installed\":%ls}",
+               o ? L"," : L"", P[i].prefix,
+               dirExistsW(d) ? L"true" : L"false");
+    one[127] = 0;
+    if (o + wcslen(one) + 1 < cap) { wcscat(out, one); o += wcslen(one); }
+  }
+}
+
+/* A second window is a second host process pointed at the same UI server: the
+ * page asks for it from its own tab-strip menu, so the child must not start a
+ * second server (--spawn/--port are deliberately left out). */
+static void newWindow(void) {
+  wchar_t exe[MAXP], cmd[3 * MAXP];
+  STARTUPINFOW si;
+  PROCESS_INFORMATION pi;
+  if (!g.url[0]) return;
+  GetModuleFileNameW(NULL, exe, MAXP);
+  if (g.userData[0]) {
+    _snwprintf(cmd, 3 * MAXP, L"\"%ls\" \"--url=%ls\" --show --width=%d --height=%d \"--user-data=%ls\"",
+               exe, g.url, g.width ? g.width : 1280, g.height ? g.height : 800, g.userData);
+  } else {
+    _snwprintf(cmd, 3 * MAXP, L"\"%ls\" \"--url=%ls\" --show --width=%d --height=%d",
+               exe, g.url, g.width ? g.width : 1280, g.height ? g.height : 800);
+  }
+  cmd[3 * MAXP - 1] = 0;
+  memset(&si, 0, sizeof(si));
+  si.cb = sizeof(si);
+  memset(&pi, 0, sizeof(pi));
+  if (CreateProcessW(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+    logLine(L"[host] shell.window new -> pid %lu", (unsigned long)pi.dwProcessId);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+  } else {
+    logLine(L"[host] shell.window new failed err=%lu", (unsigned long)GetLastError());
+  }
 }
 
 /* ---------- WebView2EnvironmentOptions (own Chromium switches) ---------- */
@@ -258,6 +370,8 @@ static void writeResult(void) {
   jsonEscape(uiEsc, 8300, g.uiDir);
   wchar_t urlEsc[8300];
   jsonEscape(urlEsc, 8300, g.url);
+  wchar_t winEsc[2200];
+  jsonEscape(winEsc, 2200, g.winLog);
 
   wchar_t body[19000];
   _snwprintf(body, 19000,
@@ -273,12 +387,14 @@ static void writeResult(void) {
     L"  \"probe\": %ls,\n"
     L"  \"bridge\": \"%ls\",\n"
     L"  \"bridge_count\": %d,\n"
+    L"  \"window_actions\": \"%ls\",\n"
+    L"  \"window_ack_count\": %d,\n"
     L"  \"screenshot\": \"%ls\",\n"
     L"  \"error\": \"%ls\"\n"
     L"}\n",
     g.ok ? L"true" : L"false", uiEsc, urlEsc, g.runtimeVersion, g.theme,
     g.width, g.height, g.tEnv, g.tController, g.tNav, g.tProbe, g.tShot, g.tTotal,
-    probe, bridge, g.bridgeCount, shotEsc, esc);
+    probe, bridge, g.bridgeCount, winEsc, g.winAcks, shotEsc, esc);
   body[18999] = 0;
 
   FILE *f = _wfopen(g.resultOut, L"wb");
@@ -352,6 +468,25 @@ static HRESULT STDMETHODCALLTYPE Inject_Invoke(ICoreWebView2AddScriptToExecuteOn
 static ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerVtbl injectVtbl = { Inject_QI, Inject_AddRef, Inject_Release, Inject_Invoke };
 static Inject_H g_inject = { { &injectVtbl }, 1 };
 
+/* --msg-test: replay the five shell.window actions the titlebar buttons send,
+ * from inside the page itself, so the host round trip is proven end to end
+ * without a human clicking a button. */
+static const wchar_t *MSG_TEST_JS =
+  L"(function(){var seq=[['minimize',150],['restore',700],['maximize',1250],['restore',1800],['new',2300]];"
+  L"function post(a){try{window.chrome.webview.postMessage({channel:'infinity-shell',v:1,dir:'to-host',"
+  L"type:'shell.window',payload:{action:a},ts:Date.now(),id:'msg-test'});}catch(e){}}"
+  L"seq.forEach(function(s){setTimeout(function(){post(s[0]);},s[1]);});return 'scheduled '+seq.length;})()";
+
+typedef struct { ICoreWebView2ExecuteScriptCompletedHandler iface; LONG ref; } Test_H;
+QI_IMPL(ICoreWebView2ExecuteScriptCompletedHandler, ICoreWebView2ExecuteScriptCompletedHandler, TestVtbl, Test)
+static HRESULT STDMETHODCALLTYPE Test_Invoke(ICoreWebView2ExecuteScriptCompletedHandler *This, HRESULT errorCode, LPCWSTR result) {
+  (void)This;
+  logLine(L"[host] msg-test scheduled err=0x%08lx %ls", (unsigned long)errorCode, result ? result : L"");
+  return S_OK;
+}
+static ICoreWebView2ExecuteScriptCompletedHandlerVtbl testVtbl = { Test_QI, Test_AddRef, Test_Release, Test_Invoke };
+static Test_H g_test = { { &testVtbl }, 1 };
+
 static const wchar_t *PROBE_JS =
   L"(function(){try{var d=document.documentElement;var tabs=document.querySelectorAll('.tab');var sh=window.__InfinityShell||null;"
   L"var log=sh&&sh.log?sh.log():[];var tail=log.slice(-14).map(function(e){return e.dir+':'+e.type;});"
@@ -409,6 +544,14 @@ static HRESULT STDMETHODCALLTYPE ShotCompleted_Invoke(ICoreWebView2CapturePrevie
   }
   g.tShot = nowMs();
   if (g.shotStream) { g.shotStream->lpVtbl->Release(g.shotStream); g.shotStream = NULL; }
+  /* The window protocol test runs after the frame is captured, so the shot
+   * still shows a normal window and the four actions get time to arrive. */
+  if (g.msgTest && !g.msgTestDone && g.webview) {
+    g.msgTestDone = 1;
+    g.webview->lpVtbl->ExecuteScript(g.webview, MSG_TEST_JS, &g_test.iface);
+    SetTimer(g.hwnd, 3, 4200, NULL);
+    return S_OK;
+  }
   finish();
   return S_OK;
 }
@@ -438,6 +581,82 @@ static HRESULT STDMETHODCALLTYPE MsgReceived_Invoke(ICoreWebView2WebMessageRecei
         g.runtimeVersion, (unsigned long)GetTickCount64());
       HRESULT hrReply = g.webview->lpVtbl->PostWebMessageAsJson(g.webview, reply);
       logLine(L"[host] host.info reply hr=0x%08lx", (unsigned long)hrReply);
+    } else if (g.webview && wcsstr(json, L"\"shell.window\"")) {
+      /* The page's own titlebar is the only chrome the user sees, so its
+       * buttons have to drive the real window through this message. */
+      wchar_t action[32];
+      if (jsonStr(json, L"action", action, 32) && action[0]) {
+        HWND hwnd = g.hwnd;
+        if (!wcscmp(action, L"minimize")) {
+          ShowWindow(hwnd, SW_MINIMIZE);
+        } else if (!wcscmp(action, L"maximize")) {
+          ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+        } else if (!wcscmp(action, L"restore")) {
+          ShowWindow(hwnd, SW_RESTORE);
+        } else if (!wcscmp(action, L"close")) {
+          PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        } else if (!wcscmp(action, L"new")) {
+          newWindow();
+        }
+        g.winAcks++;
+        {
+          wchar_t one[64];
+          _snwprintf(one, 64, L"%ls%ls", g.winLog[0] ? L" " : L"", action);
+          wcsncat(g.winLog, one, 1024 - wcslen(g.winLog) - 1);
+        }
+        logLine(L"[host] shell.window action=%ls iconic=%d zoomed=%d", action, IsIconic(hwnd), IsZoomed(hwnd));
+        {
+          /* Say what the window actually became, so a toggle button can draw
+           * the right glyph instead of guessing its own state. */
+          wchar_t reply[320];
+          _snwprintf(reply, 320,
+            L"{\"channel\":\"infinity-shell\",\"v\":1,\"dir\":\"to-shell\",\"type\":\"host.window\","
+            L"\"payload\":{\"action\":\"%ls\",\"minimized\":%ls,\"maximized\":%ls},\"ts\":%lu,\"id\":\"host-window\"}",
+            action, IsIconic(hwnd) ? L"true" : L"false", IsZoomed(hwnd) ? L"true" : L"false",
+            (unsigned long)GetTickCount64());
+          g.webview->lpVtbl->PostWebMessageAsJson(g.webview, reply);
+        }
+      }
+    } else if (g.webview && wcsstr(json, L"\"viewer.apps\"")) {
+      /* The page asks once per start; answer from the disk so a card can say
+       * "not installed" instead of letting the click fail. */
+      wchar_t apps[1024], reply[2048];
+      appsJson(apps, 1024);
+      _snwprintf(reply, 2048,
+        L"{\"channel\":\"infinity-shell\",\"v\":1,\"dir\":\"to-shell\",\"type\":\"host.apps\","
+        L"\"payload\":{\"apps\":{%ls}},\"ts\":%lu,\"id\":\"host-apps\"}",
+        apps, (unsigned long)GetTickCount64());
+      reply[2047] = 0;
+      g.webview->lpVtbl->PostWebMessageAsJson(g.webview, reply);
+      logLine(L"[host] host.apps reply apps=%ls", apps);
+    } else if (g.webview && wcsstr(json, L"\"shell.devtools\"")) {
+      /* WebView2 has no scriptable "close inspector", so open for real and say
+       * plainly that closing is not supported here instead of faking a toggle. */
+      int open = jsonBool(json, L"open", 1);
+      wchar_t reply[400];
+      if (open) g.webview->lpVtbl->OpenDevToolsWindow(g.webview);
+      _snwprintf(reply, 400,
+        L"{\"channel\":\"infinity-shell\",\"v\":1,\"dir\":\"to-shell\",\"type\":\"host.devtools\","
+        L"\"payload\":{\"open\":%ls,\"target\":\"webview\",\"error\":\"%ls\"},\"ts\":%lu,\"id\":\"host-devtools\"}",
+        open ? L"true" : L"false",
+        open ? L"" : L"close is not scriptable in the WebView2 host",
+        (unsigned long)GetTickCount64());
+      reply[399] = 0;
+      g.webview->lpVtbl->PostWebMessageAsJson(g.webview, reply);
+      logLine(L"[host] shell.devtools open=%d", open);
+    } else if (g.webview) {
+      /* Anything this host cannot do (product launch, downloads, session save)
+       * is answered instead of dropped: a silent drop makes the page look
+       * broken, while host.unsupported lets it say so out loud. */
+      wchar_t type[64], reply[400];
+      jsonStr(json, L"type", type, 64);
+      _snwprintf(reply, 400,
+        L"{\"channel\":\"infinity-shell\",\"v\":1,\"dir\":\"to-shell\",\"type\":\"host.unsupported\","
+        L"\"payload\":{\"type\":\"%ls\",\"host\":\"webview2\"},\"ts\":%lu,\"id\":\"host-unsupported\"}",
+        type, (unsigned long)GetTickCount64());
+      reply[399] = 0;
+      g.webview->lpVtbl->PostWebMessageAsJson(g.webview, reply);
+      logLine(L"[host] unsupported type=%ls", type);
     }
     CoTaskMemFree(json);
   }
@@ -546,6 +765,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         KillTimer(hwnd, 1);
         if (!g.probeDone && g.webview) g.webview->lpVtbl->ExecuteScript(g.webview, PROBE_JS, &g_scriptCompleted.iface);
         else finish();
+      } else if (wp == 3) {
+        KillTimer(hwnd, 3);
+        finish();
       } else if (wp == 2) {
         KillTimer(hwnd, 2);
         if (!g.finished) {
@@ -568,7 +790,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-static HWND createWindow(int w, int h) {
+static HWND createWindow(int w, int h, const wchar_t *title) {
   WNDCLASSEXW wc;
   memset(&wc, 0, sizeof(wc));
   wc.cbSize = sizeof(wc);
@@ -582,7 +804,7 @@ static HWND createWindow(int w, int h) {
   AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
   int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
   int ww = rc.right - rc.left, wh = rc.bottom - rc.top;
-  return CreateWindowExW(0, wc.lpszClassName, L"Infinity WebView2 Host", WS_OVERLAPPEDWINDOW,
+  return CreateWindowExW(0, wc.lpszClassName, title && title[0] ? title : L"Infinity WebView2 Host", WS_OVERLAPPEDWINDOW,
                          (sw - ww) / 2, (sh - wh) / 2, ww, wh, NULL, NULL, wc.hInstance, NULL);
 }
 
@@ -596,6 +818,62 @@ static void runtimeRegistry(wchar_t *version, size_t vcap, wchar_t *location, si
   if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"pv", RRF_RT_REG_SZ, &type, version, &sz) != ERROR_SUCCESS) version[0] = 0;
   sz = (DWORD)(lcap * sizeof(wchar_t));
   if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"location", RRF_RT_REG_SZ, &type, location, &sz) != ERROR_SUCCESS) location[0] = 0;
+}
+
+/* ---------- app UI server (shell mode) ---------- */
+
+/* Is something already listening on 127.0.0.1:<port>? */
+static int portOpen(int port) {
+  SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+  if (s == INVALID_SOCKET) return 0;
+  struct sockaddr_in a;
+  memset(&a, 0, sizeof(a));
+  a.sin_family = AF_INET;
+  a.sin_port = htons((unsigned short)port);
+  a.sin_addr.s_addr = inet_addr("127.0.0.1");
+  int up = connect(s, (struct sockaddr *)&a, sizeof(a)) == 0;
+  closesocket(s);
+  return up;
+}
+
+static int waitPort(int port, int timeoutMs) {
+  double t0 = nowMs();
+  for (;;) {
+    if (portOpen(port)) return 1;
+    if (nowMs() - t0 > (double)timeoutMs) return 0;
+    Sleep(120);
+  }
+}
+
+/* Start the app's UI server as a child of this process. The child joins a job
+ * object with KILL_ON_JOB_CLOSE, so closing the window (or the host dying for
+ * any reason) takes the server down with it - no orphan processes. */
+static int spawnChild(const wchar_t *exe, const wchar_t *args) {
+  wchar_t cmd[MAXP * 2];
+  _snwprintf(cmd, MAXP * 2, L"\"%ls\" %ls", exe, (args && args[0]) ? args : L"--serve-ui");
+  STARTUPINFOW si;
+  PROCESS_INFORMATION pi;
+  memset(&si, 0, sizeof(si));
+  si.cb = sizeof(si);
+  memset(&pi, 0, sizeof(pi));
+  if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+    _snwprintf(g.error, 1024, L"cannot start the UI server (error %lu)", (unsigned long)GetLastError());
+    logLine(L"[host] %ls", g.error);
+    return 0;
+  }
+  HANDLE job = CreateJobObjectW(NULL, NULL);
+  if (job) {
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION li;
+    memset(&li, 0, sizeof(li));
+    li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof(li));
+    AssignProcessToJobObject(job, pi.hProcess);
+    g.job = job;
+  }
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  logLine(L"[host] ui server started: %ls", cmd);
+  return 1;
 }
 
 /* ---------- main ---------- */
@@ -612,14 +890,22 @@ static void usage(void) {
           L"  --probe=<json>        write the DOM probe result here\n"
           L"  --result=<json>       write the run report here\n"
           L"  --hold-ms=N           settle time after NavigationCompleted (default 900)\n"
-          L"  --timeout-ms=N        abort if no first frame (default 30000)\n");
+          L"  --timeout-ms=N        abort if no first frame (default 30000)\n"
+          L"  --show                show the window and keep it open (shell mode)\n"
+          L"  --title=<s>           window title (shell mode)\n"
+          L"  --spawn=<exe>         start the app's UI server before navigating\n"
+          L"  --app=<name>          spawn <name>_gui.exe from the host's own folder\n"
+          L"  --spawn-args=<s>      arguments for --spawn (default --serve-ui)\n"
+          L"  --port=N              UI server port: waits for it and navigates to it\n"
+          L"  --wait-ms=N           how long to wait for the port (default 20000)\n"
+          L"  --msg-test            replay the shell.window actions after the frame (probe)\n");
 }
 
 int wmain(int argc, wchar_t **argv) {
   memset(&g, 0, sizeof(g));
   QueryPerformanceFrequency(&g.freq);
   QueryPerformanceCounter(&g.qpc0);
-  g.width = 1280; g.height = 800; g.holdMs = 900; g.timeoutMs = 30000;
+  g.width = 1280; g.height = 800; g.holdMs = 900; g.timeoutMs = 30000; g.waitMs = 20000;
   g_opt.iface.lpVtbl = &optVtbl;
   g_opt.ref = 1;
 
@@ -645,15 +931,57 @@ int wmain(int argc, wchar_t **argv) {
     else if (!wcsncmp(a, L"--result=", 9)) copyW(g.resultOut, a + 9, MAXP);
     else if (!wcsncmp(a, L"--hold-ms=", 10)) g.holdMs = _wtoi(a + 10);
     else if (!wcsncmp(a, L"--timeout-ms=", 13)) g.timeoutMs = _wtoi(a + 13);
+    else if (!wcsncmp(a, L"--title=", 8)) {
+      /* A shortcut's argument string cannot carry quotes reliably, so '+' is
+       * the space separator on the command line. */
+      copyW(g.title, a + 8, MAXP);
+      for (wchar_t *t = g.title; *t; ++t) if (*t == L'+') *t = L' ';
+    }
+    else if (!wcsncmp(a, L"--spawn=", 8)) copyW(g.spawnExe, a + 8, MAXP);
+    else if (!wcsncmp(a, L"--app=", 6)) copyW(g.appName, a + 6, 64);
+    else if (!wcsncmp(a, L"--spawn-args=", 13)) copyW(g.spawnArgs, a + 13, 1024);
+    else if (!wcsncmp(a, L"--port=", 7)) g.port = _wtoi(a + 7);
+    else if (!wcsncmp(a, L"--wait-ms=", 10)) g.waitMs = _wtoi(a + 10);
+    else if (!wcscmp(a, L"--show")) g.show = 1;
+    else if (!wcscmp(a, L"--msg-test")) g.msgTest = 1;
     else if (!wcscmp(a, L"--help") || !wcscmp(a, L"-h")) wantHelp = 1;
   }
-  if (wantHelp || (!g.uiDir[0] && !urlArg[0])) { usage(); return 2; }
+  if (wantHelp || (!g.uiDir[0] && !urlArg[0] && !g.port)) { usage(); return 2; }
 
   systemTheme(g.theme, 16);
   if (!queryArg[0]) _snwprintf(queryArg, 512, L"host=1&theme=%ls", g.theme);
 
+  /* --app=<name> resolves the server from the host's own folder, so a shortcut
+   * only has to say which product it belongs to. */
+  if (!g.spawnExe[0] && g.appName[0]) {
+    joinW(g.spawnExe, MAXP, exeDir, g.appName);
+    wcsncat(g.spawnExe, L"_gui.exe", MAXP - wcslen(g.spawnExe) - 1);
+  }
+
+  /* Shell mode: bring up the app's own UI server and point the window at it. */
+  if (g.spawnExe[0] || g.port) {
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+      copyW(g.error, L"WSAStartup failed", 1024);
+      logLine(L"[host] FATAL %ls", g.error);
+      writeResult();
+      return 9;
+    }
+  }
+  if (g.spawnExe[0]) {
+    if (!spawnChild(g.spawnExe, g.spawnArgs)) { writeResult(); return 10; }
+  }
+  if (g.port && !waitPort(g.port, g.waitMs)) {
+    _snwprintf(g.error, 1024, L"UI server did not open port %d within %d ms", g.port, g.waitMs);
+    logLine(L"[host] FATAL %ls", g.error);
+    writeResult();
+    return 11;
+  }
+
   if (urlArg[0]) {
     copyW(g.url, urlArg, MAXP);
+  } else if (g.port) {
+    _snwprintf(g.url, MAXP, L"http://127.0.0.1:%d/", g.port);
   } else {
     wchar_t index[MAXP], base[MAXP];
     joinW(index, MAXP, g.uiDir, L"index.html");
@@ -718,14 +1046,15 @@ int wmain(int argc, wchar_t **argv) {
   HRESULT hrInit = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
   (void)hrInit;
 
-  g.hwnd = createWindow(g.width, g.height);
+  g.hwnd = createWindow(g.width, g.height, g.title);
   if (!g.hwnd) { copyW(g.error, L"CreateWindow failed", 1024); writeResult(); return 7; }
   /* Headless policy: the host must never put a window on the desktop. The
    * controller still paints because the browser args below disable Chromium's
    * occlusion / backgrounding throttling. */
-  ShowWindow(g.hwnd, SW_HIDE);
+  g.interactive = g.show && !g.screenshot[0] && !g.probeOut[0];
+  ShowWindow(g.hwnd, g.show ? SW_SHOW : SW_HIDE);
   UpdateWindow(g.hwnd);
-  SetTimer(g.hwnd, 2, (UINT)g.timeoutMs, NULL);
+  if (!g.interactive) SetTimer(g.hwnd, 2, (UINT)g.timeoutMs, NULL);
 
   HRESULT hr = pCreateEnv(g.fixedRuntime[0] ? g.fixedRuntime : NULL,
                           g.userData, &g_opt.iface, &g_envCompleted.iface);
@@ -751,6 +1080,12 @@ int wmain(int argc, wchar_t **argv) {
     DispatchMessageW(&msg);
   }
 
+  if (g.interactive && g.navDone) g.ok = 1;
+  if (g.job) {
+    /* Closing the job takes the UI server down with the window. */
+    CloseHandle(g.job);
+    g.job = NULL;
+  }
   if (g.controller) g.controller->lpVtbl->Close(g.controller);
   if (g.controller) g.controller->lpVtbl->Release(g.controller);
   if (g.webview) g.webview->lpVtbl->Release(g.webview);

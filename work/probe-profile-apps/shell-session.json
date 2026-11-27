@@ -1,0 +1,16 @@
+{
+  "reason": "hidden",
+  "windowId": "win-7omie",
+  "savedAt": 1794710217044,
+  "activeTabId": "tab-13t6v",
+  "tabs": [
+    {
+      "id": "tab-13t6v",
+      "url": "http://127.0.0.1:7653/",
+      "title": "Infinity Toolbox",
+      "kind": "web",
+      "appId": "toolbox",
+      "frameUrl": "http://127.0.0.1:7653/"
+    }
+  ]
+}
