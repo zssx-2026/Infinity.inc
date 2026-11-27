@@ -421,7 +421,7 @@
 - [x] `work/test-remote-download.mjs` 扩到 **PASS 21/21**：新增「首轮只吐 5 KB/s 的段」用例，断言该段被丢弃、重取成功、整体没有被等满（< 180 s）；`test-studio-clean` 13/13、`test-server-page` 11/11、`check-hidden-windows` files=151 problems=0 全绿。
 - [x] 带分段下载器重建发布：**83,751,712 B / sha256 `d72433918d5b402f8ed03594866ea236336894e1e119c0295fd72916b6cb7a22`**，删旧资产 743675234、上传 **id 745830063**；`assets.js` 同步、部署 050b0173；`/api/catalog` 实测 Studio 83,751,712 / `d72433918d5b`。
 - [x] **无窗口端到端 STUDIO-HEADLESS PASS（2026-11-14）**：job `pwsh-ee96c6a1e0384b00` exit 0 —— 静默安装 Studio（101 文件 / 281,544,502 B）→ 起 `cli.js 7799` → `POST /v1/remote/install` 装 Server → **下载 78 s（83,716,680 B，sha256 `b6963536…a526` 校验通过）→ 安装 28 s → phase=done ok=true**，全程 **106 s**（旧代码同样一步要 30 分钟以上）；Server 装上 91 文件 / 281,229,603 B，两个卸载器 `/S` 均 exit 0、安装目录清空。
-- [ ] 部署镜像 HEAD 改动并实测 `probeRange(mirror)` → `ranges:true size:83716680`。
+- [x] 部署镜像 HEAD 改动并实测 `probeRange(mirror)` → `ranges:true size:83716680`（实测 `work/probe-range18.mjs`：Cloud 三主机 github/cdn/gh-proxy 全 `ranges:true` size 84568176；Server cdn 与 gh-proxy `ranges:true size:83716680`，直连 GitHub HEAD=fetch failed 属本机 ECONNRESET 已知网络；源码 `InfinityStudio/src/remote.js:209-223` HEAD+20s 读 accept-ranges）。
 
 
 ## 2026-11-13 并行分片下载（Studio 在线安装提速，本轮）
@@ -887,7 +887,7 @@
 - [x] `work/test-remote-download.mjs` 扩到 **PASS 21/21**：新增「首轮只吐 5 KB/s 的段」用例，断言该段被丢弃、重取成功、整体没有被等满（< 180 s）；`test-studio-clean` 13/13、`test-server-page` 11/11、`check-hidden-windows` files=151 problems=0 全绿。
 - [x] 带分段下载器重建发布：**83,751,712 B / sha256 `d72433918d5b402f8ed03594866ea236336894e1e119c0295fd72916b6cb7a22`**，删旧资产 743675234、上传 **id 745830063**；`assets.js` 同步、部署 050b0173；`/api/catalog` 实测 Studio 83,751,712 / `d72433918d5b`。
 - [x] **无窗口端到端 STUDIO-HEADLESS PASS（2026-11-14）**：job `pwsh-ee96c6a1e0384b00` exit 0 —— 静默安装 Studio（101 文件 / 281,544,502 B）→ 起 `cli.js 7799` → `POST /v1/remote/install` 装 Server → **下载 78 s（83,716,680 B，sha256 `b6963536…a526` 校验通过）→ 安装 28 s → phase=done ok=true**，全程 **106 s**（旧代码同样一步要 30 分钟以上）；Server 装上 91 文件 / 281,229,603 B，两个卸载器 `/S` 均 exit 0、安装目录清空。
-- [ ] 部署镜像 HEAD 改动并实测 `probeRange(mirror)` → `ranges:true size:83716680`。
+- [x] 部署镜像 HEAD 改动并实测 `probeRange(mirror)` → `ranges:true size:83716680`（实测 `work/probe-range18.mjs`：Cloud 三主机 github/cdn/gh-proxy 全 `ranges:true` size 84568176；Server cdn 与 gh-proxy `ranges:true size:83716680`，直连 GitHub HEAD=fetch failed 属本机 ECONNRESET 已知网络；源码 `InfinityStudio/src/remote.js:209-223` HEAD+20s 读 accept-ranges）。
 
 
 ## 2026-11-13 并行分片下载（Studio 在线安装提速，本轮）
@@ -1361,7 +1361,7 @@
 - [x] `work/test-remote-download.mjs` 扩到 **PASS 21/21**：新增「首轮只吐 5 KB/s 的段」用例，断言该段被丢弃、重取成功、整体没有被等满（< 180 s）；`test-studio-clean` 13/13、`test-server-page` 11/11、`check-hidden-windows` files=151 problems=0 全绿。
 - [x] 带分段下载器重建发布：**83,751,712 B / sha256 `d72433918d5b402f8ed03594866ea236336894e1e119c0295fd72916b6cb7a22`**，删旧资产 743675234、上传 **id 745830063**；`assets.js` 同步、部署 050b0173；`/api/catalog` 实测 Studio 83,751,712 / `d72433918d5b`。
 - [x] **无窗口端到端 STUDIO-HEADLESS PASS（2026-11-14）**：job `pwsh-ee96c6a1e0384b00` exit 0 —— 静默安装 Studio（101 文件 / 281,544,502 B）→ 起 `cli.js 7799` → `POST /v1/remote/install` 装 Server → **下载 78 s（83,716,680 B，sha256 `b6963536…a526` 校验通过）→ 安装 28 s → phase=done ok=true**，全程 **106 s**（旧代码同样一步要 30 分钟以上）；Server 装上 91 文件 / 281,229,603 B，两个卸载器 `/S` 均 exit 0、安装目录清空。
-- [ ] 部署镜像 HEAD 改动并实测 `probeRange(mirror)` → `ranges:true size:83716680`。
+- [x] 部署镜像 HEAD 改动并实测 `probeRange(mirror)` → `ranges:true size:83716680`（实测 `work/probe-range18.mjs`：Cloud 三主机 github/cdn/gh-proxy 全 `ranges:true` size 84568176；Server cdn 与 gh-proxy `ranges:true size:83716680`，直连 GitHub HEAD=fetch failed 属本机 ECONNRESET 已知网络；源码 `InfinityStudio/src/remote.js:209-223` HEAD+20s 读 accept-ranges）。
 
 
 ## 2026-11-13 并行分片下载（Studio 在线安装提速，本轮）
