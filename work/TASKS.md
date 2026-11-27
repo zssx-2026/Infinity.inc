@@ -535,12 +535,12 @@
 - [x] task-3/4/5/6/7/8 完成，报告齐备。
 - [x] 独立 QA（子智能体）：8 项检查全 PASS，无 FAIL（work/qa-report.md）。
 - [x] 澄清 _gui 真相：cpp/out/<p>/<p>_gui.exe 与 <p>_cli.exe 同哈希同二进制（程序按自身文件名判面）；INC 的 gui 面是原生 Win32 窗口（cpp/apps/inc/main.cpp GuiState/HWND），其余应用 gui 面只起 HTTP UI 服务等外部窗口。
-- [ ] task-14 下载卡片显式 tag（proj-web 执行中）。
+- [x] task-14 下载卡片显式 tag——**前提已证伪，无需改动**：活跃源（`work/_org-pages/**`、`work/pages-gate/**` 含 functions）全部 .html/.js 扫 `releases/latest` → 0 命中；org index.html 按钮直链 `https://infinity-verify.pages.dev/?asset=InfinityStudio-setup`、`?asset=InfinityServer-setup`；`work/pages-gate/functions/_lib/assets.js:58` 导出 `TAG = 'v1.0.0-pre8'`（显式 tag），`catalog.js` url=sourceUrl(item)、dl=origin+'/dl/<asset>'。
 
 ## 待办（按顺序）
 1. [x] hist-verifier 独立全量验证 PASS（26354/26354、header 0 问题、manifest 全 PASS；仅 chunk #75 为已声明的首包尾块 WARN）→ task-1 完成。
 2. 源码仓库同步：work/ghsync.mjs 的 CPP_ASSETS 仍指 v1.0pre3 四应用（会把 pre4 覆盖回 pre3、删掉新 name.txt）；需先改到 v1.0pre4 六应用再推送 zssx-2026/Infinity.inc（远端 HEAD 还停在 2026-10-02 7b189e41）。
-3. 下载卡片链接：目前指向 <repo>/releases/latest，三个老仓库会解析到旧稳定版 v1.0pre1（C++ 版是 prerelease）；应改为显式 tag /releases/tag/v1.0.0-pre4。
+3. [已证伪] 下载卡片链接：活跃源已无 `releases/latest`（2026-11-27 全量 Contains 扫 0 命中），org 卡片走 infinity-verify.pages.dev ?asset=、pages-gate 走显式 `TAG='v1.0.0-pre8'` 与 `/dl/<asset>`，无需改动。
 4. 安装包图标：proj-inc 查明 v1.0pre4 载荷 0 个 .ico、setup.nsi 无 MUI_ICON/DisplayIcon；icons/ 下 6 产品图标已就绪，需接入下一步版本。
 5. _gui.exe 同名冲突：cpp/out/<p>_gui.exe 是 C++ stub（514,560 B），Electron 版是 shell/build/<p>_gui-win32-x64 下 268 MB 目录；由第 7 项（精简 Chromium 外壳）取代/改名。
 
@@ -1001,12 +1001,12 @@
 - [x] task-3/4/5/6/7/8 完成，报告齐备。
 - [x] 独立 QA（子智能体）：8 项检查全 PASS，无 FAIL（work/qa-report.md）。
 - [x] 澄清 _gui 真相：cpp/out/<p>/<p>_gui.exe 与 <p>_cli.exe 同哈希同二进制（程序按自身文件名判面）；INC 的 gui 面是原生 Win32 窗口（cpp/apps/inc/main.cpp GuiState/HWND），其余应用 gui 面只起 HTTP UI 服务等外部窗口。
-- [ ] task-14 下载卡片显式 tag（proj-web 执行中）。
+- [x] task-14 下载卡片显式 tag——**前提已证伪，无需改动**：活跃源（`work/_org-pages/**`、`work/pages-gate/**` 含 functions）全部 .html/.js 扫 `releases/latest` → 0 命中；org index.html 按钮直链 `https://infinity-verify.pages.dev/?asset=InfinityStudio-setup`、`?asset=InfinityServer-setup`；`work/pages-gate/functions/_lib/assets.js:58` 导出 `TAG = 'v1.0.0-pre8'`（显式 tag），`catalog.js` url=sourceUrl(item)、dl=origin+'/dl/<asset>'。
 
 ## 待办（按顺序）
 1. [x] hist-verifier 独立全量验证 PASS（26354/26354、header 0 问题、manifest 全 PASS；仅 chunk #75 为已声明的首包尾块 WARN）→ task-1 完成。
 2. 源码仓库同步：work/ghsync.mjs 的 CPP_ASSETS 仍指 v1.0pre3 四应用（会把 pre4 覆盖回 pre3、删掉新 name.txt）；需先改到 v1.0pre4 六应用再推送 zssx-2026/Infinity.inc（远端 HEAD 还停在 2026-10-02 7b189e41）。
-3. 下载卡片链接：目前指向 <repo>/releases/latest，三个老仓库会解析到旧稳定版 v1.0pre1（C++ 版是 prerelease）；应改为显式 tag /releases/tag/v1.0.0-pre4。
+3. [已证伪] 下载卡片链接：活跃源已无 `releases/latest`（2026-11-27 全量 Contains 扫 0 命中），org 卡片走 infinity-verify.pages.dev ?asset=、pages-gate 走显式 `TAG='v1.0.0-pre8'` 与 `/dl/<asset>`，无需改动。
 4. 安装包图标：proj-inc 查明 v1.0pre4 载荷 0 个 .ico、setup.nsi 无 MUI_ICON/DisplayIcon；icons/ 下 6 产品图标已就绪，需接入下一步版本。
 5. _gui.exe 同名冲突：cpp/out/<p>_gui.exe 是 C++ stub（514,560 B），Electron 版是 shell/build/<p>_gui-win32-x64 下 268 MB 目录；由第 7 项（精简 Chromium 外壳）取代/改名。
 
@@ -1475,12 +1475,12 @@
 - [x] task-3/4/5/6/7/8 完成，报告齐备。
 - [x] 独立 QA（子智能体）：8 项检查全 PASS，无 FAIL（work/qa-report.md）。
 - [x] 澄清 _gui 真相：cpp/out/<p>/<p>_gui.exe 与 <p>_cli.exe 同哈希同二进制（程序按自身文件名判面）；INC 的 gui 面是原生 Win32 窗口（cpp/apps/inc/main.cpp GuiState/HWND），其余应用 gui 面只起 HTTP UI 服务等外部窗口。
-- [ ] task-14 下载卡片显式 tag（proj-web 执行中）。
+- [x] task-14 下载卡片显式 tag——**前提已证伪，无需改动**：活跃源（`work/_org-pages/**`、`work/pages-gate/**` 含 functions）全部 .html/.js 扫 `releases/latest` → 0 命中；org index.html 按钮直链 `https://infinity-verify.pages.dev/?asset=InfinityStudio-setup`、`?asset=InfinityServer-setup`；`work/pages-gate/functions/_lib/assets.js:58` 导出 `TAG = 'v1.0.0-pre8'`（显式 tag），`catalog.js` url=sourceUrl(item)、dl=origin+'/dl/<asset>'。
 
 ## 待办（按顺序）
 1. [x] hist-verifier 独立全量验证 PASS（26354/26354、header 0 问题、manifest 全 PASS；仅 chunk #75 为已声明的首包尾块 WARN）→ task-1 完成。
 2. 源码仓库同步：work/ghsync.mjs 的 CPP_ASSETS 仍指 v1.0pre3 四应用（会把 pre4 覆盖回 pre3、删掉新 name.txt）；需先改到 v1.0pre4 六应用再推送 zssx-2026/Infinity.inc（远端 HEAD 还停在 2026-10-02 7b189e41）。
-3. 下载卡片链接：目前指向 <repo>/releases/latest，三个老仓库会解析到旧稳定版 v1.0pre1（C++ 版是 prerelease）；应改为显式 tag /releases/tag/v1.0.0-pre4。
+3. [已证伪] 下载卡片链接：活跃源已无 `releases/latest`（2026-11-27 全量 Contains 扫 0 命中），org 卡片走 infinity-verify.pages.dev ?asset=、pages-gate 走显式 `TAG='v1.0.0-pre8'` 与 `/dl/<asset>`，无需改动。
 4. 安装包图标：proj-inc 查明 v1.0pre4 载荷 0 个 .ico、setup.nsi 无 MUI_ICON/DisplayIcon；icons/ 下 6 产品图标已就绪，需接入下一步版本。
 5. _gui.exe 同名冲突：cpp/out/<p>_gui.exe 是 C++ stub（514,560 B），Electron 版是 shell/build/<p>_gui-win32-x64 下 268 MB 目录；由第 7 项（精简 Chromium 外壳）取代/改名。
 

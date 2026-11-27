@@ -417,6 +417,12 @@ function trackedFiles() {
   return out.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
 }
 
+/* The git blob sha1 of a buffer: 'blob <len>\0<bytes>'. Remote blobs are keyed
+ * by exactly this, which is what lets a retry recognise its own push. */
+function blobSha1(buf) {
+  return crypto.createHash('sha1').update('blob ' + buf.length + '\0').update(buf).digest('hex');
+}
+
 async function pushViaApi() {
   const files = trackedFiles();
   if (!files.length) return 'nothing tracked';
@@ -438,17 +444,60 @@ async function pushViaApi() {
     ref = await api('GET', '/repos/' + OWNER + '/' + REPO + '/git/ref/heads/' + branch);
   }
 
+  /* path -> sha of every blob the branch currently holds, filled below. */
+  const remotePathSha = {};
+
+  /*
+   * Idempotency: attempt 1 already pushed this tree, so attempt 2 must not
+   * re-POST ~1,500 blobs - that is what burned the 5,000/hour rate limit and
+   * cost 18 minutes. One recursive tree read decides it: same paths, same
+   * content shas, nothing to do.
+   */
+  if (ref.status === 200 && ref.data && ref.data.object) {
+    const rc = await api('GET', '/repos/' + OWNER + '/' + REPO + '/git/commits/' + ref.data.object.sha);
+    if (rc.status === 200 && rc.data && rc.data.tree) {
+      const rt = await api('GET', '/repos/' + OWNER + '/' + REPO + '/git/trees/' + rc.data.tree.sha + '?recursive=1');
+      if (rt.status === 200 && rt.data && !rt.data.truncated) {
+        rt.data.tree.forEach(function (n) { if (n.type === 'blob') remotePathSha[n.path] = n.sha; });
+        let same = Object.keys(remotePathSha).length === files.length;
+        for (let i = 0; same && i < files.length; i++) {
+          const rel = files[i];
+          let got = null;
+          try { got = blobSha1(fs.readFileSync(path.join(DIR, rel))); } catch (e) { }
+          if (remotePathSha[rel.split('\\').join('/')] !== got) same = false;
+        }
+        if (same) return 'pushed (already current)';
+      }
+    }
+  }
+
+  /*
+   * A git blob is content-addressed: when the repository already holds an
+   * object with this sha (under any path), the new tree entry references it
+   * as it is - POSTing the bytes again would only buy GitHub's dedup back.
+   * A two-file change therefore costs two uploads, not fifteen hundred.
+   */
+  const known = new Set(Object.keys(remotePathSha).map(function (p) { return remotePathSha[p]; }));
   const tree = [];
+  let uploads = 0;
   for (const rel of files) {
     const abs = path.join(DIR, rel);
     let buf;
     try { buf = fs.readFileSync(abs); } catch (e) { continue; }
+    const sha = blobSha1(buf);
+    if (known.has(sha)) {
+      tree.push({ path: rel.split('\\').join('/'), mode: '100644', type: 'blob', sha: sha });
+      continue;
+    }
     const b = await api('POST', '/repos/' + OWNER + '/' + REPO + '/git/blobs', {
       content: buf.toString('base64'), encoding: 'base64'
     });
     if (b.status !== 201 || !b.data || !b.data.sha) return 'blob failed for ' + rel + ': ' + b.status;
+    known.add(b.data.sha);
+    uploads++;
     tree.push({ path: rel.split('\\').join('/'), mode: '100644', type: 'blob', sha: b.data.sha });
   }
+  if (uploads) log('source: ' + uploads + ' new blob(s), ' + (tree.length - uploads) + ' reused');
 
   const t = await api('POST', '/repos/' + OWNER + '/' + REPO + '/git/trees', { tree: tree });
   if (t.status !== 201 || !t.data || !t.data.sha) return 'tree failed: ' + t.status;
@@ -581,20 +630,34 @@ async function publishCatalog() {
    * and a name.txt that outlives the files it names would advertise
    * downloads that 404.
    */
+  /*
+   * A release asset cannot be replaced in place - a second upload under the
+   * same name answers 422 "Validation Failed" - so every remote asset that is
+   * not already exactly what we are about to write is deleted first, name.txt
+   * included: the old one would otherwise advertise files that no longer
+   * exist. Assets already at the wanted size are kept, so a retry after a
+   * sibling failure costs no 254 MB re-upload.
+   */
   for (const a of have) {
-    const replacing = CPP_ASSETS.some(function (x) { return x.name === a.name; });
-    if (replacing || a.name === 'name.txt') continue;
+    const e = expected.find(function (x) { return x.name === a.name; });
+    const current = (e && e.size === a.size) ||
+      (a.name === 'name.txt' && a.size === nameBytes);
+    if (current) continue;
     const del = await api('DELETE', '/repos/' + OWNER + '/' + CATALOG_REPO + '/releases/assets/' + a.id);
-    if (del.status === 204 || del.status === 200) log('catalog: removed ' + a.name);
+    if (del.status === 204 || del.status === 200) log('catalog: removed ' + a.name + ' (' + a.size + ' B)');
     else done.push(a.name + ' -> could not clear (' + del.status + ')');
   }
 
   for (const e of expected) {
     const a = CPP_ASSETS.find(function (x) { return x.name === e.name; });
+    const on = have.find(function (x) { return x.name === e.name; });
+    if (on && on.size === e.size) { done.push(a.name + ' -> already current'); continue; }
     done.push(a.name + ' -> ' + uploadAsset(CATALOG_REPO, rel.id, a.file, a.name));
   }
 
-  done.push('name.txt -> ' + uploadAsset(CATALOG_REPO, rel.id, nameFile, 'name.txt'));
+  const oldName = have.find(function (x) { return x.name === 'name.txt'; });
+  if (oldName && oldName.size === nameBytes) done.push('name.txt -> already current');
+  else done.push('name.txt -> ' + uploadAsset(CATALOG_REPO, rel.id, nameFile, 'name.txt'));
   return done;
 }
 
@@ -815,7 +878,10 @@ for (let i = 1; i <= MAX_ATTEMPTS; i++) {
   try { r = await attempt(); } catch (e) { r = 'threw: ' + String(e && e.message ? e.message : e).slice(0, 200); }
   log('attempt ' + i + ': ' + r);
   if (r.indexOf('ok:') === 0) { log('DONE'); process.exit(0); }
-  await new Promise(function (s) { setTimeout(s, 90000); });
+  /* A rate-limited window does not heal in 90 s: back off toward its reset
+   * instead of burning attempts (and quota) against a closed door. */
+  const waitMs = /rate limit/i.test(r) ? 600000 : 90000;
+  await new Promise(function (s) { setTimeout(s, waitMs); });
 }
 log('GAVE UP after ' + MAX_ATTEMPTS + ' attempts');
 process.exit(1);
