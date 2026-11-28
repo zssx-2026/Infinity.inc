@@ -60,24 +60,49 @@ one.
 
 ---
 
-## 流式预览（中文摘要）
+## 中文
 
-- **状态**：已在 INC（C++）与 IFM（JS/SEA）两条产品线的源码树内实现并通过测试（2026-10-11 审计）。
-  本文所有数字均由 `node work/preview-integration-audit.mjs` 产出，可随时复核。
-- **它解决什么**：安装介质、日志、归档、二进制这类大文件用传统预览需要整份读进内存后才开始渲染，
-  既慢又占内存。流式预览只读入「首屏所需的前若干字节」就开始绘制，毫秒级可见，滚动时继续增量读取，
-  内存占用与文件大小无关。
-- **接口**（两条产品线同一个端点）：返回内容分片（按类型为文本/十六进制/图片）+ 总长度 + 是否被截断；
-  单次请求有硬性字节上限保护；客户端主动断开（abort）不影响服务端后续请求。
+*一个能在几毫秒内绘制出超大文件首屏、并随你滚动持续读取的预览。*
 
-      GET /api/preview?path=<相对路径>&bytes=<上限>&offset=<偏移>
-- **实现位置**：INC 权威源码为 `cpp/apps/inc/preview.hpp`（29,658 B，`b5004e1e93dc…`），
-  由 `main.cpp` 注册路由（5 处）、`ui.hpp` 调用（6 处）；IFM 权威源码为
-  `Infinity File Manager/sourcecode/src/core/preview.js`（12,588 B，`4ffc402dd471…`），
-  由 `src/gui/server.js` 接线。`preview.hpp` 在 `Infinity Cloud/preview/` 及其 `generated/`
-  下另有构建副本，审计工具比对各处以防同源漂移。
-- **验证入口**：INC 用 `Infinity Cloud\preview\tests\run-tests.ps1 -With8s`（13 项检查含 8 秒压测）；
-  IFM 用 `Infinity File Manager\bench\preview-http-check.mjs`（真实 HTTP 行为：首屏 256 KiB 延迟中位数、
-  zip 目录、5,400 条列表、60 次 abort 服务存活）；两侧事实与同源守卫用 `work/preview-integration-audit.mjs`。
-- **已知边界**：站点与发布说明此前未单独介绍该特性，本文即其说明（站点 docs 中心已收录本页）。
-  Electron/JS-SEA 的 `Infinity Cloud/sourcecode` 线不含预览实现——INC 窗口 UI 由 C++ 后端提供，预览自然归 C++ 线。
+状态：**已在 INC（C++）与 IFM（JS/SEA）两条产品线的源码树中实现，并被测试覆盖**（审计于 2026-10-11）。这里引用的数字是审计工具产出的结果，不是估计值：运行 `node work/preview-integration-audit.mjs` 即可重新核对。
+
+### 它修复的问题
+
+安装包或资源仓库里的文件通常都很大——安装介质、日志、归档、二进制。经典预览会先把整个文件读进内存再渲染任何内容，既慢又费资源；流式预览只读取「首屏所需的前若干字节」，把它们画出来，然后在读者滚动时持续增量读取。内容在几毫秒内即可见，而且无论文件多大，内存占用都保持平稳。
+
+### 接口
+
+两条产品线暴露同一个 HTTP 端点：
+
+    GET /api/preview?path=<relative path>&bytes=<upper bound>&offset=<offset>
+
+- **返回**一段内容切片（按类型为文本 / 十六进制 / 图片），外加总长度以及响应是否被截断；
+- **上限**是每次请求的硬性字节上限，这样一个超大文件就不会拖慢所有人的服务；
+- **可安全取消**——客户端中止连接不会干扰该服务后续处理的请求。
+
+### 它在哪里
+
+| 产品 | 权威源码 | 说明 |
+|---|---|---|
+| Infinity Cloud (INC) | `cpp/apps/inc/preview.hpp`（29,658 B，`b5004e1e93dc…`） | C++ 后端；`main.cpp` 注册路由（5 处），`ui.hpp` 调用它们（6 处） |
+| Infinity File Manager (IFM) | `Infinity File Manager/sourcecode/src/core/preview.js`（12,588 B，`4ffc402dd471…`） | JS 核心模块；由 `src/gui/server.js` 接线 |
+
+`preview.hpp` 在 `Infinity Cloud/preview/` 及其 `generated/` 子目录下同样存在一份构建副本；审计工具会比对这三处，使副本无法偏离权威文件。
+
+### 如何验证
+
+    # INC：13 项内容/接口/边界检查，包括一次 8 秒压测
+    powershell -NoProfile -File "Infinity Cloud\preview\tests\run-tests.ps1" -With8s
+
+    # IFM：真实 HTTP 行为——256 KiB 首屏延迟中位数、zip 目录
+    # 列表、5,400 条目列表、60 次中止后服务存活
+    node "Infinity File Manager\bench\preview-http-check.mjs"
+
+    # 两条产品线的事实审计，外加头文件的单源守卫
+    node work/preview-integration-audit.mjs
+
+### 已知边界
+
+- 站点和发布说明此前并未自行描述这一特性；本文就是该描述，站点文档中心链接了它。关于它的其他一切都在代码里。
+- Electron/JS-SEA 的 `Infinity Cloud/sourcecode` 树不包含预览实现，这是有意为之：INC 窗口 UI 由 C++ 后端提供服务，所以预览属于 C++ 产品线。
+
