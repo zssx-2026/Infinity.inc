@@ -1543,5 +1543,5 @@
 - [已完成] InfinityStudio/src/apps/CONTRACT.md：子产品模块契约（META/capabilities/plan/run，零依赖，冒烟脚本命名规范）。
 - [进行中] 子产品模块（每个子产品一个子智能体）：codecraft / videocraft / picturecraft / 3dcraft / aicraft（task-5..task-9）。
 - [已完成] apps/*.js 接入 server.js 与 page.js（2026-11-08）：套件树 craft.* 组件渲染「进入」按钮（未安装模块显示「未接入」），点击切到子产品视图并自动展开 capabilities 详情；page.js 新增 appForComponent/state.appOk/state.pendingApp。验收：suite-hub-test 45/45（新增 4 断言：入口接线、注册表服务、craft↔组件双射）、infinitystudio-test 56/56、project-smoke 113/113、渲染内联脚本编译通过（50,287 字符）。
-- [待办] work/TASKS.md 之外的其余子产品：webviewer / office / packages / integrations / server 本体模块。
+- [已完成] work/TASKS.md 之外的其余子产品本体模块：webviewer / office / packages / integrations / server 五个模块均已存在并通过接入验证（page.js enter 按钮、/v1/apps 注册表），冒烟 WEBVIEWER 33/33、OFFICE 52/52、PACKAGES 25/25、INTEGRATIONS 25/25、SERVER 31/31，Hub 测试 INFINITYSTUDIO-HUB-PASS 55/55；2026-11-28 复跑确认。
 - [阻塞] 组织迁移：zssx-2026 非 Infinity 组织成员，POST /orgs/Infinity/repos 403，需用户授权。

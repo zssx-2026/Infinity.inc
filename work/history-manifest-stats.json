@@ -1,7 +1,7 @@
 {
- "archiveBytes": 348487804,
- "entryLines": 27251,
- "uniquePaths": 27234,
+ "archiveBytes": 351106381,
+ "entryLines": 27306,
+ "uniquePaths": 27289,
  "duplicateEntries": 17,
  "shadowedChunkIds": [
   116,
@@ -10,5 +10,5 @@
  "verified": 29,
  "verifyFailed": 0,
  "aliased": 29,
- "generatedAt": "2026-11-27T13:52:07.838Z"
+ "generatedAt": "2026-11-28T05:52:09.241Z"
 }
