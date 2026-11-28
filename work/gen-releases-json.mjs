@@ -1,8 +1,8 @@
 // gen-releases-json.mjs - the static release list the download pages read first.
 //
-// The v1.0pre5 artifacts were frozen twice (task-26/29) and the published bytes
-// must not move again, so this script now builds the snapshot OFFLINE from the
-// frozen manifest named by version.json (cpp/release/v1.0pre5/release-assets.json):
+// The v1.0pre8 artifacts are frozen (published bytes are final), so this script
+// builds the snapshot OFFLINE from the frozen manifest named by version.json
+// (cpp/release/v1.0pre8/release-assets.json):
 // the history already recorded in releases.json is preserved and only the frozen
 // tag's asset size/digest/url are rewritten from the manifest. No network, no
 // curl, no GitHub API - a frozen release has nothing left to fetch.
@@ -24,8 +24,8 @@ const REPOS = ['Infinity-Cloud', 'Infinity-File-Manager', 'InfinityPackageManage
 const BUNDLES_FILE = 'work/archive-bundles.json';
 const OUT_FILE = 'web/infinity/assets/releases.json';
 const VERSION_FILE = 'version.json';
-const PENDING_TAGS = ['v1.0.0-pre5'];
-const BUNDLES_NOTE = 'Archive (.zst) bundles. Only tags still listed in repos are kept; the v1.0.0-pre4 entries were dropped because those release objects were replaced by v1.0.0-pre5 and could never render again (full published history stays in work/archive-bundles.json). No v1.0.0-pre5 bundle exists yet: work/archive/archive-plan.json has no pre5 entry and uploading to Infinity-Archive needs an explicit build+upload step, which this round must not perform. The archive page degrades by design: a version with no bundle shows "the .zst for this platform is not built yet" and links its release files directly (web/infinity/assets/archive.js).';
+const PENDING_TAGS = ['v1.0.0-pre8'];
+const BUNDLES_NOTE = 'Archive (.zst) bundles. Only tags still listed in repos are kept; the v1.0.0-pre4 entries were dropped because those release objects were replaced by v1.0.0-pre5 and could never render again (full published history stays in work/archive-bundles.json). No v1.0.0-pre8 bundle exists yet: work/archive/archive-plan.json has no pre8 entry and uploading to Infinity-Archive needs an explicit build+upload step, which this round must not perform. The archive page degrades by design: a version with no bundle shows "the .zst for this platform is not built yet" and links its release files directly (web/infinity/assets/archive.js).';
 
 function readRawBundles() {
   try { return JSON.parse(fs.readFileSync(BUNDLES_FILE, 'utf8')); }
@@ -78,9 +78,13 @@ function applyManifest(repos, tag, assets) {
   }
   const applied = [];
   const problems = [];
+  const retired = [];
   for (const repo of Object.keys(byRepo)) {
     const list = repos[repo];
-    if (!list) { problems.push('repo missing from snapshot: ' + repo); continue; }
+    /* A repo the site does not list (retired products, e.g. Infinity-Toolbox)
+     * has no snapshot entry: its manifest asset still ships to GitHub, but it is
+     * not site content, so it is counted apart instead of applied or fatal. */
+    if (!list) { for (const a of byRepo[repo]) retired.push(repo + '  ' + a.name); continue; }
     const rel = list.find(function (r) { return String(r.tag_name) === tag; });
     if (!rel) { problems.push('release missing from snapshot: ' + repo + ' ' + tag); continue; }
     rel.assets = rel.assets || [];
@@ -97,7 +101,7 @@ function applyManifest(repos, tag, assets) {
       applied.push(repo + '  ' + a.name);
     }
   }
-  return { applied: applied, problems: problems };
+  return { applied: applied, problems: problems, retired: retired };
 }
 
 /* The whole snapshot, deterministically: current history + manifest assets + bundles. */
@@ -109,7 +113,7 @@ function build(current, nowIso) {
   data.generatedAt = nowIso;
   const res = applyManifest(data.repos, man.tag, man.assets);
   if (res.problems.length) throw new Error(res.problems.join('; '));
-  if (res.applied.length !== man.assets.length) throw new Error('applied ' + res.applied.length + '/' + man.assets.length + ' manifest assets');
+  if (res.applied.length + res.retired.length !== man.assets.length) throw new Error('applied ' + res.applied.length + ' retired ' + res.retired.length + '/' + man.assets.length + ' manifest assets');
   const dropped = attachBundles(data, data.repos, readRawBundles());
   return { data: data, tag: man.tag, manifestPath: man.manifestPath, assets: man.assets, applied: res.applied, dropped: dropped };
 }
@@ -121,6 +125,7 @@ function manifestProblems(current, tag, assets, label) {
   for (const a of assets) { const r = String(a.repo).split('/').pop(); (byRepo[r] = byRepo[r] || []).push(a); }
   let matched = 0;
   for (const repo of Object.keys(byRepo)) {
+    if (!current.repos[repo]) continue; /* retired repo: not site content */
     const rel = (current.repos[repo] || []).find(function (r) { return String(r.tag_name) === tag; });
     if (!rel) { problems.push('no ' + tag + ' release in ' + repo); continue; }
     for (const a of byRepo[repo]) {
@@ -134,7 +139,8 @@ function manifestProblems(current, tag, assets, label) {
       if (Number(got.size) === Number(a.size) && digest === wantSha) matched++;
     }
   }
-  return { problems: problems, matched: matched, total: assets.length };
+  const listed = assets.filter(function (a) { return !!current.repos[String(a.repo).split('/').pop()]; }).length;
+  return { problems: problems, matched: matched, total: listed };
 }
 
 /* Offline proof: the snapshot already equals a rebuild, and no orphan comes back. */

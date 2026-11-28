@@ -3,7 +3,8 @@
  *
  * Proves that the website cannot hand a reader a stale verification value:
  *   1. every LIVE asset of the frozen tag in web/infinity/assets/releases.json is
- *      item-for-item equal (size + sha256) to cpp/release/v1.0pre5/release-assets.json,
+ *      item-for-item equal (size + sha256) to the frozen release-assets.json
+ *      version.json names (cpp/release/v1.0pre8/release-assets.json),
  *      with no extra asset and no missing asset; retired products (Infinity-Toolbox)
  *      are exempt — their frozen manifest entries stay, the site just no longer lists them;
  *   2. the digest verify-download.ps1 -Example prints equals Infinity-Cloud's
@@ -182,8 +183,8 @@ check('every bundle tag still exists in its repo (no orphan bundle)', badTag.len
 check('local archives match snapshot item-by-item (' + localOk.length + '/' + bundleList.length + ')',
   localBad.length === 0 && (localOk.length + localGone.length) === bundleList.length, localBad);
 if (localGone.length) console.log('NOTE  ' + localGone.length + ' archive(s) 本地无该资产，无法离线校验: ' + localGone.join(', '));
-check('v1.0.0-pre5 is listed pending and claims no bundle',
-  (snapshot.bundlesPendingTags || []).indexOf('v1.0.0-pre5') >= 0 && !bundleList.some((x) => String(x.b.tag) === 'v1.0.0-pre5'));
+check(version.tag + ' is listed pending and claims no bundle',
+  (snapshot.bundlesPendingTags || []).indexOf(version.tag) >= 0 && !bundleList.some((x) => String(x.b.tag) === version.tag));
 
 /* download.js must localise the snapshot before it reaches a zh reader. */
 const dl = fs.readFileSync(DOWNLOAD_JS, 'utf8');

@@ -92,11 +92,11 @@ Studio 的「在线安装」页不经过浏览器验证：桌面程序直接读�
 
 | 资产 | 名称 | 字节 | sha256 |
 |---|---|---|---|
-| `InfinityCloud-setup` | Infinity Cloud | 84,275,224 | `ef2acb4c337f…ea55` |
-| `InfinityPackageManager-setup` | Infinity Package Manager | 84,447,256 | `1be582f8fff1…9e15` |
-| `InfinityToolbox-setup` | Infinity Toolbox | 84,445,168 | `5e3acab34ccc…d5f7` |
+| `InfinityCloud-setup` | Infinity Cloud | 84,568,176 | `0a7f4050434c…a8c3` |
+| `InfinityPackageManager-setup` | Infinity Package Manager | 84,829,560 | `f6d2b537f6dd…6271` |
+| `InfinityToolbox-setup` | Infinity Toolbox | 84,846,328 | `abca3724d72f…dcbd` |
 
-上表是 2026-11-15 **第十四次**重打包（会话恢复真缺陷 + `fallback=` 参数名 + 探针新 profile，见四·C-14）：三包 attempt=1 即 Valid，重发资产 id **749473409 / 749474207 / 749474853**，部署 `6a16c30b`，`/api/components` 回读三条 size/sha 各 2 个镜像；安装态 `work/qa-viewer-apps.ps1` 复验 **VIEWER-APPS PASS**（含 Ctrl+J/Ctrl+H、首页设置不被覆盖、**两次启动真恢复会话**）。前十三版（84,189,160 / 84,423,392 / 84,442,240 及更早十二组）已被同名替换。
+上表是 2026-11-27 **第十八次**重打包：三包 attempt=1 即 Valid，重发资产 id **802579725 / 802580597 / 802581223**（zssx-2026/Infinity-Studio `v1.0.0-pre8`），部署 `416ad862`，`/api/components` 回读三条 size/sha 各 2 个镜像（2,275 B，逐字一致）。前十七版（84,275,224 / 84,447,256 / 84,445,168 及更早各组）已被同名替换。
 
 - 重打包的理由：pre8 的三个 C++ 安装包是 InfinityViewer 更名（无框窗口 + 内置下载管理器）**之前**打的，直接拿来发等于把旧外壳塞给用户。重打包只换外壳载荷，命令行二进制不变；
 - 客户端不用重编就能看到新组件：`fetchCatalog` 拉完公开目录后再拉 `/api/components` 合并，读不到组件门也不算失败（旧门照常只给两个 setup）；

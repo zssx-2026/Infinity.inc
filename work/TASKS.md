@@ -1525,7 +1525,7 @@
 - [已完成] IPM 目录页刷新（work/catalog-pre5.mjs）：applications/application-inc 页上传 3 个 pre5 包、替换 name.txt（614 B，3 条 pre5 + 3 条 pre4）、删除 3 个 pre4 旧包，终态 6 包 + name.txt；name.txt 同步为 6 行跨版本清单，SHA256SUMS 重算（name.txt 38803657…）。
 - [已完成] 目录端到端验证：用已发布 cpp/out/ipm/ipm_cli.exe（带 token）实测 search Infinity 列出 6 条 —— inc/ipm/int 为 1.0.0-pre5，ifm/iim/ing 为 1.0.0-pre4；info InfinityCloud / InfinityToolbox 均命中 pre5 下载地址。
 - [已完成] 组织主页下载卡片改为显式 tag（work/_org-pages/index.html）：inc/ipm/int → /releases/tag/v1.0.0-pre5，ifm/iim/ing → /releases/tag/v1.0.0-pre4；重发 commit b40cc0fe02，Pages status=built，实测 200、4,789 字符、含 4 处 pre5 与 3 处 pre4 链接。
-- [待办] dist/url.json 与 dist/applist.json 仍是 2026-10-06 快照（Node IPM 旧产品线的目录镜像），本次未改；C++ IPM 直读 GitHub 目录页，不受影响。
+- [已完成] dist/url.json 与 dist/applist.json 刷新到实况（2026-11-28 跑 work/dist-refresh.mjs，exit 0）：8 releases / 30 packages / 32 files，url.json 138,710 B、applist.json 27,092 B，inc/ipm/int 三包均链到 1.0.0-pre8（win64 各 1 build）；原 2026-10-06 快照已被替换。
 
 ## 新增（2026-10-25 晚：官网根化 + 下载门禁 + 备份）
 - [已完成] 官网 URL 根化：16 目录退役（.retired- 同盘改名），保留 10 页（/ cn/ download/ download/infinitycloud/ download/infinitypackagemanager/ cloud/ 双语），sitemap 10 URL + robots 重建，404 智能剥 /infinity 前缀。

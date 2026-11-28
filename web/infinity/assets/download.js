@@ -157,14 +157,12 @@
     if (/_hash\.txt$|\.hash(es)?$/i.test(name)) return null;
     var lower = name.toLowerCase();
     var base = name.replace(/\.(exe|msi|zip|7z|zst|tar\.gz|tar\.xz|dmg|deb|appimage)$/i, '');
-    var versioned = new RegExp('^(.+?)_([0-9][^_]*)_' + TOKEN + '_([a-z0-9-]+)$', 'i').exec(base);
-    var legacy = versioned ? null : new RegExp('^(.+?)_' + TOKEN + '(?:_([a-z0-9-]+))?$', 'i').exec(base);
-    var m = versioned || legacy;
+    var m = new RegExp('^(.+?)_([0-9][^_]*)_' + TOKEN + '_([a-z0-9-]+)$', 'i').exec(base);
     if (!m) return null;
-    var platform = fold(versioned ? m[3] : m[2]);
+    var platform = fold(m[3]);
     if (!platform) return null;
     return {
-      name: name, version: versioned ? m[2] : '', platform: platform,
+      name: name, version: m[2], platform: platform,
       ext: (/\.([a-z0-9]+)$/i.exec(lower) || [, ''])[1],
       isSource: /(^|[_-])(source|sourcecode|src)([_-]|$)/.test(lower)
     };
