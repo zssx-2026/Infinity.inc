@@ -10,16 +10,16 @@ export const ASSETS = {
     name: 'Infinity Studio',
     repo: 'Infinity-Studio',
     file: 'InfinityStudio_1.0.0-pre8_win64_setup.exe',
-    size: 83807192,
-    sha256: 'd5dd3415968f1dc121abce519fb3b656fbd4c334dd87eff27c5772a124798b03'
+    size: 83773492,
+    sha256: '2f2cd49463d8fd238380b56fe27507cba4419a2895a6a125fa06d45dbe0aab1f'
   },
   'InfinityServer-setup': {
     id: 'server',
     name: 'Infinity Server',
     repo: 'Infinity-Server',
     file: 'InfinityServer_1.0.0-pre8_win64_setup.exe',
-    size: 83716680,
-    sha256: 'b69635364069217b241b14eae9ba25e2535f5cf6856579443d6ed884837ea526'
+    size: 83692803,
+    sha256: 'e27c733084a8351b3ea9b1bf3da506bb62174dec866e58adc3d803604b7129a5'
   }
 };
 
@@ -34,24 +34,24 @@ export const COMPONENTS = {
     name: 'Infinity Cloud',
     repo: 'Infinity-Studio',
     file: 'InfinityCloud_1.0.0-pre8_win64_setup.exe',
-    size: 84568176,
-    sha256: '0a7f4050434ce141e52dc27f2a1de13963589d7c95d1c70e59ec11d4c758a8c3'
+    size: 84593256,
+    sha256: 'dba2a01598127e850a45e966ac34066cd0f3525b66e8b8414734b1de26acf757'
   },
   'InfinityPackageManager-setup': {
     id: 'ipm',
     name: 'Infinity Package Manager',
     repo: 'Infinity-Studio',
     file: 'InfinityPackageManager_1.0.0-pre8_win64_setup.exe',
-    size: 84829560,
-    sha256: 'f6d2b537f6dd256436c4c96fbf08282109b2d768f57feba48e86a72f67976271'
+    size: 84867184,
+    sha256: '7a1567f0deb4fe78472ce413869e2b9fb4879c9663c87ca8c71e049d7e183057'
   },
   'InfinityToolbox-setup': {
     id: 'int',
     name: 'Infinity Toolbox',
     repo: 'Infinity-Studio',
     file: 'InfinityToolbox_1.0.0-pre8_win64_setup.exe',
-    size: 84846328,
-    sha256: 'abca3724d72f95d1454d4e32379cc9648dea29b7f65321e522f1b6ca594acdcb'
+    size: 84887288,
+    sha256: '3c1968abd2787ebc35dfd303e31477689fbbcc57fa0d3f8a0f43fd978b2b7561'
   }
 };
 

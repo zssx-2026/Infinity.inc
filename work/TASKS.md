@@ -593,6 +593,7 @@
 - [已完成] worker v2 下载门禁三端点 /api/gate、/api/gate/verify、/api/dl（scope 绑定 PoW 签名 + g1 短票据 HMAC + DL_MAP 直链 302），worker.zh/en 同步，e2e 29×2 全绿。
 - [已完成] download.js 门禁客户端：仅 GitHub setup 直链走 PoW 挑战→票据→/api/dl，worker 不可达自动回退直下；msi/zip/源码与 Gitee 镜像直下。
 - [已完成] 工作区最小化：infinity-ops.mjs clean --apply（temp 全部 + work/archive → .retired- 改名保恢复）。2026-11-29 二轮：覆盖核验全 COVERED 后实删 shell/build ia32×6（1.45GB）、cpp/build/portable-stage（1.71GB）+installer-stage（840MB）、work/probe-*-profile×12（108MB）、ITB Tools.retired（366MB）、%SystemDrive%、本地卷副本 28 文件（1.43GB），工作区降至 11.56GB/15,980 文件（freeMB≈43.4k）。
+- [x] 2026-12-04 Electron 双包重打（integrity 块接线后）：Studio 83,773,492 B / 2f2cd494…、Server 83,692,803 B / e27c7330…；**QA19ELECTRON PASS**（安装器自检 ok=102/91 bad=0 + 独立复审 marker=True + 卸载干净，work/qa19-electron-install.ps1）；发布收敛 _pub5 替换 5 exe（digest 回读=本地 sha256）+ SHA256SUMS.txt 11 条重传 + gate 部署（/api/catalog 与 /api/components 回读新字节）；锚定重收敛 33/33 failed=0。
 - [已完成] 实时备份：work/backup-pack.mjs → github backup 仓库 Releases（tag workspace-backup-full；首拍 62 卷 3.51GB，增量二拍 27 卷 1.39GB/20,446 文件 + _bundles-manifest.json；release-binaries 33 个二进制锚定（anchor.asset 已入 prune keep 名单防误删），远端回读 verify OK；覆盖核验 25 顶层目录全 COVERED（sha 抽检 40/40）；替代 infinity-ops backup --watch。⚠️ 精简删除后勿再跑 backup-pack（prune 会把已删内容的卷当旧资产清掉，快照会缩水）。
 
 ## 新增（2026-11-01 晚：Infinity Studio 全家桶改造）
@@ -1059,6 +1060,7 @@
 - [已完成] worker v2 下载门禁三端点 /api/gate、/api/gate/verify、/api/dl（scope 绑定 PoW 签名 + g1 短票据 HMAC + DL_MAP 直链 302），worker.zh/en 同步，e2e 29×2 全绿。
 - [已完成] download.js 门禁客户端：仅 GitHub setup 直链走 PoW 挑战→票据→/api/dl，worker 不可达自动回退直下；msi/zip/源码与 Gitee 镜像直下。
 - [已完成] 工作区最小化：infinity-ops.mjs clean --apply（temp 全部 + work/archive → .retired- 改名保恢复）。2026-11-29 二轮：覆盖核验全 COVERED 后实删 shell/build ia32×6（1.45GB）、cpp/build/portable-stage（1.71GB）+installer-stage（840MB）、work/probe-*-profile×12（108MB）、ITB Tools.retired（366MB）、%SystemDrive%、本地卷副本 28 文件（1.43GB），工作区降至 11.56GB/15,980 文件（freeMB≈43.4k）。
+- [x] 2026-12-04 Electron 双包重打（integrity 块接线后）：Studio 83,773,492 B / 2f2cd494…、Server 83,692,803 B / e27c7330…；**QA19ELECTRON PASS**（安装器自检 ok=102/91 bad=0 + 独立复审 marker=True + 卸载干净，work/qa19-electron-install.ps1）；发布收敛 _pub5 替换 5 exe（digest 回读=本地 sha256）+ SHA256SUMS.txt 11 条重传 + gate 部署（/api/catalog 与 /api/components 回读新字节）；锚定重收敛 33/33 failed=0。
 - [已完成] 实时备份：work/backup-pack.mjs → github backup 仓库 Releases（tag workspace-backup-full；首拍 62 卷 3.51GB，增量二拍 27 卷 1.39GB/20,446 文件 + _bundles-manifest.json；release-binaries 33 个二进制锚定（anchor.asset 已入 prune keep 名单防误删），远端回读 verify OK；覆盖核验 25 顶层目录全 COVERED（sha 抽检 40/40）；替代 infinity-ops backup --watch。⚠️ 精简删除后勿再跑 backup-pack（prune 会把已删内容的卷当旧资产清掉，快照会缩水）。
 
 ## 新增（2026-11-01 晚：Infinity Studio 全家桶改造）
@@ -1533,6 +1535,7 @@
 - [已完成] worker v2 下载门禁三端点 /api/gate、/api/gate/verify、/api/dl（scope 绑定 PoW 签名 + g1 短票据 HMAC + DL_MAP 直链 302），worker.zh/en 同步，e2e 29×2 全绿。
 - [已完成] download.js 门禁客户端：仅 GitHub setup 直链走 PoW 挑战→票据→/api/dl，worker 不可达自动回退直下；msi/zip/源码与 Gitee 镜像直下。
 - [已完成] 工作区最小化：infinity-ops.mjs clean --apply（temp 全部 + work/archive → .retired- 改名保恢复）。2026-11-29 二轮：覆盖核验全 COVERED 后实删 shell/build ia32×6（1.45GB）、cpp/build/portable-stage（1.71GB）+installer-stage（840MB）、work/probe-*-profile×12（108MB）、ITB Tools.retired（366MB）、%SystemDrive%、本地卷副本 28 文件（1.43GB），工作区降至 11.56GB/15,980 文件（freeMB≈43.4k）。
+- [x] 2026-12-04 Electron 双包重打（integrity 块接线后）：Studio 83,773,492 B / 2f2cd494…、Server 83,692,803 B / e27c7330…；**QA19ELECTRON PASS**（安装器自检 ok=102/91 bad=0 + 独立复审 marker=True + 卸载干净，work/qa19-electron-install.ps1）；发布收敛 _pub5 替换 5 exe（digest 回读=本地 sha256）+ SHA256SUMS.txt 11 条重传 + gate 部署（/api/catalog 与 /api/components 回读新字节）；锚定重收敛 33/33 failed=0。
 - [已完成] 实时备份：work/backup-pack.mjs → github backup 仓库 Releases（tag workspace-backup-full；首拍 62 卷 3.51GB，增量二拍 27 卷 1.39GB/20,446 文件 + _bundles-manifest.json；release-binaries 33 个二进制锚定（anchor.asset 已入 prune keep 名单防误删），远端回读 verify OK；覆盖核验 25 顶层目录全 COVERED（sha 抽检 40/40）；替代 infinity-ops backup --watch。⚠️ 精简删除后勿再跑 backup-pack（prune 会把已删内容的卷当旧资产清掉，快照会缩水）。
 
 ## 新增（2026-11-01 晚：Infinity Studio 全家桶改造）
