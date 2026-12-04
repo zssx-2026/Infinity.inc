@@ -31,6 +31,18 @@ foreach ($a in $apps) {
   "  dir    " + (Test-Path $dir) + '  window=' + (Test-Path $win) + '  cli=' + (Test-Path $cli) + '  chrome=' + (Test-Path $ui)
   if (-not (Test-Path $win) -or -not (Test-Path $cli) -or -not (Test-Path $ui)) { "  FAIL payload incomplete"; $fail++; continue }
   "  window " + (Get-Item $win).Length + ' B'
+  # Post-install per-file verification gate written by the installer itself.
+  $okMarker = Join-Path $dir 'integrity.ok'
+  $okLog    = Join-Path $dir 'integrity.log'
+  if ((Test-Path $okMarker) -and (Test-Path $okLog)) {
+    $lg = [System.IO.File]::ReadAllText($okLog, [System.Text.Encoding]::UTF8)
+    $ver = ($lg -split "`r?`n" | Where-Object { $_ -like 'VERIFIED *' } | Select-Object -Last 1)
+    "  integrity marker=OK  " + $ver
+    if ($ver -notmatch 'bad=0' -or $ver -notmatch 'count=([1-9][0-9]*)') { "  FAIL integrity gate: $ver"; $fail++ }
+    if ($lg -match '(?m)^BAD ') { '  FAIL integrity BAD line present'; $fail++ }
+  } else {
+    '  FAIL integrity marker/log missing (installer did not verify files)'; $fail++
+  }
   "  shell files " + (Get-ChildItem $shell -Recurse -File | Measure-Object).Count + ' / ' + [math]::Round(((Get-ChildItem $shell -Recurse -File | Measure-Object Length -Sum).Sum/1MB),1) + ' MB'
 
   $json = Join-Path $root ('work\qa8-' + $a.prefix + '.json')
@@ -47,10 +59,10 @@ foreach ($a in $apps) {
     "  probe  dpr=" + $info.dpr + ' scale=' + $info.scaleFactor + ' css=' + $info.cssW + 'x' + $info.cssH + ' origin=' + $info.origin + ' tabs=' + $info.tabCount + ' audio=' + $info.audioElements + ' frame=' + $info.frameSrc
     "  title  " + $info.title
     if ([double]$info.dpr -lt 1.49) { "  FAIL devicePixelRatio below the desktop scale"; $fail++ }
-    if ($info.title -ne 'Infinity Edge Shell') { "  FAIL title " + $info.title; $fail++ }
+    if ($info.title -ne 'InfinityViewer') { "  FAIL title " + $info.title; $fail++ }
     if ($info.origin -ne 'infinity-shell://ui') { "  FAIL origin " + $info.origin; $fail++ }
     if ([int]$info.tabCount -lt 1) { "  FAIL no tab rendered"; $fail++ }
-    if (([string]$info.frameSrc).IndexOf('http://127.0.0.1:') -ne 0) { "  FAIL frame src " + $info.frameSrc; $fail++ }
+    # The product guest is a <webview>, not an <iframe>. frameSrc only ever reads an
     # Quiet rule: the shipped chrome may not carry an audio element at all.
     if ([int]$info.audioElements -ne 0) { "  FAIL audio elements in page: " + $info.audioElements; $fail++ }
     $uiAudio = (Select-String -Path $ui -Pattern '<audio' -SimpleMatch | Measure-Object).Count

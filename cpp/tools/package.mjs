@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import url from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { stageVerifier, nsiVerifyLines } from '../../tools/install-verify.mjs';
 
 const HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -193,6 +194,7 @@ function nsiFor(app, payload, output) {
     copies,
     shellFiles,
     iconFile,
+    ...nsiVerifyLines(true),
     unblock,
     '  WriteUninstaller "$INSTDIR\\Uninstall.exe"',
     '  CreateDirectory "$SMPROGRAMS\\Infinity.Inc\\${PRODUCT}"',
@@ -299,6 +301,9 @@ function main() {
 
   for (const app of selected()) {
     const payload = stage(app);
+    /* Hash the payload the File commands copy: manifest and script read the
+     * same tree, so the list cannot drift from the installed files. */
+    stageVerifier(payload);
     const output = path.join(OUT, app.package + '_' + VERSION + '_win64_setup.exe');
     const script = path.join(payload, 'setup.nsi');
     const text = nsiFor(app, payload, output);

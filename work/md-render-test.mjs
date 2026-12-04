@@ -81,9 +81,9 @@ for (const [name, body] of DOCS) {
 // Both the /docs/ (en) and /cn/docs/ pages render the very same markdown file, so
 // a document the hub links from both must carry both languages: the English body
 // is what the en page shows, the Chinese summary is what the cn page shows.
-// catalogue-format.md and cpp/README.md are the two known ones that still need a
-// Chinese summary; each is asserted so the debt stays visible instead of silent.
-const NEEDS_CN = ['catalogue-format.md']; // docs still missing their Chinese summary
+// All linked docs now carry their Chinese section, so every doc takes the hard
+// zh > 0 assertion; a regression fails the run instead of printing a note.
+const NEEDS_CN = []; // docs still missing their Chinese summary
 for (const [name, body] of DOCS) {
   const zh = count(body, /[\u4e00-\u9fff]/g);
   if (NEEDS_CN.includes(name.split('/').pop()) || NEEDS_CN.includes(name)) {

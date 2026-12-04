@@ -1,0 +1,370 @@
+{
+  "format": "release-binaries/v1",
+  "generatedAt": "2026-11-29T12:18:55.962Z",
+  "total": 33,
+  "files": [
+    {
+      "path": "cpp/release/v1.0pre3/InfinityCloud_1.0.0-pre3_win64_setup.exe",
+      "bytes": 449096,
+      "anchor": {
+        "repo": "backup",
+        "tag": "workspace-backup-full",
+        "asset": "cpp__release__v1.0pre3__InfinityCloud_1.0.0-pre3_win64_setup.exe",
+        "id": 808199602
+      },
+      "sha256": "bfcd442b75e4e5c8d7fde9e4d9c424c424ebd226c762c1384eff0c6052910cb2"
+    },
+    {
+      "path": "cpp/release/v1.0pre3/InfinityFileManager_1.0.0-pre3_win64_setup.exe",
+      "bytes": 194904,
+      "anchor": {
+        "repo": "backup",
+        "tag": "workspace-backup-full",
+        "asset": "cpp__release__v1.0pre3__InfinityFileManager_1.0.0-pre3_win64_setup.exe",
+        "id": 808199665
+      },
+      "sha256": "b87ff8955e7e96601fd3b0245cacefea5bc12311b32341dbc33ff4da8832a473"
+    },
+    {
+      "path": "cpp/release/v1.0pre3/InfinityInstallerManager_1.0.0-pre3_win64_setup.exe",
+      "bytes": 269816,
+      "anchor": {
+        "repo": "backup",
+        "tag": "workspace-backup-full",
+        "asset": "cpp__release__v1.0pre3__InfinityInstallerManager_1.0.0-pre3_win64_setup.exe",
+        "id": 808199773
+      },
+      "sha256": "eeea3b053f5f84b723d71d64574b1681fd17d626bd200859643113e13cd90077"
+    },
+    {
+      "path": "cpp/release/v1.0pre3/InfinityPackageManager_1.0.0-pre3_win64_setup.exe",
+      "bytes": 248648,
+      "anchor": {
+        "repo": "backup",
+        "tag": "workspace-backup-full",
+        "asset": "cpp__release__v1.0pre3__InfinityPackageManager_1.0.0-pre3_win64_setup.exe",
+        "id": 808199852
+      },
+      "sha256": "358f777814fa08d75da0fc4b38204cab62410e48b52b5fc4e5aee1c6be41ce72"
+    },
+    {
+      "path": "cpp/release/v1.0pre4/InfinityCloud_1.0.0-pre4_win64_setup.exe",
+      "bytes": 485088,
+      "anchor": {
+        "repo": "backup",
+        "tag": "workspace-backup-full",
+        "asset": "cpp__release__v1.0pre4__InfinityCloud_1.0.0-pre4_win64_setup.exe",
+        "id": 808286276
+      },
+      "sha256": "1b9e454b277123668655e0afdb5398073ff496722aeb49791a7bd4fdeeed2fef"
+    },
+    {
+      "path": "cpp/release/v1.0pre4/InfinityFileManager_1.0.0-pre4_win64_setup.exe",
+      "bytes": 242264,
+      "anchor": {
+        "repo": "backup",
+        "tag": "workspace-backup-full",
+        "asset": "cpp__release__v1.0pre4__InfinityFileManager_1.0.0-pre4_win64_setup.exe",
+        "id": 808200004
+      },
+      "sha256": "e0e28687c0d7b268a5e0daf0d55d7ab0e3dfa3c44530c50c6a12fff30436685e"
+    },
+    {
+      "path": "cpp/release/v1.0pre4/InfinityGames_1.0.0-pre4_win64_setup.exe",
+      "bytes": 270128,
+      "anchor": {
+        "repo": "backup",
+        "tag": "workspace-backup-full",
+        "asset": "cpp__release__v1.0pre4__InfinityGames_1.0.0-pre4_win64_setup.exe",
+        "id": 808200126
+      },
+      "sha256": "b28a8926825c8e70b51bd1019dde06f1eb4a8477c691de1d38a8ad5869c59ee1"
+    },
+    {
+      "path": "cpp/release/v1.0pre4/InfinityInstallerManager_1.0.0-pre4_win64_setup.exe",
+      "bytes": 310224,
+      "anchor": {
+        "repo": "backup",
+        "tag": "workspace-backup-full",
+        "asset": "cpp__release__v1.0pre4__InfinityInstallerManager_1.0.0-pre4_win64_setup.exe",
+        "id": 808200233
+      },
+      "sha256": "774bbbb94a4c474eb0ae1bbd2786cd74d84053c0dafc34ad5a59fe97f6bd1266"
+    },
+    {
+      "path": "cpp/release/v1.0pre4/InfinityPackageManager_1.0.0-pre4_win64_setup.exe",
+      "bytes": 285264,
+      "anchor": {
+        "repo": "backup",
+        "tag": "workspace-backup-full",
+        "asset": "cpp__release__v1.0pre4__InfinityPackageManager_1.0.0-pre4_win64_setup.exe",
+        "id": 808200324
+      },
+      "sha256": "f56f46f8d604db4e51ffa103e7af9358dad044d2f26121c8795a68c2a63e2177"
+    },
+    {
+      "path": "cpp/release/v1.0pre4/InfinityToolbox_1.0.0-pre4_win64_setup.exe",
+      "bytes": 269720,
+      "anchor": {
+        "repo": "backup",
+        "tag": "workspace-backup-full",
+        "asset": "cpp__release__v1.0pre4__InfinityToolbox_1.0.0-pre4_win64_setup.exe",
+        "id": 808200407
+      },
+      "sha256": "1deed6c354fe12a44d68c20e24efd207c4e236c6b618b2d3402291638c593339"
+    },
+    {
+      "path": "cpp/release/v1.0pre5/InfinityCloud_1.0.0-pre5_win64_setup.exe",
+      "bytes": 671016,
+      "anchor": {
+        "repo": "Infinity-Cloud",
+        "tag": "v1.0.0-pre5",
+        "asset": "InfinityCloud_1.0.0-pre5_win64_setup.exe",
+        "id": 730958201
+      },
+      "sha256": "502edbae695d656c1d5ada40571c79420b9c6e3bf6a0174db1cb09f5226e407f"
+    },
+    {
+      "path": "cpp/release/v1.0pre5/InfinityPackageManager_1.0.0-pre5_win64_setup.exe",
+      "bytes": 436840,
+      "anchor": {
+        "repo": "InfinityPackageManager",
+        "tag": "v1.0.0-pre5",
+        "asset": "InfinityPackageManager_1.0.0-pre5_win64_setup.exe",
+        "id": 730958421
+      },
+      "sha256": "ab37f574d415ee44a9c2bc0c4bab05016362629f88035930ea5e7d14091cacfc"
+    },
+    {
+      "path": "cpp/release/v1.0pre5/InfinityToolbox_1.0.0-pre5_win64_setup.exe",
+      "bytes": 452256,
+      "anchor": {
+        "repo": "Infinity-Toolbox",
+        "tag": "v1.0.0-pre5",
+        "asset": "InfinityToolbox_1.0.0-pre5_win64_setup.exe",
+        "id": 730958668
+      },
+      "sha256": "efd3466d10871109f94934fb4799085fcbb473bb4519dad0b90d14a5adbd8d24"
+    },
+    {
+      "path": "cpp/release/v1.0pre5-shell/InfinityCloud_1.0.0-pre5_win64_setup.exe",
+      "bytes": 665288,
+      "anchor": {
+        "repo": "backup",
+        "tag": "workspace-backup-full",
+        "asset": "cpp__release__v1.0pre5-shell__InfinityCloud_1.0.0-pre5_win64_setup.exe",
+        "id": 808200512
+      },
+      "sha256": "5d14d83562573e33a351718e635f57c6a0aa3254c9a3309c34b8b1c783793080"
+    },
+    {
+      "path": "cpp/release/v1.0pre5-shell/InfinityPackageManager_1.0.0-pre5_win64_setup.exe",
+      "bytes": 436840,
+      "anchor": {
+        "repo": "InfinityPackageManager",
+        "tag": "v1.0.0-pre5",
+        "asset": "InfinityPackageManager_1.0.0-pre5_win64_setup.exe",
+        "id": 730958421
+      },
+      "sha256": "e772d73a6e665e1630c96fa44517286e894b7610bb34373f9dd25026ec2c872d"
+    },
+    {
+      "path": "cpp/release/v1.0pre5-shell/InfinityToolbox_1.0.0-pre5_win64_setup.exe",
+      "bytes": 452256,
+      "anchor": {
+        "repo": "Infinity-Toolbox",
+        "tag": "v1.0.0-pre5",
+        "asset": "InfinityToolbox_1.0.0-pre5_win64_setup.exe",
+        "id": 730958668
+      },
+      "sha256": "f09eb90abf0a6902561e3436c6520cdcf508900c37bdbd67353fbfd496bda046"
+    },
+    {
+      "path": "cpp/release/v1.0pre6/InfinityCloud_1.0.0-pre6_win64_setup.exe",
+      "bytes": 84211080,
+      "anchor": {
+        "repo": "Infinity-Cloud",
+        "tag": "v1.0.0-pre6",
+        "asset": "InfinityCloud_1.0.0-pre6_win64_setup.exe",
+        "id": 734976887
+      },
+      "sha256": "e9f6fdad9a390aba3e6e6cdd93a9a1cd9dd1cee337ac2f4c7af0931e30df80db"
+    },
+    {
+      "path": "cpp/release/v1.0pre6/InfinityPackageManager_1.0.0-pre6_win64_setup.exe",
+      "bytes": 83935056,
+      "anchor": {
+        "repo": "InfinityPackageManager",
+        "tag": "v1.0.0-pre6",
+        "asset": "InfinityPackageManager_1.0.0-pre6_win64_setup.exe",
+        "id": 734977795
+      },
+      "sha256": "721f4dccf09a979a82f840da2d5abb08163415e9190dbd6d7ac564a6738f7b20"
+    },
+    {
+      "path": "cpp/release/v1.0pre6/InfinityToolbox_1.0.0-pre6_win64_setup.exe",
+      "bytes": 83923176,
+      "anchor": {
+        "repo": "Infinity-Toolbox",
+        "tag": "v1.0.0-pre6",
+        "asset": "InfinityToolbox_1.0.0-pre6_win64_setup.exe",
+        "id": 734978673
+      },
+      "sha256": "b76a84446891838d169e8d2cf1b9aeb19835cee0338b07074fdd92a98ed1d971"
+    },
+    {
+      "path": "cpp/release/v1.0pre7/InfinityCloud_1.0.0-pre7_win64_setup.exe",
+      "bytes": 84170280,
+      "anchor": {
+        "repo": "Infinity-Cloud",
+        "tag": "v1.0.0-pre7",
+        "asset": "InfinityCloud_1.0.0-pre7_win64_setup.exe",
+        "id": 735127897
+      },
+      "sha256": "1c662e194b7899b36dc54a72fd4643bbf8a2315159f4912bbe3c0f2aa41deee0"
+    },
+    {
+      "path": "cpp/release/v1.0pre7/InfinityPackageManager_1.0.0-pre7_win64_setup.exe",
+      "bytes": 83968776,
+      "anchor": {
+        "repo": "InfinityPackageManager",
+        "tag": "v1.0.0-pre7",
+        "asset": "InfinityPackageManager_1.0.0-pre7_win64_setup.exe",
+        "id": 735129198
+      },
+      "sha256": "7056239209dfe2912949ae67f8d5e1b20844f9bedfe8ecbb57ee9d0e37e4d59c"
+    },
+    {
+      "path": "cpp/release/v1.0pre7/InfinityToolbox_1.0.0-pre7_win64_setup.exe",
+      "bytes": 84025408,
+      "anchor": {
+        "repo": "Infinity-Toolbox",
+        "tag": "v1.0.0-pre7",
+        "asset": "InfinityToolbox_1.0.0-pre7_win64_setup.exe",
+        "id": 735130840
+      },
+      "sha256": "52f3b731d015fe22818abc97b43554181d5710af70c0adc115f1a98572b645f5"
+    },
+    {
+      "path": "cpp/release/v1.0pre8/InfinityCloud_1.0.0-pre8_win64_setup.exe",
+      "bytes": 84593256,
+      "anchor": {
+        "repo": "backup",
+        "tag": "workspace-backup-full",
+        "asset": "cpp__release__v1.0pre8__InfinityCloud_1.0.0-pre8_win64_setup.exe",
+        "id": 808258067
+      },
+      "sha256": "dba2a01598127e850a45e966ac34066cd0f3525b66e8b8414734b1de26acf757"
+    },
+    {
+      "path": "cpp/release/v1.0pre8/InfinityPackageManager_1.0.0-pre8_win64_setup.exe",
+      "bytes": 84867184,
+      "anchor": {
+        "repo": "backup",
+        "tag": "workspace-backup-full",
+        "asset": "cpp__release__v1.0pre8__InfinityPackageManager_1.0.0-pre8_win64_setup.exe",
+        "id": 808258831
+      },
+      "sha256": "7a1567f0deb4fe78472ce413869e2b9fb4879c9663c87ca8c71e049d7e183057"
+    },
+    {
+      "path": "cpp/release/v1.0pre8/InfinityServer_1.0.0-pre8_win64_setup.exe",
+      "bytes": 83716680,
+      "anchor": {
+        "repo": "Infinity-Server",
+        "tag": "v1.0.0-pre8",
+        "asset": "InfinityServer_1.0.0-pre8_win64_setup.exe",
+        "id": 743382350
+      },
+      "sha256": "b69635364069217b241b14eae9ba25e2535f5cf6856579443d6ed884837ea526"
+    },
+    {
+      "path": "cpp/release/v1.0pre8/InfinityStudio_1.0.0-pre8_win64_setup.exe",
+      "bytes": 83807192,
+      "anchor": {
+        "repo": "Infinity-Studio",
+        "tag": "v1.0.0-pre8",
+        "asset": "InfinityStudio_1.0.0-pre8_win64_setup.exe",
+        "id": 745992845
+      },
+      "sha256": "d5dd3415968f1dc121abce519fb3b656fbd4c334dd87eff27c5772a124798b03"
+    },
+    {
+      "path": "cpp/release/v1.0pre8/InfinityToolbox_1.0.0-pre8_win64_setup.exe",
+      "bytes": 84887288,
+      "anchor": {
+        "repo": "backup",
+        "tag": "workspace-backup-full",
+        "asset": "cpp__release__v1.0pre8__InfinityToolbox_1.0.0-pre8_win64_setup.exe",
+        "id": 808259599
+      },
+      "sha256": "3c1968abd2787ebc35dfd303e31477689fbbcc57fa0d3f8a0f43fd978b2b7561"
+    },
+    {
+      "path": "cpp/release/v1.0pre8/portable/InfinityCloud_1.0.0-pre8_win32-arm64_portable.zip",
+      "bytes": 125133905,
+      "anchor": {
+        "repo": "Infinity-Studio",
+        "tag": "v1.0.0-pre8",
+        "asset": "InfinityCloud_1.0.0-pre8_win32-arm64_portable.zip",
+        "id": 795892489
+      },
+      "sha256": "b406a67ab51c623eb080becc37331f2505b9881c87d11950e9937b63c83f7ecd"
+    },
+    {
+      "path": "cpp/release/v1.0pre8/portable/InfinityCloud_1.0.0-pre8_win32-x64_portable.zip",
+      "bytes": 120448882,
+      "anchor": {
+        "repo": "Infinity-Studio",
+        "tag": "v1.0.0-pre8",
+        "asset": "InfinityCloud_1.0.0-pre8_win32-x64_portable.zip",
+        "id": 795893500
+      },
+      "sha256": "4f4a9cf961b7f5d061a05668f239eb52d2a88ecf4c55e8c23e272cd279bf8b2b"
+    },
+    {
+      "path": "cpp/release/v1.0pre8/portable/InfinityPackageManager_1.0.0-pre8_win32-arm64_portable.zip",
+      "bytes": 123570531,
+      "anchor": {
+        "repo": "Infinity-Studio",
+        "tag": "v1.0.0-pre8",
+        "asset": "InfinityPackageManager_1.0.0-pre8_win32-arm64_portable.zip",
+        "id": 795894488
+      },
+      "sha256": "d6da18e610fc6d830e3086708eb87db2be20e41fa0c5dac91e6644cdb91acd1b"
+    },
+    {
+      "path": "cpp/release/v1.0pre8/portable/InfinityPackageManager_1.0.0-pre8_win32-x64_portable.zip",
+      "bytes": 118892740,
+      "anchor": {
+        "repo": "Infinity-Studio",
+        "tag": "v1.0.0-pre8",
+        "asset": "InfinityPackageManager_1.0.0-pre8_win32-x64_portable.zip",
+        "id": 795895860
+      },
+      "sha256": "1b0dd07a8076a002d19377b946c58075836a0e11b2be1c4bbf5680cd9e1be2ed"
+    },
+    {
+      "path": "cpp/release/v1.0pre8/portable/InfinityToolbox_1.0.0-pre8_win32-arm64_portable.zip",
+      "bytes": 123019699,
+      "anchor": {
+        "repo": "Infinity-Studio",
+        "tag": "v1.0.0-pre8",
+        "asset": "InfinityToolbox_1.0.0-pre8_win32-arm64_portable.zip",
+        "id": 795897007
+      },
+      "sha256": "ce9532567a6fbb672cd172d33518b8ba5f54c1ac9d27026ef75e23a6e8217bb2"
+    },
+    {
+      "path": "cpp/release/v1.0pre8/portable/InfinityToolbox_1.0.0-pre8_win32-x64_portable.zip",
+      "bytes": 118336288,
+      "anchor": {
+        "repo": "Infinity-Studio",
+        "tag": "v1.0.0-pre8",
+        "asset": "InfinityToolbox_1.0.0-pre8_win32-x64_portable.zip",
+        "id": 795897996
+      },
+      "sha256": "0d52bba2e2d582b824681aeddefad1b4185ede1286a8b764c79e66baecbaec03"
+    }
+  ]
+}

@@ -80,3 +80,11 @@ cpp/apps/int.retired-*/
 workitbt_sandbox.retired-*/
 work/_gitee-mirror/
 
+work/backup-bundles/
+work/idm-dl/
+work/idm-dl2/
+work/dl-ours/
+__pycache__/
+work/_ivA/
+work/_nsiprobe/
+

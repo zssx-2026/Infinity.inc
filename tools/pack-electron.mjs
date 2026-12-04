@@ -27,6 +27,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { stageVerifier, nsiVerifyLines } from './install-verify.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -148,6 +149,8 @@ const started = Date.now();
 fs.cpSync(buildDir, payload, { recursive: true });
 fs.renameSync(path.join(payload, app.exe), path.join(payload, app.window));
 fs.copyFileSync(iconPath, path.join(payload, app.icon));
+/* Same post-install per-file integrity gate as the C++ suite (shared module). */
+stageVerifier(payload);
 console.log('staged   ' + human(fs.statSync(path.join(payload, app.window)).size) + ' executable');
 
 fs.mkdirSync(outDir, { recursive: true });
@@ -197,6 +200,8 @@ const nsi = [
   '  SetShellVarContext current',
   '  SetOutPath "$INSTDIR"',
   '  File /r "' + payloadEsc + '\\*.*"',
+  /* File /r already carries the verifier and manifest, so no extra File lines. */
+  nsiVerifyLines(false).join('\r\n'),
   '  WriteUninstaller "$INSTDIR\\Uninstall.exe"',
   '  CreateDirectory "' + smFolder + '"',
   '  CreateShortCut "' + smFolder + '\\Open.lnk" "$INSTDIR\\' + app.window + '" "" "$INSTDIR\\' + app.icon + '" 0',

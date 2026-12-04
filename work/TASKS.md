@@ -592,8 +592,8 @@
 - [已完成] 站点脚本适配全绿：site-seo-apply（12 页/10 URL）、site-seo-verify（PASS 12/12，服务器改从 web/infinity 伺服）、site-release-consistency（26 checks 0 fail，退役产品豁免比较）、verify-contract 自测 25 pass。
 - [已完成] worker v2 下载门禁三端点 /api/gate、/api/gate/verify、/api/dl（scope 绑定 PoW 签名 + g1 短票据 HMAC + DL_MAP 直链 302），worker.zh/en 同步，e2e 29×2 全绿。
 - [已完成] download.js 门禁客户端：仅 GitHub setup 直链走 PoW 挑战→票据→/api/dl，worker 不可达自动回退直下；msi/zip/源码与 Gitee 镜像直下。
-- [已完成] 工作区最小化：infinity-ops.mjs clean --apply（temp 全部 + work/archive → .retired- 改名保恢复）。
-- [进行中] 实时备份：infinity-ops.mjs backup --watch → github backup 仓库 Releases（tag workspace-backup，首轮 4809 文件/3.15 GB，大文件>64MB 与 .retired- 路径自动跳过）。
+- [已完成] 工作区最小化：infinity-ops.mjs clean --apply（temp 全部 + work/archive → .retired- 改名保恢复）。2026-11-29 二轮：覆盖核验全 COVERED 后实删 shell/build ia32×6（1.45GB）、cpp/build/portable-stage（1.71GB）+installer-stage（840MB）、work/probe-*-profile×12（108MB）、ITB Tools.retired（366MB）、%SystemDrive%、本地卷副本 28 文件（1.43GB），工作区降至 11.56GB/15,980 文件（freeMB≈43.4k）。
+- [已完成] 实时备份：work/backup-pack.mjs → github backup 仓库 Releases（tag workspace-backup-full；首拍 62 卷 3.51GB，增量二拍 27 卷 1.39GB/20,446 文件 + _bundles-manifest.json；release-binaries 33 个二进制锚定（anchor.asset 已入 prune keep 名单防误删），远端回读 verify OK；覆盖核验 25 顶层目录全 COVERED（sha 抽检 40/40）；替代 infinity-ops backup --watch。⚠️ 精简删除后勿再跑 backup-pack（prune 会把已删内容的卷当旧资产清掉，快照会缩水）。
 
 ## 新增（2026-11-01 晚：Infinity Studio 全家桶改造）
 - [已完成] InfinityStudio 模块层：suite.js（8 分支/38 组件/39 codecs/版本语义）、hosts.js（15 宿主探测）、project.js（ISCP 容器 v2，.is-ccp/.is-ccpx）、workspace.js（.is-ws）、associate.js（HKCU 文件关联计划）。
@@ -1058,8 +1058,8 @@
 - [已完成] 站点脚本适配全绿：site-seo-apply（12 页/10 URL）、site-seo-verify（PASS 12/12，服务器改从 web/infinity 伺服）、site-release-consistency（26 checks 0 fail，退役产品豁免比较）、verify-contract 自测 25 pass。
 - [已完成] worker v2 下载门禁三端点 /api/gate、/api/gate/verify、/api/dl（scope 绑定 PoW 签名 + g1 短票据 HMAC + DL_MAP 直链 302），worker.zh/en 同步，e2e 29×2 全绿。
 - [已完成] download.js 门禁客户端：仅 GitHub setup 直链走 PoW 挑战→票据→/api/dl，worker 不可达自动回退直下；msi/zip/源码与 Gitee 镜像直下。
-- [已完成] 工作区最小化：infinity-ops.mjs clean --apply（temp 全部 + work/archive → .retired- 改名保恢复）。
-- [进行中] 实时备份：infinity-ops.mjs backup --watch → github backup 仓库 Releases（tag workspace-backup，首轮 4809 文件/3.15 GB，大文件>64MB 与 .retired- 路径自动跳过）。
+- [已完成] 工作区最小化：infinity-ops.mjs clean --apply（temp 全部 + work/archive → .retired- 改名保恢复）。2026-11-29 二轮：覆盖核验全 COVERED 后实删 shell/build ia32×6（1.45GB）、cpp/build/portable-stage（1.71GB）+installer-stage（840MB）、work/probe-*-profile×12（108MB）、ITB Tools.retired（366MB）、%SystemDrive%、本地卷副本 28 文件（1.43GB），工作区降至 11.56GB/15,980 文件（freeMB≈43.4k）。
+- [已完成] 实时备份：work/backup-pack.mjs → github backup 仓库 Releases（tag workspace-backup-full；首拍 62 卷 3.51GB，增量二拍 27 卷 1.39GB/20,446 文件 + _bundles-manifest.json；release-binaries 33 个二进制锚定（anchor.asset 已入 prune keep 名单防误删），远端回读 verify OK；覆盖核验 25 顶层目录全 COVERED（sha 抽检 40/40）；替代 infinity-ops backup --watch。⚠️ 精简删除后勿再跑 backup-pack（prune 会把已删内容的卷当旧资产清掉，快照会缩水）。
 
 ## 新增（2026-11-01 晚：Infinity Studio 全家桶改造）
 - [已完成] InfinityStudio 模块层：suite.js（8 分支/38 组件/39 codecs/版本语义）、hosts.js（15 宿主探测）、project.js（ISCP 容器 v2，.is-ccp/.is-ccpx）、workspace.js（.is-ws）、associate.js（HKCU 文件关联计划）。
@@ -1532,8 +1532,8 @@
 - [已完成] 站点脚本适配全绿：site-seo-apply（12 页/10 URL）、site-seo-verify（PASS 12/12，服务器改从 web/infinity 伺服）、site-release-consistency（26 checks 0 fail，退役产品豁免比较）、verify-contract 自测 25 pass。
 - [已完成] worker v2 下载门禁三端点 /api/gate、/api/gate/verify、/api/dl（scope 绑定 PoW 签名 + g1 短票据 HMAC + DL_MAP 直链 302），worker.zh/en 同步，e2e 29×2 全绿。
 - [已完成] download.js 门禁客户端：仅 GitHub setup 直链走 PoW 挑战→票据→/api/dl，worker 不可达自动回退直下；msi/zip/源码与 Gitee 镜像直下。
-- [已完成] 工作区最小化：infinity-ops.mjs clean --apply（temp 全部 + work/archive → .retired- 改名保恢复）。
-- [进行中] 实时备份：infinity-ops.mjs backup --watch → github backup 仓库 Releases（tag workspace-backup，首轮 4809 文件/3.15 GB，大文件>64MB 与 .retired- 路径自动跳过）。
+- [已完成] 工作区最小化：infinity-ops.mjs clean --apply（temp 全部 + work/archive → .retired- 改名保恢复）。2026-11-29 二轮：覆盖核验全 COVERED 后实删 shell/build ia32×6（1.45GB）、cpp/build/portable-stage（1.71GB）+installer-stage（840MB）、work/probe-*-profile×12（108MB）、ITB Tools.retired（366MB）、%SystemDrive%、本地卷副本 28 文件（1.43GB），工作区降至 11.56GB/15,980 文件（freeMB≈43.4k）。
+- [已完成] 实时备份：work/backup-pack.mjs → github backup 仓库 Releases（tag workspace-backup-full；首拍 62 卷 3.51GB，增量二拍 27 卷 1.39GB/20,446 文件 + _bundles-manifest.json；release-binaries 33 个二进制锚定（anchor.asset 已入 prune keep 名单防误删），远端回读 verify OK；覆盖核验 25 顶层目录全 COVERED（sha 抽检 40/40）；替代 infinity-ops backup --watch。⚠️ 精简删除后勿再跑 backup-pack（prune 会把已删内容的卷当旧资产清掉，快照会缩水）。
 
 ## 新增（2026-11-01 晚：Infinity Studio 全家桶改造）
 - [已完成] InfinityStudio 模块层：suite.js（8 分支/38 组件/39 codecs/版本语义）、hosts.js（15 宿主探测）、project.js（ISCP 容器 v2，.is-ccp/.is-ccpx）、workspace.js（.is-ws）、associate.js（HKCU 文件关联计划）。
