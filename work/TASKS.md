@@ -1577,3 +1577,15 @@
 - [x] m16712 向导规格推进：work/nsis-wizard/DESIGN.md（四态注册表判定 0 fresh/1 update/2 newer/3 current、Page custom Abort=跳页官方语义、/S 静默全 Abort 保 QA 契约、27 语言中 NSIS 自带缺口清单 Bengali/Urdu/Yoruba/Masri/Marathi/Punjabi/Tagalog/Tamil/Cantonese/Wu 需自定义 .nsh、日志 8 行格式与 >50ms 门）+ skeleton.nsi 编译 exit=0（唯一 warning 6001 langSel 占位）。踩坑记录：VerStrComp NSIS3 已移除→WordFunc ${VersionCompare}；${OrIf} 须独立成行否则 _If 参数错乱；edit 工具丢 BOM→node 直写补 EF BB BF；GetParameters 需 include FileFunc.nsh；SetShellVarContext 不接受运行时变量→${If} 分支。task-4 已 complete。
 - [x] 门面复测（verify-page-qa / landing-chain 两成员回报）：验证页 0 旧验证码 token、三 fallback 路径全走 showDirect 输出 /cdn 直链、catalog version+size 展示；跳转链 github.io(200)→verify(200)→downloads(200)。
 - 待办：向导 phase 2（真实对话框/四子状态页/日志落盘/27 语翻译）、安装态 QA 回归（install-qa 成员待命，等新一轮 setup 变更）、docs/DOWNLOADS-v1.0pre8.md 刷值、git 提交。
+
+## 2026-12-05 12:10 push 受阻 → Git Data API 推送（历史分叉已知）
+- github.com:443 TLS 层按域名阻断（DNS/TCP 通、Recv reset）；SSH-443 无 key；gh 无；api.github.com 直连可用。
+- 推送走 Git Data API（work/_gitpush-api.mjs）：校验 remote==HEAD^ → diff A/M=21 D=2 → 4并发 blobs → trees(base_tree) → commits → PATCH ref force=false。
+- 踩坑1：删除条目缺 mode/type 报 422 Must supply a valid tree.mode → 补 mode=100644 type=blob sha=null。
+- 踩坑2：autocrlf=true 提交存 LF 而 readFileSync 读工作区 CRLF → .gitignore / work/nsis-wizard/license.txt / skeleton.nsi 三条 blob sha 漂移（内容 identical 但 sha 不同）。修复 work/_gittreefix.mjs 用 git cat-file blob 提交字节重传 → remote tree=2a463c0e == 本地 HEAD tree，内容逐字节一致。
+- 远端 main=831889a7（82e17a78+fix），本地 HEAD=e64543f，parent 链分叉（同内容不同历史）；本地 origin/main 仍 4b5ae18。
+- 网络恢复后：git fetch && 确认 origin/main^{tree}==2a463c0e 后 git reset --hard origin/main（内容零丢失）；禁 update-ref 伪造对象。
+- task-5 install-qa 已派工（五件终包静默装，日志 work/_install-qa-20261205.log）。
+
+
+- 便携 zip 内层签名复核 PASS：6 zip（inc/ipm/int × x64/arm64）共 48 PE，Get-AuthenticodeSignature 全 Valid，bad=0（work/_portable-sign-check.mjs + work/_sigscan.ps1，PORTABLE-SIGN-SMOKE PASS）。
