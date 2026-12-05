@@ -1603,3 +1603,6 @@
 - `git reset -q --soft origin/main`（禁 --hard：wizard-impl 正在 work/nsis-wizard/ 未提交编辑）：HEAD 3c5b9af→cd3c179==origin/main，status 14→14 逐条一致=工作树零扰动。
 - 历史线性：cd3c179(37文件推送) → 831889a(tree修复) → 82e17a7(签名+自缓存+向导骨架) → 4b5ae18。孤立对象 3c5b9af 已无引用（GC 自然回收，内容同 831889a 家族，无信息丢失）。
 - task-3 已 reassign 给 install-qa（rev 4，前任 1b09fe51 inactive 拒 claim 的处置）。TASKS.md 后续追加（13:17 推送轮、13:22 QA 轮、本段）待下次提交。
+## 2026-12-05 13:37 便携 zip 内层签名复核 PASS + 正常 push 恢复
+- 6 个便携 zip（inc/ipm/int × x64/arm64）逐条目抽解到 %TEMP% 后 Get-AuthenticodeSignature：**total=48 valid=48 bad=0，signer=CN=Infinity.Inc, O=Infinity.Inc, C=CN**，临时目录清理干净。PORTABLE 内层签名收口（m16467 签名 directive 就此全量闭环：setup 五包 + payload PE + 便携内层 48 + SHA256SUMS.txt.sig）。
+- 网络恢复正常：`git push origin main` exit=0，originMain==HEAD==71d6e00（提交含 work/TASKS.md + work/_gitpush-api.mjs cat-file/base 修复）；push 无需再走 Git Data API。
