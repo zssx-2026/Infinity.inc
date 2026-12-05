@@ -1,4 +1,4 @@
-# Infinity.Inc 任务清单（队列：先到先做，用户新需求排最后）
+﻿# Infinity.Inc 任务清单（队列：先到先做，用户新需求排最后）
 
 ## 2026-11-15 关掉的标签页能按原顺序捡回来（REOPEN）
 
@@ -1612,3 +1612,24 @@
 - **上传**：work/_upload-zips.mjs → done=7 skip=1 fail=0（6 zip REPLACE 11-26 旧包，digest 全 match；SUMS REPLACE 1760→1675B id=835491218）。sig 被 same-size(3141B) 误 SKIP（重签后字节不同但同长）→ _upload-sig.mjs 强制 REPLACE id=835496218。**教训：同 size≠同内容，重签类资产必须强制替换。**
 - **远端回验 PASS**：下载远端 SUMS(1675B sha=349bbca9==本地) + SignedCms 验签 REMOTE-CHECK=OK。至此 m16467 签名 directive 全收口：setup 五包 + 便携内层 48 PE + SUMS 分离签名远端配对有效。
 - **向导**：wizard-impl 卡 LangString 语种时点（Section 改 $LANGUAGE 不生效/.onInit 改后续 Section 跟随/.onInit 立即解析仍英文）→ lead 定案 .onInit 跑 LangDLL::Dialog（首窗前选语，/S 直取 2052），消息 2272ac39 已发。
+## 2026-12-05 14:30 27语翻译交付 + LangDLL 方案定案
+- **wiz-i18n 交付**：work/nsis-wizard/lang/extra-langs.json 57,505B UTF-8 无 BOM，JSON.parse PASS，langs=25 全部 34 键，key/lcid/native/label 与派工 spec 逐一比对 specMismatch=[]（含 cantonese/49156/粵語、wuu/49157/吳語、masri/3073、yoruba/1130、bengali/1093、urdu/1056）。+ 内置 SimpChinese = 27 语。粤语口语化粤文、吴语通行书面、阿语标准书面语、masri 埃及常用表达。
+- **向导语言页方案定案**（lead 消息 2272ac39 → wizard-impl）：.onInit 跑 LangDLL::Dialog（首窗前弹语言框返回 'LCID|Name'，StrCpy 后 .onInit 结束一次同步），非 /S 且 fresh/update/current 才弹，/S 直取 2052；probe2/4/9/10 时点结论全部规避；LangDLL 显示链与自定义 LangString LCID 解析链独立（13 个无 .nsh 语种靠后者）。已通知 wizard-impl 语言表就绪（消息 2d6059e0）。
+- wizard-impl 探针链 probe2~probe12 已产出（p12.txt=LangDLL 27语验证），主脚本未写；install-qa task-3 续跑中（stage1 绿，一次 FAIL free gate 是 1250<1300 内存门限，freeMB 现 1499）。
+## 2026-12-05 14:40 用户新规格（m17434）产品形态
+- **Studio=Installer**：直接装的是 Installer 本体，之后通过 Installer 添加/安装/更改/修复组件与 Studio 各个版本（组件页+重装/修复/卸载分支即由此而来，task-6 范围吻合）。
+- **Server=系统**（VMWare 手动测试）：五基底单选——Max=RHEL-10.3 / Ultra=Leap-16.0 / Pro=Fedora-Server / Default=Ubuntu 26.10 / Mini=alpine-standard-3.24.2；**在线安装，无离线安装**；安装模式只能选一种。
+- 已落盘 work/SPEC-server-studio-form.md（本轮记录规格，构建实现待排任务）。旧 SPEC-installer-wizard.md 继续有效（组件页语义被本条细化为「Studio 版本即组件」）。
+## 2026-12-05 15:10 task-7/8 收口（spec-form 两次未起来，lead 串行承担）
+- [x] task-8 Studio=Installer 语义核对：只读分析产出「修订建议」7 条追加进 work/SPEC-installer-wizard.md（组件页改「Studio 版本/子模块列表」由注册表驱动、首装 payload=Installer 本体+勾选组件、多版本并存、重装/修复/卸载三分支对齐、日志加 Installing component、Server 五变体归 task-7、组件文案须同步 34 键语言表与 state.nsh）。消息 cbe88523 通知 wizard-impl。task-8 completed。
+- [x] task-7 Server=系统设计：spec-form subagent 两次派发均未起来（列表无此成员），按 Agent Rules 不再重派，lead 串行写 work/server-system/DESIGN.md（6,898B，101 行）：五变体总表（Max=RHEL-10.3/Ultra=Leap-16.0/Pro=Fedora-Server/Default=Ubuntu 26.10/Mini=alpine-standard-3.24.2 含 alias 与权威 mirror）、安装器选型三案对比选定 C（统一 bootstrap 单选 + 各变体原生无人值守 kickstart/autoyast/autoinstall/apkovl）、单选 UI/CLI 契约（variantsSelected==1、--variant 单值 exit 2、无 --all）、在线安装 10 阶段失败码 10-17（无离线=源不可达 exit 12 不降级）、VMWare 五模板手动测试步骤+负向用例（断网/双值/未知变体）、验收断言表、4 条待确认项（catalog 冲突 A/B 待用户拍板等）。覆盖自检 18/18。task-7 completed。
+- [x] wiz-i18n 交付 extra-langs.json 83,990B：新增 8 键（COMP_DESC/REPAIR_TITLE/CONFIRM_MSG/PROGRESS_TITLE/UD_REMOVED/FINISH_HINT/MODE_ME_DESC/MODE_ALL_DESC）25 语补齐，现每语 42 键，JSON.parse PASS 零缺键；修复 swahili.COMP_DESC 混入中文。
+- 进行中：install-qa task-3 在线安装下载阶段（83.7MB，约 4KB/s 很慢）；wizard-impl 主脚本编写中（探针止于 probe15）。
+## 2026-12-05 18:55 SUMS 分离签名修复收口（m16467 签名 directive 第三条链）
+- 发现：cpp/release/v1.0pre8/SHA256SUMS.txt.sig（3141B）签的是**旧版 1760B SUMS**（嵌入内容含 .sig 自指行），现行 1675B SUMS（sha 349bbca9…，排除自指环后）从未真正签名——mtime 倒挂（SUMS 05:58 > sig 03:16）暴露。
+- 根因三层（work/_signsums.ps1 重写前）：1) `ContentInfo($content)` 数组展开成 1675 参（缺前导逗号 `,$content`）；2) 本机 SignedCms **无 AddSigner**（反射 19 方法定案），须 `ComputeSignature(CmsSigner)`；`SubjectIdentifierType` 实名 `SignerIdentifierType`；CmsSigner 默认 digest=sha1 必须显式置 OID 2.16.840.1.101.3.4.2.1；3) attached 格式 CheckSignature 对嵌入内容天然自洽、与目标文件无关=旧脚本假绿来源。
+- 修复：work/_signsums.ps1 重写（2747B UTF-8 BOM+CRLF，::new 直避 New-Object 展开），强验五断言 contentEqual/hasSigLine=False/digest=sha256/CHECK=OK/subject=CN=Infinity.Inc → **SIGN-VERIFY-PASS exit=0**，新 sig 2969B。
+- 踩坑：write 工具首次写入未落地（回读仍旧版 1127B）→ 按「落盘≠生效」node 直写+同轮回读确认；`$cms.ContentInfo.Content` 属性名非 GetContent()。
+- 上传：work/_upload-sig.mjs（强制替换禁同尺寸跳过）→ REPLACE 3141→2969B，新 id=836300118 digest=sha256:5f877d2d…。
+- 远端回验 PASS（直连 browser_download_url 跟随 302；**api octet-stream 不跟随 302 致 buffer 空串=与空断言相等的假 PASS，已识别规避**）：远端 SUMS 1675B + sig 2969B 与本地逐字节一致，REMOTE-PAIR contentEqual=True digest=sha256 subject=CN=Infinity.Inc CHECK=OK。
+- 至此 m16467 三条链全部收口：setup 五包（Authenticode Valid）+ 便携 zip 内层 48 PE + SUMS 分离签名（远端配对有效）。

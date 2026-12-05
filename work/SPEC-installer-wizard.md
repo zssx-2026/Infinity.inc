@@ -48,3 +48,12 @@
 - 自缓存：%ProgramFiles%Installer... m16512 已实现（保留）
 - 静默 /S 默认 = 仅为我安装 + 旧默认目录（保住安装态 QA 契约）
 - 中文为基准界面语言，其余语言自行翻译
+
+## 修订建议（task-8 核对 m17434，2026-12-05 15:0x，只读分析产出）
+1. **组件页语义收窄**：第一/三/四步「请选择你要安装的组件」正文改为「组件 = Studio 版本/子模块列表」，由 Installer 注册表驱动勾选态；首次安装默认勾选最新稳定版。
+2. **首装 payload 定义**：全新安装第一包 = Installer 本体 + 勾选组件，非完整应用（Studio 直接装的是 Installer）；后续添加/更改/修复不再经 setup，经 Installer 内组件页完成。
+3. **多版本并存**：组件树带版本维度（如 Studio 1.0.0-pre8 / pre9 可并存安装），「安装位置」页仅在 Installer 本体首装出现（保持第七步默认 C:Program Files）。
+4. **重装/修复/卸载三分支对齐**：修复页「要修复的组件」与组件页同源；卸载改为「卸载组件 or 卸载 Installer 本体（级联列出全部已装组件）」，保留「删除应用数据（复选框）」。
+5. **日志行扩充**：Installing component [name] [version] 替代/追加 Extracting file，与组件粒度一致（>50ms 计时阈值沿用）。
+6. **Server 不进本 spec**：五变体（Max/Ultra/Pro/Default/Mini）与单选约束由 work/server-system/DESIGN.md（task-7）承接；若同一向导模板复用，变体单选页仅在 Server 包注入。
+7. **四处对齐检查**：组件页文案须同步进 wiz-i18n 34 键表与 wizard-impl 状态机（task-6 正在实现，需通知）——默认值散多处即缺陷。
