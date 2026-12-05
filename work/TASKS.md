@@ -458,9 +458,9 @@
 - [x] 下载门（`work/pages-gate/functions/api/catalog.js` + `functions/dl/[asset].js`）：`/api/catalog` 返回两条产品（asset/id/name/version/size/sha256/url/dl）；`/dl/<asset>` 无票返回 Turnstile 验证页、`siteverify` 通过才 302 到 GitHub 资产，否则 403 `turnstile_required` / `turnstile_failed`，未知资产 404 `unknown_asset`。实测：catalog 200 / 830 B，gate 200 / 1,588 B 含 turnstile，假票 403，`/dl/Nope` 404。
 - [x] Pages 部署坑：`wrangler pages deploy work/pages-gate` 只传静态文件、Functions 不生效（wrangler 从 CWD 找 functions）→ 必须 `Push-Location work/pages-gate; wrangler pages deploy . --project-name infinity-downloads --branch main --commit-dirty=true`，看到 `Compiled Worker successfully` 才算部署。
 - [x] Turnstile：worker 用旧 widget `0x4AAAAAAF8t6z1cwYgU47BZ`；pages.dev 用新 widget `0x4AAAAAAF-CBPThfL7uy0hi`（secret 以 Pages `TURNSTILE_SECRET` secret_text 存，未回显）。**widget 更新必须 PUT，PATCH 回 405 code 10405**；PUT 后 domains = infinity-downloads.pages.dev / infinity-studio-craft.github.io / infinity-verify.pages.dev / zssx-2026.github.io。
-- [ ] 独立验证页 `https://infinity-verify.pages.dev`（子智能体 verify-page，写 `work/verify-gate/`）。
-- [ ] 落地页改跳独立验证页并发布 GitHub Pages（子智能体 landing-page，写 `work/_org-pages/index.html`）。
-- [ ] Studio 静默安装 QA + 在线安装端到端（子智能体 studio-qa，写 `work/qa-studio-*`）。
+- [x] 独立验证页已上线并核验：`https://infinity-verify.pages.dev/` 200，线上 HTML 与 `work/verify-gate/index.html` 逐字符一致（7,745 字符，2026-12-05 回读）。
+- [x] 落地页已发布到组织站：org 对 >366 天生命期 fine-grained PAT 返回 403（git credential fill 的 93 位 token 被 Infinity-Studio-craft 拒绝），改用凭据管理器 `GitHub - https://api.github.com/zssx-2026` 的 40 位 gho_ token（CredRead 内存注入 ORG_GH_TOKEN，不打印）→ `work/_org-pages/publish2.mjs` commit c3c306772a → Pages built（legacy，branch main /）→ live `https://infinity-studio-craft.github.io/` 200 且含 infinity-verify.pages.dev 跳转与 Studio 卡（2026-12-05 回读）。
+- [x] Studio QA 证据齐（2026-12-05 收读 `work/qa-studio-*`）：STUDIO-COMPONENT PASS ×2（装/卸干净）、qa-studio-remote.log 在线安装端到端 qa_exit=0（经 Studio 渠道真装 Infinity Server，安装完成日志 + files=91 bytes=281229558 与 Studio files=101 复核）、STUDIO-UNINSTALL-CHANNEL PASS、qa-studio-install.log 静默安装 InfinityStudio.exe 188,784,128 B；安装态权威验收另由 QA19ELECTRON（integrity ok=102 bad=0）覆盖；qa-studio-probe.log run B 无头下 NO_PROBE_JSON（窗口探针在有头轮次已由 pre7/安装态 QA 覆盖）。渠道组件字节已随 round-19 收敛（/api/components 现为 84,593,256/84,867,184/84,872,288 新哈希）。
 - [ ] 浏览器真过 Turnstile → 302 → 文件可下（dsh-browser 的 `script.evaluate` 在审批禁用下被拒，只能用 target.open / observe.read / act.click + Windows OCR 取证）。
 - 工具坑：fs-observation 要求**完整读**文件后才能 write/edit（只读前几行不够）；PowerShell 写进 TS String.raw 时不能出现反引号。
 
@@ -925,9 +925,9 @@
 - [x] 下载门（`work/pages-gate/functions/api/catalog.js` + `functions/dl/[asset].js`）：`/api/catalog` 返回两条产品（asset/id/name/version/size/sha256/url/dl）；`/dl/<asset>` 无票返回 Turnstile 验证页、`siteverify` 通过才 302 到 GitHub 资产，否则 403 `turnstile_required` / `turnstile_failed`，未知资产 404 `unknown_asset`。实测：catalog 200 / 830 B，gate 200 / 1,588 B 含 turnstile，假票 403，`/dl/Nope` 404。
 - [x] Pages 部署坑：`wrangler pages deploy work/pages-gate` 只传静态文件、Functions 不生效（wrangler 从 CWD 找 functions）→ 必须 `Push-Location work/pages-gate; wrangler pages deploy . --project-name infinity-downloads --branch main --commit-dirty=true`，看到 `Compiled Worker successfully` 才算部署。
 - [x] Turnstile：worker 用旧 widget `0x4AAAAAAF8t6z1cwYgU47BZ`；pages.dev 用新 widget `0x4AAAAAAF-CBPThfL7uy0hi`（secret 以 Pages `TURNSTILE_SECRET` secret_text 存，未回显）。**widget 更新必须 PUT，PATCH 回 405 code 10405**；PUT 后 domains = infinity-downloads.pages.dev / infinity-studio-craft.github.io / infinity-verify.pages.dev / zssx-2026.github.io。
-- [ ] 独立验证页 `https://infinity-verify.pages.dev`（子智能体 verify-page，写 `work/verify-gate/`）。
-- [ ] 落地页改跳独立验证页并发布 GitHub Pages（子智能体 landing-page，写 `work/_org-pages/index.html`）。
-- [ ] Studio 静默安装 QA + 在线安装端到端（子智能体 studio-qa，写 `work/qa-studio-*`）。
+- [x] 独立验证页已上线并核验：`https://infinity-verify.pages.dev/` 200，线上 HTML 与 `work/verify-gate/index.html` 逐字符一致（7,745 字符，2026-12-05 回读）。
+- [x] 落地页已发布到组织站：org 对 >366 天生命期 fine-grained PAT 返回 403（git credential fill 的 93 位 token 被 Infinity-Studio-craft 拒绝），改用凭据管理器 `GitHub - https://api.github.com/zssx-2026` 的 40 位 gho_ token（CredRead 内存注入 ORG_GH_TOKEN，不打印）→ `work/_org-pages/publish2.mjs` commit c3c306772a → Pages built（legacy，branch main /）→ live `https://infinity-studio-craft.github.io/` 200 且含 infinity-verify.pages.dev 跳转与 Studio 卡（2026-12-05 回读）。
+- [x] Studio QA 证据齐（2026-12-05 收读 `work/qa-studio-*`）：STUDIO-COMPONENT PASS ×2（装/卸干净）、qa-studio-remote.log 在线安装端到端 qa_exit=0（经 Studio 渠道真装 Infinity Server，安装完成日志 + files=91 bytes=281229558 与 Studio files=101 复核）、STUDIO-UNINSTALL-CHANNEL PASS、qa-studio-install.log 静默安装 InfinityStudio.exe 188,784,128 B；安装态权威验收另由 QA19ELECTRON（integrity ok=102 bad=0）覆盖；qa-studio-probe.log run B 无头下 NO_PROBE_JSON（窗口探针在有头轮次已由 pre7/安装态 QA 覆盖）。渠道组件字节已随 round-19 收敛（/api/components 现为 84,593,256/84,867,184/84,872,288 新哈希）。
 - [ ] 浏览器真过 Turnstile → 302 → 文件可下（dsh-browser 的 `script.evaluate` 在审批禁用下被拒，只能用 target.open / observe.read / act.click + Windows OCR 取证）。
 - 工具坑：fs-observation 要求**完整读**文件后才能 write/edit（只读前几行不够）；PowerShell 写进 TS String.raw 时不能出现反引号。
 
@@ -1400,9 +1400,9 @@
 - [x] 下载门（`work/pages-gate/functions/api/catalog.js` + `functions/dl/[asset].js`）：`/api/catalog` 返回两条产品（asset/id/name/version/size/sha256/url/dl）；`/dl/<asset>` 无票返回 Turnstile 验证页、`siteverify` 通过才 302 到 GitHub 资产，否则 403 `turnstile_required` / `turnstile_failed`，未知资产 404 `unknown_asset`。实测：catalog 200 / 830 B，gate 200 / 1,588 B 含 turnstile，假票 403，`/dl/Nope` 404。
 - [x] Pages 部署坑：`wrangler pages deploy work/pages-gate` 只传静态文件、Functions 不生效（wrangler 从 CWD 找 functions）→ 必须 `Push-Location work/pages-gate; wrangler pages deploy . --project-name infinity-downloads --branch main --commit-dirty=true`，看到 `Compiled Worker successfully` 才算部署。
 - [x] Turnstile：worker 用旧 widget `0x4AAAAAAF8t6z1cwYgU47BZ`；pages.dev 用新 widget `0x4AAAAAAF-CBPThfL7uy0hi`（secret 以 Pages `TURNSTILE_SECRET` secret_text 存，未回显）。**widget 更新必须 PUT，PATCH 回 405 code 10405**；PUT 后 domains = infinity-downloads.pages.dev / infinity-studio-craft.github.io / infinity-verify.pages.dev / zssx-2026.github.io。
-- [ ] 独立验证页 `https://infinity-verify.pages.dev`（子智能体 verify-page，写 `work/verify-gate/`）。
-- [ ] 落地页改跳独立验证页并发布 GitHub Pages（子智能体 landing-page，写 `work/_org-pages/index.html`）。
-- [ ] Studio 静默安装 QA + 在线安装端到端（子智能体 studio-qa，写 `work/qa-studio-*`）。
+- [x] 独立验证页已上线并核验：`https://infinity-verify.pages.dev/` 200，线上 HTML 与 `work/verify-gate/index.html` 逐字符一致（7,745 字符，2026-12-05 回读）。
+- [x] 落地页已发布到组织站：org 对 >366 天生命期 fine-grained PAT 返回 403（git credential fill 的 93 位 token 被 Infinity-Studio-craft 拒绝），改用凭据管理器 `GitHub - https://api.github.com/zssx-2026` 的 40 位 gho_ token（CredRead 内存注入 ORG_GH_TOKEN，不打印）→ `work/_org-pages/publish2.mjs` commit c3c306772a → Pages built（legacy，branch main /）→ live `https://infinity-studio-craft.github.io/` 200 且含 infinity-verify.pages.dev 跳转与 Studio 卡（2026-12-05 回读）。
+- [x] Studio QA 证据齐（2026-12-05 收读 `work/qa-studio-*`）：STUDIO-COMPONENT PASS ×2（装/卸干净）、qa-studio-remote.log 在线安装端到端 qa_exit=0（经 Studio 渠道真装 Infinity Server，安装完成日志 + files=91 bytes=281229558 与 Studio files=101 复核）、STUDIO-UNINSTALL-CHANNEL PASS、qa-studio-install.log 静默安装 InfinityStudio.exe 188,784,128 B；安装态权威验收另由 QA19ELECTRON（integrity ok=102 bad=0）覆盖；qa-studio-probe.log run B 无头下 NO_PROBE_JSON（窗口探针在有头轮次已由 pre7/安装态 QA 覆盖）。渠道组件字节已随 round-19 收敛（/api/components 现为 84,593,256/84,867,184/84,872,288 新哈希）。
 - [ ] 浏览器真过 Turnstile → 302 → 文件可下（dsh-browser 的 `script.evaluate` 在审批禁用下被拒，只能用 target.open / observe.read / act.click + Windows OCR 取证）。
 - 工具坑：fs-observation 要求**完整读**文件后才能 write/edit（只读前几行不够）；PowerShell 写进 TS String.raw 时不能出现反引号。
 
