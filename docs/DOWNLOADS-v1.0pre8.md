@@ -1,14 +1,15 @@
 # 下载面说明 · v1.0pre8（Infinity Studio / Infinity Server）
 
-本文记录 2026-11-13 落地的下载链路：页面拆到多个域名、人机验证单独成页、下载统一经
-Cloudflare 302 跳转、Studio 在应用内在线安装。
+本文记录下载链路现状（2026-12-05 更新，v1.0pre8 终包）：页面拆到多个域名、人机验证
+（Turnstile auto）单独成页、下载统一经 Cloudflare 302 跳转、Studio 在应用内在线安装。
+本轮变更见文末「2026-12-05 变更」一节。
 
 ## 一、三个域名各管一件事
 
 | 域名 | 角色 | 内容 |
 |---|---|---|
 | https://infinity-studio-craft.github.io/ | 落地页（GitHub Pages） | 只有 Infinity Studio 与 Infinity Server 两张卡；不列子应用、不给源码/仓库链接 |
-| https://infinity-verify.pages.dev/ | 人机验证页（Cloudflare Pages） | 读 `/api/catalog` 显示真实版本与大小；Turnstile 为主路径，受限网络走本地验证 |
+| https://infinity-verify.pages.dev/ | 人机验证页（Cloudflare Pages） | 读 `/api/catalog` 显示真实版本与大小；Turnstile **auto**（managed 非交互）为主路径，失败/受限网络直接给 `/cdn` 镜像直链，**无验证码回退**（2026-12-05 起，像素验证码已按指令移除） |
 | https://infinity-downloads.pages.dev/ | 下载门（Cloudflare Pages Functions） | `/api/catalog` 产品清单、`/dl/<asset>` 验票后 302 到安装包 |
 
 `infinity-downloads.pages.dev` 根页是「下载入口」，两张卡都指向验证页，不再自带遮罩。
@@ -19,16 +20,21 @@ Cloudflare 302 跳转、Studio 在应用内在线安装。
 ```
 落地页点「下载」
   -> https://infinity-verify.pages.dev/?asset=<asset>
-     通过 Turnstile（或本地验证）拿到票据
-  -> https://infinity-downloads.pages.dev/dl/<asset>?token=<turnstile>|lt=<local>
-     票据校验通过
-  -> 302  https://github.com/zssx-2026/<repo>/releases/download/v1.0.0-pre8/<file>
+     Turnstile auto（managed 非交互）拿到 token
+  -> https://infinity-downloads.pages.dev/dl/<asset>?token=<turnstile>
+     siteverify 校验通过
+  -> 302  /cdn/<asset>（本部署镜像，Edge 再回源 GitHub 资产）
+
+开发/自动化（不公开的密钥旁路）：
+  -> /dl/<asset>?dev=1 + x-dev-token: <Pages secret DEV_TOKEN（48 hex）>
+     常量时间比对通过 -> 302 /cdn/<asset>（同上）
 ```
 
 - 下载地址从不写死在页面里：页面上只有 `/dl/<asset>`，真实资产地址由函数侧决定，换版本不用改页面。
 - 302 的落点现在指向本部署的镜像 `/cdn/<asset>`（不是 GitHub）：仍是 Cloudflare 302，但字节从 Cloudflare 边缘取，链路少一跳。
-- 票据一次性、短时效：Turnstile 票据 300 s，本地票据 120 s；换 asset 用同一张票会被拒（`local_ticket_invalid`）。
-- 没有票：`Accept: text/html` 得到验证页（200），JSON 客户端得到 `403 {"error":"turnstile_required"}`；票无效 `403 turnstile_failed`；未知资产 `404 unknown_asset`。
+- 票据一次性、短时效：Turnstile 票据 300 s；换 asset 用同一张票会被拒。
+- 没有票：`Accept: text/html` 得到验证页（200），JSON 客户端得到 `403 {"error":"turnstile_required"}`；票无效 `403 turnstile_failed`；未知资产 `404 unknown_asset`；`dev=1` 但缺头/头不对：`403 dev_token_required` / `403 dev_token_invalid`。
+- `/cdn/<asset>` 同时答 `HEAD` 与 `Range`：`Content-Disposition: attachment; filename="<真实文件名>"`（修复「下载没有 .exe 扩展名」，m16461）、`Content-Length` 为目录字节数，`Accept-Ranges: bytes` 供 8 路并发。
 
 ## 三、Turnstile 在受限网络下的真实情况
 
@@ -38,16 +44,14 @@ Cloudflare 302 跳转、Studio 在应用内在线安装。
 - `hagen.challenges.cloudflare.com`（真正跑挑战的 iframe 主机）→ **直连 15 s 超时、换 104.18.8.208 / 104.18.9.208 也是超时**；
 - 浏览器里该 iframe 是 `net::ERR_ABORTED`，控制台报 postMessage origin 不匹配。
 
-结论：只挂 Turnstile 会让这类网络下**所有下载都不可用**。所以下载门同时提供「本地验证」：
+2026-12-05 起的处置（m16449 指令）：**Turnstile 改 managed auto（非交互）**，受限网络不再有验证码回退——像素验证码一旦能被 AI 读出就没有意义，一律删除：
 
-- `GET /api/verify` 返回 `{challenge, image, expiresIn:180}`，`image` 是服务端现画的 5 字符 PNG（点阵字库 + 抖动 + 噪点 + 斜线）；
-- `challenge` 只带验证码的 HMAC，**不含明文**；
-- `POST /api/verify {challenge,answer,asset}` 校验通过后发 `{ticket}`（HMAC 签名，绑定 asset，120 s）；
-- 验证页在 Turnstile 6 s 内没给出结果、或 onerror 时，自动切到本地验证面板（也可以 `?local=1` 直接进）。
+- `work/pages-gate/functions/api/verify.js` 与 `_lib/captcha.js` 已删除，`/api/verify` 返回 404；
+- 验证页（`work/verify-gate/index.html`）里本地验证码块（图片/输入/刷新按钮）已移除；Turnstile watchdog 的 `onerror` 不再切验证码，改为**直接显示 `/cdn` 镜像直链**让用户手动下载；
+- 自动化/开发走密钥旁路 `?dev=1` + `x-dev-token`（Pages secret，常量时间比对），不对外公开；
+- 端到端 QA：`dev=1` 无头 403 → 有头 302 → follow 200 且带 `Content-Disposition`/`Content-Length`；`/api/verify` 404；伪造 token 403。
 
-端到端验收脚本 `work/qa-local-gate.mjs`：自己解码 PNG 反解验证码 → 换票据 → 请求下载门 → 断言 302 落在 GitHub 资产上，并断言跨资产、伪造票据都是 403，最后打印 `LOCAL-GATE PASS`。
-
-**定位**：本地验证是 Turnstile 不可达时的回退，不是替代。它挡脚本化批量下载，但挡不住针对性 OCR（点阵字库是确定的）；要更强需要加服务端图像扭曲。
+**历史注记**：2026-11-12 曾实测 `hagen.challenges.cloudflare.com` 直连超时，当时用本地像素验证码兜底（`work/qa-local-gate.mjs` 的 `LOCAL-GATE PASS` 即彼时验收）；该链路已于 2026-12-05 整体移除，保留本节仅作历史依据。
 
 ## 四、Studio 应用内在线安装
 
@@ -92,19 +96,19 @@ Studio 的「在线安装」页不经过浏览器验证：桌面程序直接读�
 
 | 资产 | 名称 | 字节 | sha256 |
 |---|---|---|---|
-| `InfinityCloud-setup` | Infinity Cloud | 84,568,176 | `0a7f4050434c…a8c3` |
-| `InfinityPackageManager-setup` | Infinity Package Manager | 84,829,560 | `f6d2b537f6dd…6271` |
-| `InfinityToolbox-setup` | Infinity Toolbox | 84,846,328 | `abca3724d72f…dcbd` |
+| `InfinityCloud-setup` | Infinity Cloud | 85,136,712 | `0a3277fa12c8…f2383` |
+| `InfinityPackageManager-setup` | Infinity Package Manager | 84,953,816 | `96ef4c5ed2ff…edcdd` |
+| `InfinityToolbox-setup` | Infinity Toolbox | 84,962,768 | `37f6735f4549…79aa4e` |
 
-上表是 2026-11-27 **第十八次**重打包：三包 attempt=1 即 Valid，重发资产 id **802579725 / 802580597 / 802581223**（zssx-2026/Infinity-Studio `v1.0.0-pre8`），部署 `416ad862`，`/api/components` 回读三条 size/sha 各 2 个镜像（2,275 B，逐字一致）。前十七版（84,275,224 / 84,447,256 / 84,445,168 及更早各组）已被同名替换。
+上表是 2026-12-05 重打包（electron 外壳 + **全载荷签名**：sign-payload.mjs 递归签 payload 内每个 .exe/.dll，`Get-AuthenticodeSignature` 全 Valid signer=CN=Infinity.Inc）。组件字节挂在 **Infinity-Studio release**（`assets.js` 的 `COMPONENTS.repo`），三子仓库（Infinity-Cloud / InfinityPackageManager / Infinity-Toolbox）另各有一份同名同字节资产供直链。本轮曾发现 Infinity-Studio release 侧 4 条 stale（84,593,256 / 84,867,184 / 83,778,976 / 84,887,288，均为 electron 前的旧壳），已在 `v1.0.0-pre8` 活动 tag 内原位替换，digest 回读与本地逐字一致（`work/_upload-fix-stale.mjs`）。
 
 - 重打包的理由：pre8 的三个 C++ 安装包是 InfinityViewer 更名（无框窗口 + 内置下载管理器）**之前**打的，直接拿来发等于把旧外壳塞给用户。重打包只换外壳载荷，命令行二进制不变；
 - 客户端不用重编就能看到新组件：`fetchCatalog` 拉完公开目录后再拉 `/api/components` 合并，读不到组件门也不算失败（旧门照常只给两个 setup）；
 - 「安装全部」按钮会把 5 个包一起装（Studio 自身除外），单个组件也可以只点自己那一行。
-- 镜像也认组件：`/cdn/<asset>` 先查 `ASSETS` 再查 `COMPONENTS`，所以 Studio 在发布主机和公共代理都不可用时还有自己的一条路；但 **`/dl` 只认 `ASSETS`**，`GET /dl/InfinityCloud-setup` 实测仍回 404 `unknown_asset`——组件不可能从公开门被领走，只有已经知道资产名的 Studio 能取字节（实测 `/cdn/InfinityCloud-setup` HEAD → 200 / 84,568,176 B / `accept-ranges: bytes`（2026-11-28 复测））。
+- 镜像也认组件：`/cdn/<asset>` 先查 `ASSETS` 再查 `COMPONENTS`，所以 Studio 在发布主机和公共代理都不可用时还有自己的一条路；但 **`/dl` 只认 `ASSETS`**，`GET /dl/InfinityCloud-setup` 实测仍回 404 `unknown_asset`——组件不可能从公开门被领走，只有已经知道资产名的 Studio 能取字节（实测 `/cdn/InfinityCloud-setup` HEAD → 200 / 85,136,712 B / `accept-ranges: bytes` / `Content-Disposition: attachment`（2026-12-05 复测））。
 - **卸载也在同一条路上**：`InfinityStudio/src/uninstall.js` 按产品名（去空格、忽略大小写）在 `%LOCALAPPDATA%\Programs\Infinity.Inc\*` 里找目录，跑该目录的 `Uninstall.exe /S _?=<dir>`（`_?=` 让 NSIS 不再把自己复制到 %TEMP%，退出码才代表"卸完了"），然后以**目录真的消失**作为成功判据，不只看退出码。`POST /v1/remote/uninstall {ids:["cloud"]}` 返回 `{ok, results:[{asset,dir,code,removed}]}`；空 id 列表回 400，卸载正在运行的安装器本身被拒绝（`refusing to uninstall the running installer`）。`GET /v1/remote` 现在多一个 `installed` 数组，页面据此把行标成「已安装」并给「卸载」按钮。
 
-最终发布的 Studio 为 **83,807,192 B / sha256 `d5dd3415968f1dc121abce519fb3b656fbd4c334dd87eff27c5772a124798b03`**（sig=Valid，`/api/catalog` 同步，部署 18c68e6f），卸载通道就是在这一版上复跑的。
+最终发布的 Studio 为 **83,791,456 B / sha256 `2c48566c8eb277fdcfaf48e3b9ce11ac39adbd1e4347ee943eda300b8d037616`**（sig=Valid，2026-12-05 全量重打版；Server 同轮为 83,756,080 B / `bfd0755abdfb4d8e4318b66cccef31230a6ae4e74c4e835d70b6778c54dda256`；`/api/catalog` 同步 updated=2026-12-05T03:15:00Z，部署 e07bf697/e70f9213），卸载通道就是在这一版上复跑的。
 
 卸载通道的端到端实测（`work/qa-studio-uninstall.ps1` + `.mjs`）→ **STUDIO-UNINSTALL PASS 11/11 / STUDIO-UNINSTALL-CHANNEL PASS**：静默装 Studio → 起 `cli.js 7801` → 基线 `installed` 只有 `studio`（安装器自己就在这个目录里）→ `POST /v1/remote/install {ids:["InfinityCloud-setup"]}` → `phase=done`、`installed` 变 `["studio","inc"]` 并带出目录 → 拒绝卸载运行中的安装器 → 空 ids 回 400 → `POST /v1/remote/uninstall {ids:["InfinityCloud-setup"]}` 回 200 `{code:0, removed:true}` → 目录真的消失、`installed` 回到 `["studio"]`；最后 Studio 自身 `Uninstall.exe /S` exit 0、`dirs_left=False`。产品 id 是 `inc`/`ipm`/`int`，资产名是 `InfinityCloud-setup` 这类，路由现在三者（id、资产名、显示名）都接受。
 
@@ -832,3 +836,12 @@ REOPEN-PASS
 - `work/test-remote-download.mjs`（并行分片下载单测：Range 主机 / 无 Range 回落 / 坏哈希，13 条断言）
 - `work/qa-studio-headless.{ps1,mjs}`（无窗口端到端：静默安装 → cli 服务 → 在线装 Server → 卸载）
 - `work/check-hidden-windows.mjs`、`work/patch-windowstyle.mjs`、`docs/NO-WINDOWS.md`（无窗口守卫）
+
+## 2026-12-05 变更（v1.0pre8 终包轮）
+
+- **五件 setup 全量重打并全签名**：Studio 83,791,456 B (`2c48566c…`)、Server 83,756,080 B (`bfd0755a…`)、Cloud 85,136,712 B (`0a3277fa…`)、Package Manager 84,953,816 B (`96ef4c5e…`)、Toolbox 84,962,768 B (`37f6735f…`)；signer=CN=Infinity.Inc, O=Infinity.Inc, C=CN 全 Valid（安装器 + 载荷内每个 .exe/.dll，work/sign-payload.mjs 递归签）。
+- **发布位置**：五包在 `v1.0.0-pre8` 活动 tag 内原位替换（m16716：不覆盖历史 tag）。组件三包在 Infinity-Studio release 与各自子仓库均持同名同字节；`SHA256SUMS.txt`（1,760 B，`c80d8b30…`）与分离签名 `.sig`（3,141 B，SignedCms 自验 OK）、`release-assets.json` 同步重传（`work/_upload-pre8-all.mjs`）。
+- **stale 修复**：曾发现 Infinity-Studio release 侧 4 条 + Infinity-Server 侧 1 条为 electron 前旧壳字节，`work/_upload-fix-stale.mjs` 原位替换 5/5 digest=match。
+- **门面刷新**：`_lib/assets.js` 五组 size/sha 对齐实测值；`/api/catalog` updated=2026-12-05T03:15:00Z；两门重部署（downloads `e07bf697`、verify `e70f9213`）。
+- **QA**：catalog 200 新值；`?dev=1`+`x-dev-token` 无头 403 → 有头 302 → follow 200；`/cdn` HEAD 200 五资产 Content-Length 与新包逐一对齐且带 `Content-Disposition: attachment; filename="<真实名>.exe"`；`/api/verify` 404（验证码链已删）。
+- **安装器自缓存**：安装首步自复制到 `%ProgramFiles%\Infinity\Installer\<name>`（RequestExecutionLevel admin + `CopyFiles /SILENT`），卸载 `RMDir /r`；端到端 PASS（缓存副本与安装包 byte-identical，日志 `work/_install-cache-cleanup.log`）。

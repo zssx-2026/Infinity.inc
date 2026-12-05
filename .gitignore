@@ -88,3 +88,4 @@ __pycache__/
 work/_ivA/
 work/_nsiprobe/
 
+*.local

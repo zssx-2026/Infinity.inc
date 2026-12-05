@@ -37,6 +37,7 @@ function head(item, asset) {
     headers: {
       'content-type': 'application/octet-stream',
       'content-length': String(item.size),
+      'content-disposition': 'attachment; filename="' + item.file + '"',
       'accept-ranges': 'bytes',
       'cache-control': 'no-store',
       'x-infinity-asset': asset
@@ -69,6 +70,7 @@ export async function onRequestGet(context) {
     }
     if (!headers.has('accept-ranges')) headers.set('accept-ranges', 'bytes');
     headers.set('cache-control', 'no-store');
+    headers.set('content-disposition', 'attachment; filename="' + item.file + '"');
     return new Response(upstream.body, { status: upstream.status, headers: headers });
   }
 
@@ -79,6 +81,7 @@ export async function onRequestGet(context) {
     const headers = new Headers(hit.headers);
     headers.set('x-infinity-cache', 'hit');
     headers.set('accept-ranges', 'bytes');
+    headers.set('content-disposition', 'attachment; filename="' + item.file + '"');
     return new Response(hit.body, { status: 200, headers: headers });
   }
 
@@ -94,6 +97,7 @@ export async function onRequestGet(context) {
   headers.set('cache-control', 'public, max-age=' + CACHE_SECONDS + ', immutable');
   headers.set('x-infinity-cache', 'miss');
   headers.set('x-infinity-asset', asset);
+  headers.set('content-disposition', 'attachment; filename="' + item.file + '"');
 
   const response = new Response(upstream.body, { status: 200, headers: headers });
   context.waitUntil(cache.put(key, response.clone()));

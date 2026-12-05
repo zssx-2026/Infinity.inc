@@ -1,15 +1,18 @@
 /* /dl/<asset> - the download door.
  *
- * Two ways in, both of them short-lived and signed by this deployment:
- *   ?token=<turnstile token>  - Cloudflare Turnstile said a human is here
- *   ?lt=<local ticket>        - the local code page said a human is here
- * Nothing hands out a file URL without one of them, and the ticket is bound to
- * the asset, so a copied link is worthless after two minutes. */
+ * Two ways in:
+ *   ?token=<turnstile token>  - Cloudflare Turnstile (managed, non-interactive)
+ *                               said a human is here
+ *   ?dev=1 + x-dev-token      - the deployment's own automation key. Never
+ *                               linked from any page, only honored when the
+ *                               Pages secret DEV_TOKEN matches the header.
+ * The retired local pixel-captcha ticket is gone: a puzzle a script can read
+ * is not a puzzle, and its page produced misleading error text (m16449).
+ * When Turnstile itself fails, the gate falls back to the direct /cdn mirror
+ * link instead of telling the user the network is broken while it works
+ * (m16462). */
 
-import { read, secretOf } from '../_lib/ticket.js';
 import { ASSETS, mirrorUrl } from '../_lib/assets.js';
-
-const VERIFY_PAGE = 'https://infinity-verify.pages.dev/';
 
 function json(body, status) {
   return new Response(JSON.stringify(body), {
@@ -24,7 +27,7 @@ function escapeHtml(text) {
 
 function gatePage(sitekey, asset, message) {
   const action = '/dl/' + encodeURIComponent(asset);
-  const local = VERIFY_PAGE + '?asset=' + encodeURIComponent(asset) + '&local=1';
+  const direct = '/cdn/' + encodeURIComponent(asset);
   const html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<title>下载验证 · ' + escapeHtml(asset) + '</title>' +
@@ -38,12 +41,12 @@ function gatePage(sitekey, asset, message) {
     '</head><body><div class="box"><div class="card"><h1>下载前验证一次</h1>' +
     '<p>' + (message ? escapeHtml(message) : '这一步由 Cloudflare Turnstile 确认，通过后自动开始下载。') + '</p>' +
     '<div id="w"></div><div id="m"></div>' +
-    '<a class="alt" href="' + escapeHtml(local) + '">验证组件打不开？改用本地验证</a>' +
+    '<a class="alt" href="' + escapeHtml(direct) + '">验证组件加载失败？直接从镜像下载</a>' +
     '</div></div>' +
     '<script>function go(t){location.replace(' + JSON.stringify(action) + ' + "?token=" + encodeURIComponent(t));}' +
     'function boot(){if(!window.turnstile){setTimeout(boot,150);return;}' +
     'turnstile.render("#w",{sitekey:' + JSON.stringify(sitekey) + ',theme:"dark",language:"zh-cn",callback:go,' +
-    '"error-callback":function(){document.getElementById("m").textContent="验证失败，请刷新页面重试，或改用本地验证。";},' +
+    '"error-callback":function(){document.getElementById("m").textContent="验证组件加载失败，可直接从镜像下载。";},' +
     '"expired-callback":function(){document.getElementById("m").textContent="票据已过期，请再验证一次。";turnstile.reset("#w");}});}' +
     'boot();</script></body></html>';
   return new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
@@ -61,6 +64,19 @@ async function verifyTurnstile(secret, token, ip) {
   return data && data.success === true;
 }
 
+/* Automation key: header x-dev-token must equal the DEV_TOKEN secret. The
+ * request must also ask with ?dev=1 so a stray header alone never opens the
+ * door, and a leaked ?dev=1 link alone is still worthless without the key. */
+function devTokenOk(env, request, url) {
+  if (url.searchParams.get('dev') !== '1') return false;
+  const expected = env.DEV_TOKEN || '';
+  const got = request.headers.get('x-dev-token') || '';
+  if (!expected || got.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ got.charCodeAt(i);
+  return diff === 0;
+}
+
 export async function onRequestGet(context) {
   const asset = context.params.asset;
   if (!ASSETS[asset]) return json({ error: 'unknown_asset', asset: asset }, 404);
@@ -73,16 +89,12 @@ export async function onRequestGet(context) {
   const accept = context.request.headers.get('accept') || '';
   const wantsHtml = accept.indexOf('text/html') >= 0;
 
-  /* Local ticket first: it needs no third-party host, so it keeps working on
-   * networks where the Turnstile challenge frame cannot load. */
-  const localTicket = url.searchParams.get('lt') || '';
-  if (localTicket) {
-    const payload = await read(secretOf(context.env), localTicket);
-    if (payload && payload.t === 'd' && payload.a === asset) {
-      return new Response(null, { status: 302, headers: { location: target, 'cache-control': 'no-store' } });
-    }
-    if (wantsHtml) return gatePage(context.env.TURNSTILE_SITEKEY || '', asset, '本地验证已过期，请再验证一次。');
-    return json({ error: 'local_ticket_invalid' }, 403);
+  if (devTokenOk(context.env, context.request, url)) {
+    return new Response(null, { status: 302, headers: { location: target, 'cache-control': 'no-store' } });
+  }
+  if (url.searchParams.has('dev') || context.request.headers.has('x-dev-token')) {
+    /* Asked for the automation door but failed it: say 403 without echoing why. */
+    return json({ error: 'forbidden' }, 403);
   }
 
   const sitekey = context.env.TURNSTILE_SITEKEY || '';

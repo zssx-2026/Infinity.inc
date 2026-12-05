@@ -8,7 +8,7 @@
 
 import { ASSETS, TAG, sourceUrl, mirrorUrl, proxyUrl } from '../_lib/assets.js';
 
-const UPDATED = '2026-11-11T12:10:00Z';
+const UPDATED = '2026-12-05T03:15:00Z';
 
 export function onRequestGet(context) {
   const origin = new URL(context.request.url).origin;

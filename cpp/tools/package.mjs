@@ -10,6 +10,7 @@
  * succeeds. Build/cache files remain under cpp/build and are not published.
  */
 import fs from 'node:fs';
+import { signTree } from '../../tools/sign-payload.mjs';
 import path from 'node:path';
 import url from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -38,6 +39,12 @@ const ICONS = path.resolve(ROOT, '..', 'icons');
  * larger than the WebView2 host's - it is also why the window is sharp at any
  * display scale without asking the machine for a runtime it may not have. */
 const SHELL = String(process.env.INC_SHELL || '').trim();
+/* Fail loud instead of silently staging a bare payload: a run that forgot
+ * the shell mode used to produce a tiny shell-less setup that still signed
+ * Valid (m16699). Every real publish sets INC_SHELL explicitly. */
+if (SHELL !== 'electron' && SHELL !== 'webview2') {
+  throw new Error('INC_SHELL must be electron or webview2 (got "' + SHELL + '")');
+}
 const SHELL_DIR = SHELL === 'electron'
   ? path.resolve(ROOT, '..', 'shell', 'build')
   : path.resolve(ROOT, '..', 'work', 'webview2');
@@ -303,6 +310,8 @@ function main() {
     const payload = stage(app);
     /* Hash the payload the File commands copy: manifest and script read the
      * same tree, so the list cannot drift from the installed files. */
+    const signed = signTree(payload);
+    console.log('  signed ' + signed.length + ' PE files in payload');
     stageVerifier(payload);
     const output = path.join(OUT, app.package + '_' + VERSION + '_win64_setup.exe');
     const script = path.join(payload, 'setup.nsi');

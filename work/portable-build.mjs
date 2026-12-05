@@ -13,6 +13,7 @@
  * Prints one line per artifact: PKG ARCH BYTES SHA256 FILE, then PORTABLE-OK.
  */
 import fs from 'node:fs';
+import { signTree } from '../tools/sign-payload.mjs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -64,6 +65,8 @@ function stage(app) {
   const into = path.join(dest, app.prefix + '_shell');
   fs.cpSync(from, into, { recursive: true });
   fs.renameSync(path.join(into, app.prefix + '_gui.exe'), path.join(into, app.prefix + '_window.exe'));
+  const signed = signTree(dest);
+  console.log('  signed ' + signed.length + ' PE files in ' + folder);
   return { dest, folder };
 }
 

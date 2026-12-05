@@ -28,6 +28,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { stageVerifier, nsiVerifyLines } from './install-verify.mjs';
+import { signTree } from './sign-payload.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -149,6 +150,10 @@ const started = Date.now();
 fs.cpSync(buildDir, payload, { recursive: true });
 fs.renameSync(path.join(payload, app.exe), path.join(payload, app.window));
 fs.copyFileSync(iconPath, path.join(payload, app.icon));
+/* Every shipped PE carries the Infinity.Inc signature before the integrity
+ * manifest is generated, so the manifest hashes the signed bytes (m16467). */
+const signed = signTree(payload);
+console.log('signed   ' + signed.length + ' PE files in payload');
 /* Same post-install per-file integrity gate as the C++ suite (shared module). */
 stageVerifier(payload);
 console.log('staged   ' + human(fs.statSync(path.join(payload, app.window)).size) + ' executable');
@@ -186,7 +191,7 @@ const nsi = [
   'Name "\${PRODUCT} \${VERSION}"',
   'OutFile "' + outEsc + '"',
   'InstallDir "$LOCALAPPDATA\\Programs\\Infinity.Inc\\\${PRODUCT}"',
-  'RequestExecutionLevel user',
+  'RequestExecutionLevel admin',
   'SetCompressor /SOLID lzma',
   'ShowInstDetails nevershow',
   'ShowUninstDetails nevershow',
@@ -198,6 +203,12 @@ const nsi = [
   '',
   'Section "Install" SEC_INSTALL',
   '  SetShellVarContext current',
+  /* Cache this installer under %ProgramFiles%\\Infinity\\Installer\\<name> before
+   * anything else, per the standing product directive (m16512): the installer
+   * first installs itself there so a repair or reinstall never needs the
+   * original download. Needs admin, hence RequestExecutionLevel admin above. */
+  '  CreateDirectory "$PROGRAMFILES64\\Infinity\\Installer\\' + app.dir + '"',
+  '  CopyFiles /SILENT "$EXEPATH" "$PROGRAMFILES64\\Infinity\\Installer\\' + app.dir + '\\' + outName + '"',
   '  SetOutPath "$INSTDIR"',
   '  File /r "' + payloadEsc + '\\*.*"',
   /* File /r already carries the verifier and manifest, so no extra File lines. */
@@ -223,6 +234,9 @@ const nsi = [
   '  RMDir "' + smFolder + '"',
   '  RMDir "$SMPROGRAMS\\Infinity.Inc"',
   '  RMDir /r "$INSTDIR"',
+  /* Remove the cached installer copy this setup left under %ProgramFiles%. */
+  '  RMDir /r "$PROGRAMFILES64\\Infinity\\Installer\\' + app.dir + '"',
+  '  RMDir "$PROGRAMFILES64\\Infinity\\Installer"',
   'SectionEnd',
   ''
 ].join('\r\n');
@@ -238,6 +252,22 @@ const out = execFileSync('makensis', [nsiFile], { encoding: 'utf8', maxBuffer: 6
 const tail = out.trim().split(/\r?\n/).slice(-3).join(' | ');
 console.log('makensis ' + tail);
 
+/* Sign with the Infinity.Inc code-signing certificate, the same one the C++
+ * packager uses. A failed or missing signature fails the pack instead of
+ * shipping an unsigned installer. */
+{
+  const thumbprint = process.env.INC_CERT_THUMBPRINT || '3C626CCE1DFA8833F844BA176DB1922B7B4069C2';
+  const script = [
+    '$cert = Get-ChildItem Cert:\\CurrentUser\\My | Where-Object { $_.Thumbprint -eq "' + thumbprint + '" }',
+    'if (-not $cert) { "NO_CERT"; exit 3 }',
+    '$sig = Set-AuthenticodeSignature -FilePath "' + outFile.split('\\').join('\\\\') + '" -Certificate $cert -TimestampServer "http://timestamp.digicert.com" -HashAlgorithm SHA256',
+    '$sig.Status'
+  ].join('; ');
+  const sout = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8' });
+  const status = String(sout).trim().split(/\r?\n/).pop();
+  if (status !== 'Valid') throw new Error('signature failed: ' + status);
+  console.log('signed: ' + status);
+}
 const st = fs.statSync(outFile);
 const sha = sha256Of(outFile);
 console.log('');
