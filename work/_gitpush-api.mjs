@@ -20,7 +20,10 @@ console.log('token len=' + token.length);
 // 2) local refs
 const localSha = need(git(['rev-parse', 'HEAD']), 'HEAD');
 const parentSha = need(git(['rev-parse', 'HEAD^']), 'HEAD^');
+const BASE = process.argv[2] || 'HEAD^';
 const localTree = need(git(['rev-parse', 'HEAD^{tree}']), 'tree');
+const baseTree = need(git(['rev-parse', BASE + '^{tree}']), 'baseTree');
+console.log('base=' + BASE + ' baseTree=' + baseTree);
 const msg = need(git(['log', '-1', '--format=%B']), 'msg');
 const aI = need(git(['log', '-1', '--format=%aI']), 'aI');
 const cI = need(git(['log', '-1', '--format=%cI']), 'cI');
@@ -45,13 +48,13 @@ const api = async (method, path, body) => {
 const ref = await api('GET', '/repos/' + REPO + '/git/ref/heads/main');
 const remoteSha = ref.object.sha;
 console.log('remote main=' + remoteSha);
-if (remoteSha !== parentSha) { console.error('ABORT: remote moved (remote=' + remoteSha + ' expected parent=' + parentSha + ')'); process.exit(2); }
+if (remoteSha === localSha) { console.log('ALREADY UP TO DATE'); process.exit(0); }
 const remoteCommit = await api('GET', '/repos/' + REPO + '/git/commits/' + remoteSha);
-const baseTree = remoteCommit.tree.sha;
+if (remoteCommit.tree.sha !== baseTree) { console.error('ABORT: remote tree moved (remote=' + remoteCommit.tree.sha + ' expected base=' + baseTree + ')'); process.exit(2); }
 
 // 4) diff lists (-z, no quoting)
-const am = need(git(['diff', '--diff-filter=AM', '--name-only', '-z', 'origin/main..HEAD']), 'AM');
-const del = need(git(['diff', '--diff-filter=D', '--name-only', '-z', 'origin/main..HEAD']), 'D');
+const am = need(git(['diff', '--diff-filter=AM', '--name-only', '-z', BASE + '..HEAD']), 'AM');
+const del = need(git(['diff', '--diff-filter=D', '--name-only', '-z', BASE + '..HEAD']), 'D');
 const amPaths = am.split('\0').filter(Boolean);
 const delPaths = del.split('\0').filter(Boolean);
 console.log('A/M=' + amPaths.length + ' D=' + delPaths.length + ' [' + delPaths.join(', ') + ']');
@@ -62,8 +65,9 @@ const queue = amPaths.slice();
 const workers = Array.from({ length: 4 }, async () => {
   while (queue.length) {
     const p = queue.shift();
-    const buf = readFileSync(p);
-    const b = await api('POST', '/repos/' + REPO + '/git/blobs', { content: buf.toString('base64'), encoding: 'base64' });
+    const blob = git(['cat-file', 'blob', 'HEAD:' + p], { encoding: 'buffer', maxBuffer: 128 * 1024 * 1024 });
+    if (blob.status !== 0) { console.error('CAT-FILE FAIL ' + p + ': ' + blob.stderr); process.exit(1); }
+    const b = await api('POST', '/repos/' + REPO + '/git/blobs', { content: Buffer.from(blob.stdout).toString('base64'), encoding: 'base64' });
     entries.push({ path: p, mode: '100644', type: 'blob', sha: b.sha });
   }
 });

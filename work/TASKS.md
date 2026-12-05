@@ -1589,3 +1589,17 @@
 
 
 - 便携 zip 内层签名复核 PASS：6 zip（inc/ipm/int × x64/arm64）共 48 PE，Get-AuthenticodeSignature 全 Valid，bad=0（work/_portable-sign-check.mjs + work/_sigscan.ps1，PORTABLE-SIGN-SMOKE PASS）。
+
+## 2026-12-05 13:17 推送轮（commit 3c5b9af）
+- 提交 3c5b9af（37 文件：Git Data API 推送修复、便携内层签名 48/48 VALID、DOWNLOADS 五包刷新、向导 DESIGN 探针附录）；排除 work/_pack-electron（562MB 产物）与 work/nsis-wizard（wizard-impl 写作用域，phase2 收口后单独提交）。
+- work/_gitpush-api.mjs 两处修复：① blob 源改 `git cat-file blob HEAD:<path>`（工作区 CRLF 字节入库=上轮 tree 不等根因）；② 分叉安全判定改「远端 tree == BASE^{tree}」，BASE=参数（默认 HEAD^），支持远端/本地历史分叉下内容对齐推送。
+- 推送 BASE=e64543f（远端 831889a7 内容点）：remote main 831889a7→**cd3c179f**，`new tree=34de056d == LOCAL`（本地 HEAD 3c5b9af tree 一致=内容逐字节相同），A/M=37 D=0，matchLocal=false 属预期（父不同 commit sha 不同）。
+- 历史分叉现状：本地 3c5b9af→e64543f→4b5ae18；远端 cd3c179f→831889a7→82e17a78→4b5ae18。网络恢复后 `git fetch` 确认 origin/main^{tree}==34de056d 再 `git reset --hard origin/main`（内容零丢失）。commit 对象 831889a7/82e17a78/cd3c179f 只在服务端，禁本地 update-ref。
+## 2026-12-05 13:22 安装态 QA 回归 PASS + dev 链字节复测
+- **task-5 install-qa 完成**：五件 pre8 终包 77 断言/0 失败 `INSTALL-QA-20261205 PASS`（round2 13:15:32→13:19:37，日志 work/_install-qa-20261205.log）。逐包 sig Valid + 安装 exit=0 + 完整性 ok=504/505/503/102/91 bad=0 ×2 + 卸载双 gone；Studio/Server 自缓存 byte-identical。三包 probe 首轮失败定因=Dsh 注入 ELECTRON_RUN_AS_NODE=1 把 inc_window.exe 降级 Node v20.18.3（清变量后 6.2s 全绿）；三 cpp 包无自缓存属设计事实（package.mjs 0 处 CopyFiles，RequestExecutionLevel user）。
+- **dev 链复测全绿**（node fetch）：`/dl/InfinityStudio-setup?dev=1` + header x-dev-token → 302 → /cdn Range 206 + Content-Disposition 真名 + **首 64KB sha 与本地 setup 一致（da6b961f…，BYTE-MATCH=true）**；错 token(48×f) → 403 forbidden。教训：dev 旁路只认 **header x-dev-token**，token 放 query 会被拒（先前 PS 报 403 是测试脚本自身写错，非部署故障）。
+## 2026-12-05 13:27 历史分叉收敛（网络恢复）
+- git fetch origin 成功（github.com 恢复）；远端 tree 34de056d == 本地 tree 34de056d 对齐确认。
+- `git reset -q --soft origin/main`（禁 --hard：wizard-impl 正在 work/nsis-wizard/ 未提交编辑）：HEAD 3c5b9af→cd3c179==origin/main，status 14→14 逐条一致=工作树零扰动。
+- 历史线性：cd3c179(37文件推送) → 831889a(tree修复) → 82e17a7(签名+自缓存+向导骨架) → 4b5ae18。孤立对象 3c5b9af 已无引用（GC 自然回收，内容同 831889a 家族，无信息丢失）。
+- task-3 已 reassign 给 install-qa（rev 4，前任 1b09fe51 inactive 拒 claim 的处置）。TASKS.md 后续追加（13:17 推送轮、13:22 QA 轮、本段）待下次提交。
