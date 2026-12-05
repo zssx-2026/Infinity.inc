@@ -27,7 +27,7 @@ for (const rel of assetRels) {
   if (a.sha256 && sha256(p) !== String(a.sha256)) problems.push('sha mismatch ' + rel);
   seen.add(rel); ordered.push(rel);
 }
-const top = fs.readdirSync(dir).filter((n) => n !== 'SHA256SUMS.txt').sort();
+const top = fs.readdirSync(dir).filter((n) => n !== 'SHA256SUMS.txt' && n !== 'SHA256SUMS.txt.sig').sort();
 const dirs = [];
 for (const n of top) {
   const st = fs.statSync(path.join(dir, n));

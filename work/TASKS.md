@@ -1606,3 +1606,9 @@
 ## 2026-12-05 13:37 便携 zip 内层签名复核 PASS + 正常 push 恢复
 - 6 个便携 zip（inc/ipm/int × x64/arm64）逐条目抽解到 %TEMP% 后 Get-AuthenticodeSignature：**total=48 valid=48 bad=0，signer=CN=Infinity.Inc, O=Infinity.Inc, C=CN**，临时目录清理干净。PORTABLE 内层签名收口（m16467 签名 directive 就此全量闭环：setup 五包 + payload PE + 便携内层 48 + SHA256SUMS.txt.sig）。
 - 网络恢复正常：`git push origin main` exit=0，originMain==HEAD==71d6e00（提交含 work/TASKS.md + work/_gitpush-api.mjs cat-file/base 修复）；push 无需再走 Git Data API。
+## 2026-12-05 14:12 签名链全收口：远端便携 zip 替换 + SUMS 自指环修复
+- **发现**：Infinity-Studio 仓 pre8 的 6 便携 zip 远端仍是 2026-11-26 旧包（无内层签名）；本地 6 zip 为 12-05 01:13-01:17 重打（内层 48 PE 已签）。逐行核对本地 SHA256SUMS.txt 15 行全 OK。
+- **SUMS 自指环修复**：SHA256SUMS.txt 第 3 行 hash(sha256sums.txt.sig) 在「重签→SUMS 变→sig 再变」中永远追不上；cpp/tools/sha256sums.mjs:30 排除条件加 && n !== 'SHA256SUMS.txt.sig' → 重算 files=15 sumsBytes=1675 sumsSha=349bbca969283f690fabc95adc15eee3b9610afcc3a2a106a4cc4b07da34b4df problems=[]。重签 work/_signsums.ps1（SignedCms，验签先挂原文再 Decode）→ CHECK=OK。
+- **上传**：work/_upload-zips.mjs → done=7 skip=1 fail=0（6 zip REPLACE 11-26 旧包，digest 全 match；SUMS REPLACE 1760→1675B id=835491218）。sig 被 same-size(3141B) 误 SKIP（重签后字节不同但同长）→ _upload-sig.mjs 强制 REPLACE id=835496218。**教训：同 size≠同内容，重签类资产必须强制替换。**
+- **远端回验 PASS**：下载远端 SUMS(1675B sha=349bbca9==本地) + SignedCms 验签 REMOTE-CHECK=OK。至此 m16467 签名 directive 全收口：setup 五包 + 便携内层 48 PE + SUMS 分离签名远端配对有效。
+- **向导**：wizard-impl 卡 LangString 语种时点（Section 改 $LANGUAGE 不生效/.onInit 改后续 Section 跟随/.onInit 立即解析仍英文）→ lead 定案 .onInit 跑 LangDLL::Dialog（首窗前选语，/S 直取 2052），消息 2272ac39 已发。
