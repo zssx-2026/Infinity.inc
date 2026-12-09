@@ -1633,3 +1633,20 @@
 - 上传：work/_upload-sig.mjs（强制替换禁同尺寸跳过）→ REPLACE 3141→2969B，新 id=836300118 digest=sha256:5f877d2d…。
 - 远端回验 PASS（直连 browser_download_url 跟随 302；**api octet-stream 不跟随 302 致 buffer 空串=与空断言相等的假 PASS，已识别规避**）：远端 SUMS 1675B + sig 2969B 与本地逐字节一致，REMOTE-PAIR contentEqual=True digest=sha256 subject=CN=Infinity.Inc CHECK=OK。
 - 至此 m16467 三条链全部收口：setup 五包（Authenticode Valid）+ 便携 zip 内层 48 PE + SUMS 分离签名（远端配对有效）。
+
+## 2026-12-09 21:30 EACCES 根因取证（task-3 在线安装唯一 FAIL）
+
+- **现象**：E2E 本地源轮（work/_eacces-e2e-local.ps1 + work/_localdl/catalog.mjs :7790）phase=done、sha 匹配，spawn 安装程序即 `EACCES`（10 秒内确定性复现，日志 work/_eacces-e2e-local.log）。
+- **本地源修复**：catalog.mjs byFile 存绝对路径后 Content-Disposition 变成全路径——改存 file(展示名)+abs(读取) 两字段；HEAD/Range/切片 cmp=0 全过；服务拉起必须 Start-Process 隐藏窗口（job 内直跑 node 会随 job 结束）。
+- **根因链**：1) tools/pack-electron.mjs:194 `RequestExecutionLevel admin` + :210-211 CopyFiles 到 `$PROGRAMFILES64\Infinity\Installer`（m16512 installer-cache 设计）→ Studio/Server 两包带 requireAdministrator manifest（字节扫描确认；Cloud/IPM/Toolbox 是 asInvoker=cpp/tools/package.mjs:188 `user`）；2) python 直报 `WinError 740 请求的操作需要提升`；3) node/libuv 把 740 映射为 **EACCES** → remote.js runSetup 的原生 spawn(CreateProcess) 对提权包必败；4) AppLocker/Defender 审计日志无命中（非杀软拦截）。
+- **路径矩阵**：native spawn=EACCES(4/4)；cmd 转发=曾 38ms OK；shell:true=真跑安装器；pwsh Start-Process(ShellExecute)=真装 19.2s/95 文件 exit=0；node→powershell Start-Process -Wait=**假成功**（exit=0@4.3s 但 120s 文件集未达成）——完成判据必须用文件集（>=50 文件+Uninstall.exe+2s 稳定），exit 码仅记信息。
+- **待收口**：G3 严格隔离双腿（cmdstart / shell:true）定唯一可行路径 → 修 remote.js runSetup + uninstall.js:96（同样原生 spawn 中招）→ 改走提权启动路径 → 重跑 E2E-LOCAL 至 PASS。
+- **连带**：Uninstall.exe 同样 requireAdministrator（g2 探针 rmInst 原生 spawn 崩溃实证）。
+
+## 2026-12-10 04:20 i18n 覆盖 18/51 + InfinityViewer UI 源码入库 + EACCES 修复随提交
+
+- **i18n**：Studio/Server 各新增 hi/tr/vi/th/pl/uk 六语完整文案（12→18/51），验收新增「每个可选语言均已完整翻译」断言（Studio 58/58、Server 45/45 通过）。其余 33 语仍回退英语，README 已如实标注。
+- **UI 源码入库**：work/webview2/ui 自有源码 13 文件 + 新写 README.md（宿主桥协议 shell.*/host.* 全清单、目录约定、VERSION 同步约定）已 git add -f 入库（commit b3864ca）。注意：.gitignore 的 ! 否定规则在被排除目录（work/webview2/）下不生效（目录被排除后 git 不再下降），故必须 -f；vendor 第三方（highlight/marked，406 文件 3.2MB）维持不入库。
+- **EACCES 修复随提交**：remote.js 的 settle()（落盘后轮询可执行窗口）、downloadSingle 等 close 而非 finish、runSetup 重试参数属 2026-12-09 取证轮的在途工作，一并入库；G3 双腿定案与 E2E-LOCAL 重跑仍待办。
+- **Studio 验收现状**：4 条 FAIL 源于 ccafc28「slim round 2」删除 Infinity Cloud/sourcecode 后 catalog.js 仍指向旧布局（node.exe/app.cjs 缺失）——cpp 迁移后 catalog 未跟上，属待修缺口，非本轮引入。
+- **推送**：github.com 连接被重置（Recv failure），b3864ca 待网络恢复后 push。

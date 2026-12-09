@@ -181,6 +181,8 @@ check('minimal is a strict subset of core', min.json.files.length < core.json.fi
   check('Chinese and English installer strings are bundled', STRINGS['zh-CN'] && STRINGS['en-US'] && page.raw.includes('InfinityStudio Installer'), 'locale strings missing');
   check('German is selectable', LANGUAGES.some(([code]) => code === 'de'), 'German option is missing');
   check('Traditional Chinese, Russian, Arabic, and Korean translations are selectable', ['zh-TW', 'ru', 'ar', 'ko'].every((code) => LANGUAGES.some(([locale]) => locale === code) && STRINGS[code]), 'translation missing');
+  check('Hindi, Turkish, Vietnamese, Polish, Thai, and Ukrainian translations are selectable', ['hi', 'tr', 'vi', 'th', 'pl', 'uk'].every((code) => LANGUAGES.some(([locale]) => locale === code) && STRINGS[code]), 'translation missing');
+  check('every selectable locale is fully translated', LANGUAGES.every(([code]) => STRINGS[code] && Object.keys(STRINGS['en-US']).every((key) => typeof STRINGS[code][key] === 'string' && STRINGS[code][key].length > 0)), 'a selectable locale falls back to English');
   check('every bundled installer locale covers all English keys', Object.values(STRINGS).every((locale) => Object.keys(locale).length === Object.keys(STRINGS['en-US']).length && Object.keys(STRINGS['en-US']).every((key) => typeof locale[key] === 'string' && locale[key].length > 0)), 'a bundled locale is incomplete');
   let browserScriptError = '';
   try {

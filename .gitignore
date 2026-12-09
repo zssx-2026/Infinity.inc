@@ -66,6 +66,11 @@ Chormium/
 Python/
 work/chromium-trim/
 work/webview2/
+# The InfinityViewer UI source lives here and IS tracked (shell/build.mjs and
+# cpp/tools/package.mjs copy it into every shell payload); only the rest of
+# work/webview2 (host binaries, build outputs) stays ignored.
+!work/webview2/ui/
+!work/webview2/ui/**
 work/_retired-products/
 work/_retired-iim/
 work/_retired-*/

@@ -321,6 +321,26 @@ export async function downloadParallel(url, part, size, onProgress) {
   return received;
 }
 
+/* A freshly written installer cannot be executed the instant the bytes land:
+ * the filesystem handoff and any antivirus scan still hold the file for a
+ * short window, and the first spawn in that window fails EACCES. Poll until a
+ * shared read+execute open succeeds, bounded so a hostile file cannot stall. */
+export async function settle(file, budgetMs) {
+  const budget = budgetMs || 4000;
+  const step = 50;
+  const t0 = Date.now();
+  for (;;) {
+    try {
+      const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_SHARE_DENY_NONE);
+      fs.closeSync(fd);
+      return Date.now() - t0;
+    } catch (error) {
+      if (Date.now() - t0 >= budget) return Date.now() - t0;
+      await new Promise((r) => setTimeout(r, step));
+    }
+  }
+}
+
 async function downloadSingle(url, part, product, onProgress) {
   const response = await fetch(url, { headers: { accept: '*/*' } });
   if (!response.ok || !response.body) throw new Error('download HTTP ' + response.status + ' for ' + product.asset);
@@ -334,7 +354,9 @@ async function downloadSingle(url, part, product, onProgress) {
       if (onProgress) onProgress(received, total);
     }
     out.end();
-    await once(out, 'finish');
+    /* 'finish' flushes to the OS; the fd is released on 'close'.
+     * Spawning the installer between those two moments fails EACCES. */
+    await once(out, 'close');
   } catch (error) {
     out.destroy();
     fs.rmSync(part, { force: true });
@@ -406,6 +428,10 @@ export async function download(product, opts) {
     throw new Error('sha256 mismatch for ' + product.asset + ': expected ' + product.sha256 + ', got ' + sha);
   }
   fs.renameSync(part, target);
+  /* Let the filesystem handoff (rename) and any antivirus scan settle before
+   * the file is handed to spawn(); EACCES on the very first run comes from
+   * executing a file whose write/scan window has not closed yet. */
+  await settle(target);
   return { ok: true, file: target, bytes: received, cached: false, sha256: sha };
 }
 
@@ -413,26 +439,49 @@ export async function download(product, opts) {
  * the exit code is the only honest answer to "did it install". */
 export function runSetup(file, opts) {
   const o = opts || {};
+  const retriesMax = o.spawnRetries === undefined ? 3 : o.spawnRetries;
   return new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(file, ['/S'], { windowsHide: true, stdio: 'ignore', detached: false });
-    } catch (error) {
-      resolve({ ok: false, code: null, error: String((error && error.message) || error) });
-      return;
-    }
-    const timer = setTimeout(() => {
-      try { child.kill(); } catch (error) { /* already gone */ }
-      resolve({ ok: false, code: null, error: 'setup did not finish in ' + (o.timeoutMs || 900000) + ' ms' });
-    }, o.timeoutMs || 900000);
-    child.once('error', (error) => {
-      clearTimeout(timer);
-      resolve({ ok: false, code: null, error: String((error && error.message) || error) });
-    });
-    child.once('exit', (code) => {
-      clearTimeout(timer);
-      resolve({ ok: code === 0, code: code, error: code === 0 ? null : 'setup exit ' + code });
-    });
+    let child = null;
+    let timer = null;
+    let retries = retriesMax;
+    let settled = false;
+    const done = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(result);
+    };
+    /* EACCES/EBUSY right after a download is a transient sharing violation, not
+     * a bad installer; anything else fails immediately. */
+    const transient = (msg) => retries > 0 && /EACCES|EPERM|EBUSY|being used/i.test(msg);
+    const attempt = () => {
+      try {
+        child = spawn(file, ['/S'], { windowsHide: true, stdio: 'ignore', detached: false });
+      } catch (error) {
+        const msg = String((error && error.message) || error);
+        if (transient(msg)) { retries -= 1; setTimeout(attempt, 500); return; }
+        done({ ok: false, code: null, error: msg });
+        return;
+      }
+      timer = setTimeout(() => {
+        try { child.kill(); } catch (error) { /* already gone */ }
+        done({ ok: false, code: null, error: 'setup did not finish in ' + (o.timeoutMs || 900000) + ' ms' });
+      }, o.timeoutMs || 900000);
+      child.once('error', (error) => {
+        const msg = String((error && error.message) || error);
+        if (transient(msg)) {
+          retries -= 1;
+          if (timer) clearTimeout(timer);
+          setTimeout(attempt, 500);
+          return;
+        }
+        done({ ok: false, code: null, error: msg });
+      });
+      child.once('exit', (code) => {
+        done({ ok: code === 0, code: code, error: code === 0 ? null : 'setup exit ' + code });
+      });
+    };
+    attempt();
   });
 }
 
