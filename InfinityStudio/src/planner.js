@@ -96,7 +96,9 @@ export class Planner {
     return out;
   }
 
-  /* The shared runtime and bundle, for products that ship a layout. */
+  /* The shared runtime and bundle, for products that ship a layout. Infinity
+   * Cloud no longer has one (the C++ executables are self-contained), so this
+   * is empty for it rather than two permanently-missing entries. */
   sharedFiles(product) {
     const layout = sourceLayout(product, this.target);
     if (!layout.layout) return [];

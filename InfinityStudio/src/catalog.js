@@ -48,7 +48,7 @@ export const WORKLOADS = [
     desc: '命令行与终端界面，含管理员面（inx/ipmx/intx）。',
     recommended: false,
     parts: [
-      { product: 'inc', faces: ['cli', 'tui'] },
+      { product: 'inc', faces: ['cli'] },
       { product: 'ipm', faces: ['cli', 'tui'] },
       { product: 'int', faces: ['cli'] }
     ]
@@ -70,15 +70,16 @@ export const WORKLOADS = [
   }
 ];
 
-/* Where each product's built artefacts live, per platform. Command line faces
- * come from the multi-file layout (a 49 KiB launcher plus one shared runtime);
- * window faces come from the Electron shells. Both are optional: a product
- * with neither is reported as unavailable rather than silently skipped. */
+/* Where each product's built artefacts live, per platform. Infinity Cloud
+ * moved to C++ (cpp/out/inc) in the 2026-12 slim round - the Node sourcecode
+ * tree is gone, so there is no multi-file layout to point at any more. The
+ * C++ executables are self-contained; window faces come from the Electron
+ * shells. Both are optional: a product with neither is reported as
+ * unavailable rather than silently skipped. */
 export function sourceLayout(product, target) {
   const archDir = { 'win-x64': 'win-x64', 'win-ia32': 'win-ia32', 'win-arm64': 'win-arm64' }[target] || 'win-x64';
   if (product === 'inc') {
     return {
-      layout: path.join('Infinity Cloud', 'sourcecode', 'build', 'layout', archDir),
       shell: path.join('shell', 'build', 'inc_gui-win32-' + shortArch(target)),
       cpp: path.join('cpp', 'out', 'inc'),
       guiName: 'inc_gui'
@@ -107,7 +108,7 @@ export function shortArch(target) {
  * The Infinity Server is a product of its own; what Studio ships from it is the
  * client, which is an Electron shell pointing at whatever server the user names. */
 export const FACES = {
-  inc: ['cli', 'tui', 'gui', 'launcher'],
+  inc: ['cli', 'gui', 'launcher'],
   ipm: ['cli', 'tui', 'gui', 'launcher'],
   isv: ['gui'],
   int: ['cli', 'gui']

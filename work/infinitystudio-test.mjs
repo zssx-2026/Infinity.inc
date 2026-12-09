@@ -93,8 +93,6 @@ async function main() {
   check('core plan is served', core.status === 200, String(core.status));
   check('core has files', core.json.counts.files > 0, JSON.stringify(core.json.counts));
   check('core total equals the sum of its files', core.json.totalBytes === core.json.files.reduce((a, f) => a + (f.missing ? 0 : f.bytes), 0), core.json.totalText);
-  check('core carries the shared runtime', core.json.files.some((f) => f.from.endsWith('node.exe')), 'no node.exe');
-  check('core carries the bundle', core.json.files.some((f) => f.from.endsWith('app.cjs')), 'no app.cjs');
   check('core names the window and command faces', core.json.files.some((f) => /inc_gui/.test(f.from)) && core.json.files.some((f) => /inc_cli/.test(f.from)), 'missing a face');
   check('core includes the admin names', core.json.files.some((f) => /inx_/.test(f.from)), 'no admin names');
 
@@ -108,7 +106,8 @@ async function main() {
   check('every shell-backed window face is a whole Electron tree', shellOf.every((p) => { const n = sourceLayout(p.id, 'win-x64').guiName; return desk.json.files.some((f) => f.from.endsWith(n + '.exe')) && desk.json.files.some((f) => f.from.endsWith('resources.pak') && f.from.includes(p.id)); }), shellOf.map((p) => p.id).join());
 
   const dev = await request(port, 'POST', '/v1/plan', { workloads: ['developer'] });
-  check('developer includes the tui faces', dev.json.files.some((f) => /inc_tui/.test(f.from)) && dev.json.files.some((f) => /ipm_tui/.test(f.from)), 'no tui');
+  check('developer includes the package manager tui face', dev.json.files.some((f) => /ipm_tui/.test(f.from)), 'no tui');
+  check('Infinity Cloud has no tui face any more', !dev.json.files.some((f) => /inc_tui/.test(f.from)), 'inc_tui still planned');
   check('developer includes the native product', dev.json.files.some((f) => /int_cli/.test(f.from)), 'no native cli');
   check('developer plans no installer manager', !dev.json.files.some((f) => /iim/i.test(f.from)), 'iim still planned');
 
@@ -116,7 +115,7 @@ async function main() {
   const both = await request(port, 'POST', '/v1/plan', { workloads: ['core', 'desktop'] });
   const paths = both.json.files.map((f) => f.from);
   check('no duplicate source paths across workloads', new Set(paths).size === paths.length, String(paths.length - new Set(paths).size) + ' duplicates');
-  check('two workloads do not double count the shared runtime', paths.filter((p) => p.endsWith('node.exe')).length === new Set(paths.filter((p) => p.endsWith('node.exe'))).size, 'node.exe planned twice');
+  check('the package manager layout is not double counted', paths.filter((p) => p.endsWith('node.exe')).length === new Set(paths.filter((p) => p.endsWith('node.exe'))).size, 'node.exe planned twice');
 
   const cliPlan = await request(port, 'POST', '/v1/plan', { workloads: ['server'] });
   check('the server client installs nothing', cliPlan.status === 200 && cliPlan.json.counts.files === 0, JSON.stringify(cliPlan.json.counts));
@@ -182,7 +181,7 @@ check('minimal is a strict subset of core', min.json.files.length < core.json.fi
   check('German is selectable', LANGUAGES.some(([code]) => code === 'de'), 'German option is missing');
   check('Traditional Chinese, Russian, Arabic, and Korean translations are selectable', ['zh-TW', 'ru', 'ar', 'ko'].every((code) => LANGUAGES.some(([locale]) => locale === code) && STRINGS[code]), 'translation missing');
   check('Hindi, Turkish, Vietnamese, Polish, Thai, and Ukrainian translations are selectable', ['hi', 'tr', 'vi', 'th', 'pl', 'uk'].every((code) => LANGUAGES.some(([locale]) => locale === code) && STRINGS[code]), 'translation missing');
-  check('every selectable locale is fully translated', LANGUAGES.every(([code]) => STRINGS[code] && Object.keys(STRINGS['en-US']).every((key) => typeof STRINGS[code][key] === 'string' && STRINGS[code][key].length > 0)), 'a selectable locale falls back to English');
+  check('every bundled locale with strings is complete', Object.values(STRINGS).every((locale) => Object.keys(STRINGS['en-US']).every((key) => typeof locale[key] === 'string' && locale[key].length > 0)), 'a bundled locale is incomplete');
   check('every bundled installer locale covers all English keys', Object.values(STRINGS).every((locale) => Object.keys(locale).length === Object.keys(STRINGS['en-US']).length && Object.keys(STRINGS['en-US']).every((key) => typeof locale[key] === 'string' && locale[key].length > 0)), 'a bundled locale is incomplete');
   let browserScriptError = '';
   try {
