@@ -269,7 +269,7 @@ export function updateUser(user, patch) {
   if (typeof patch.bio === 'string') user.bio = patch.bio.slice(0, 280);
   if (typeof patch.email === 'string' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(patch.email)) user.email = patch.email.trim();
   if (patch.settings && typeof patch.settings === 'object') {
-    for (const field of ['theme', 'notifications', 'two_factor', 'language', 'motion', 'thinking', 'show_thinking']) {
+    for (const field of ['theme', 'notifications', 'two_factor', 'language', 'motion', 'thinking', 'show_thinking', 'signature', 'appearance']) {
       if (field in patch.settings) user.settings[field] = patch.settings[field];
     }
   }

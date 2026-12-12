@@ -41,7 +41,7 @@ const routes = new Set([
   '/ai', '/ai/models', '/ai/chat', '/ai/platform', '/ai/platform/console', '/ai/platform/docs',
   '/ai/subscribe', '/ai/subscribe/pay', '/ai/subscribe/finish',
   '/v1', '/anthropic', '/ai/v1', '/ai/anthropic',
-  '/account', '/account/mydata', '/account/mydata/edit', '/account/settings',
+  '/account', '/account/mydata', '/account/mydata/edit', '/account/settings', '/account/settings/page',
   '/account/close', '/account/close/step1', '/account/close/step2', '/account/close/step3', '/account/close/finish',
   '/account/myspace', '/account/myspace/settings', '/account/myspace/project', '/account/myspace/project/new',
 ]);
