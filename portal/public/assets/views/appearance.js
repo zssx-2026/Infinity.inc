@@ -67,16 +67,6 @@ export function pageSettings(root, context) {
 
   root.innerHTML = accountLayout('page', `
     ${sectionHead('页面', '')}
-    <div class="card stack settings-pinned">
-      <div class="row wrap">
-        <h3 style="margin:0">鼠标滑动水波</h3>
-        <span class="badge bad">性能开销极大！</span>
-        <span class="spacer"></span>
-        ${toggleRow('set-ripple-trail', '开启', appearance.rippleTrail)}
-      </div>
-      <div class="small faint">置顶开关：鼠标在任何容器上滑动都会持续生成水波。</div>
-    </div>
-
     <div class="card stack">
       <div class="row"><h3 style="margin:0">页面版本</h3><span class="spacer"></span><span class="badge accent">v${esc(appearance.pageVersion)}</span></div>
       <div class="row wrap">
@@ -132,6 +122,11 @@ export function pageSettings(root, context) {
       <div class="settings-group">
         <div class="group-title">鼠标</div>
         ${toggleRow('set-ripple', '点击水波效果', appearance.ripple)}
+        ${toggleRow('set-ripple-trail', '鼠标滑动水波', appearance.rippleTrail)}
+        <div class="small faint">GPU 波纹会相互干涉并逐渐消散，性能开销极大。</div>
+        ${rangeRow('set-trail-strength', '波纹强度', appearance.rippleTrailStrength, !appearance.rippleTrail)}
+        ${rangeRow('set-trail-speed', '波纹速度', appearance.rippleTrailSpeed, !appearance.rippleTrail)}
+        ${rangeRow('set-trail-depth', '波纹深度', appearance.rippleTrailDepth, !appearance.rippleTrail)}
         ${toggleRow('set-lift', '按钮浮动效果', appearance.buttonLift)}
         ${toggleRow('set-pointer', '深度突出鼠标', appearance.pointerDepth)}
         ${rangeRow('set-pointer-depth', '深度', appearance.pointerDepthValue, !appearance.pointerDepth)}
@@ -154,9 +149,10 @@ export function pageSettings(root, context) {
 
     <div class="card stack">
       <h3>性能</h3>
-      <label class="switch"><input type="checkbox" id="set-vulkan" ${appearance.renderer === 'vulkan' ? 'checked' : ''}><span class="track"></span><span>使用Vulkan进行渲染</span></label>
-      <label class="switch"><input type="checkbox" id="set-opengl" ${appearance.renderer === 'opengl' ? 'checked' : ''}><span class="track"></span><span>使用OpenGL进行渲染</span></label>
-      <label class="switch"><input type="checkbox" id="set-nogpu" ${appearance.renderer === 'nogpu' ? 'checked' : ''}><span class="track"></span><span>不使用GPU进行渲染</span></label>
+      <div class="row wrap"><h3 style="margin:0">GPU 硬件加速</h3><span class="badge ok" id="gpu-state">WebGL 2</span></div>
+      <label class="switch"><input type="checkbox" id="set-webgl" checked disabled><span class="track"></span><span>WebGL 2 着色器渲染（真实 GPU 绘图）</span></label>
+      <div class="small faint" id="gpu-info">正在检测图形设备…</div>
+      <div class="small faint">背景由 GPU 实时绘制；自动关闭实时毛玻璃，降低合成开销。</div>
       <label class="switch"><input type="checkbox" id="set-sync-render" ${appearance.renderMode === 'sync' ? 'checked' : ''}><span class="track"></span><span>等待页面完全渲染后再进行加载</span></label>
       <label class="switch"><input type="checkbox" id="set-async-render" ${appearance.renderMode === 'async' ? 'checked' : ''}><span class="track"></span><span>异步渲染</span></label>
     </div>
@@ -239,6 +235,7 @@ export function pageSettings(root, context) {
   bindSwitch('set-ripple', 'ripple');
   bindSwitch('set-ripple-trail', 'rippleTrail');
   bindSwitch('set-lift', 'buttonLift');
+  bindSwitch('set-pointer', 'pointerDepth');
   bindSwitch('set-immersive', 'immersive');
   bindSwitch('set-ui3d', 'ui3d');
   bindSwitch('set-floating', 'floating');
@@ -266,6 +263,9 @@ export function pageSettings(root, context) {
   bindRange('set-font-size', 'fontSize');
   bindRange('set-ui-size', 'uiSize');
   bindRange('set-contrast', 'contrast');
+  bindRange('set-trail-strength', 'rippleTrailStrength', 'set-ripple-trail');
+  bindRange('set-trail-speed', 'rippleTrailSpeed', 'set-ripple-trail');
+  bindRange('set-trail-depth', 'rippleTrailDepth', 'set-ripple-trail');
   bindRange('set-pointer-depth', 'pointerDepthValue', 'set-pointer');
   bindRange('set-ui3d-depth', 'ui3dDepth', 'set-ui3d');
   bindRange('set-float-height', 'floatingHeight', 'set-floating');
@@ -273,25 +273,16 @@ export function pageSettings(root, context) {
   bindRange('set-motion-scale', 'motionScale', 'set-motion');
   bindRange('set-light-scale', 'lightScale', 'set-light');
 
-  const renderers = [
-    ['set-vulkan', 'vulkan'],
-    ['set-opengl', 'opengl'],
-    ['set-nogpu', 'nogpu'],
-  ];
-  renderers.forEach(([id, value]) => {
-    const node = root.querySelector(`#${id}`);
-    if (!node) return;
-    node.addEventListener('change', (event) => {
-      if (!event.currentTarget.checked) {
-        event.currentTarget.checked = true;
-        return;
-      }
-      renderers.forEach(([otherId, otherValue]) => {
-        root.querySelector(`#${otherId}`).checked = otherValue === value;
-      });
-      update({ renderer: value });
-    });
-  });
+  const info = window.__INFINITY_GPU__;
+  const gpuInfo = root.querySelector('#gpu-info');
+  const gpuState = root.querySelector('#gpu-state');
+  if (gpuInfo && info) {
+    gpuInfo.textContent = `${info.renderer || '未知图形设备'}${info.vendor ? ` · ${info.vendor}` : ''}`;
+    if (gpuState) {
+      gpuState.textContent = info.state === 'ready' ? 'GPU 已启用' : 'GPU 不可用';
+      gpuState.className = `badge ${info.state === 'ready' ? 'ok' : 'bad'}`;
+    }
+  }
 
   const modes = [
     ['set-sync-render', 'sync'],

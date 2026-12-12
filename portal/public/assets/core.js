@@ -1,6 +1,7 @@
 // 门户核心：状态、请求、路由、布局与通用组件。
 
 import { PAGE_VERSION, PAGE_VERSIONS, versionInfo } from './versions.js';
+import { createGPURenderer } from './gpu.js';
 
 export const state = {
   session: null,
@@ -89,12 +90,15 @@ export const DEFAULT_APPEARANCE = {
   material: 'default',
   ripple: true,
   rippleTrail: false,
+  rippleTrailStrength: 45,
+  rippleTrailSpeed: 50,
+  rippleTrailDepth: 55,
   buttonLift: true,
   pointerDepth: false,
   pointerDepthValue: 40,
   immersive: false,
   ui3d: false,
-  ui3dDepth: 30,
+  ui3dDepth: 55,
   floating: false,
   floatingHeight: 20,
   round: true,
@@ -103,7 +107,7 @@ export const DEFAULT_APPEARANCE = {
   motionScale: 1,
   light: true,
   lightScale: 1,
-  renderer: 'vulkan',
+  renderer: 'webgl2',
   renderMode: 'async',
 };
 
@@ -112,6 +116,9 @@ function loadAppearance() {
     const parsed = JSON.parse(localStorage.getItem(APPEARANCE_KEY) || '{}');
     const merged = { ...DEFAULT_APPEARANCE, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
     if (!PAGE_VERSIONS.some((item) => item.id === merged.pageVersion)) merged.pageVersion = PAGE_VERSION;
+    if (merged.pageVersionPinned !== true) merged.pageVersion = PAGE_VERSION;
+    if (!['webgl2'].includes(merged.renderer)) merged.renderer = 'webgl2';
+    localStorage.setItem(APPEARANCE_KEY, JSON.stringify(merged));
     return merged;
   } catch {
     return { ...DEFAULT_APPEARANCE };
@@ -171,6 +178,7 @@ function applyWallpaper() {
 
 let appearanceBound = false;
 let rippleBound = false;
+let gpuRenderer = null;
 let rippleCount = 0;
 let trailAt = 0;
 let trailX = 0;
@@ -189,7 +197,7 @@ function rippleLayerNode() {
   return layer;
 }
 
-function spawnWave(x, y, diameter, kind) {
+function spawnWave(x, y, diameter, kind, speed = 50) {
   const layer = rippleLayerNode();
   if (!layer || rippleCount > 150) return;
   rippleCount += 1;
@@ -200,7 +208,7 @@ function spawnWave(x, y, diameter, kind) {
   node.style.width = `${diameter}px`;
   node.style.height = `${diameter}px`;
   layer.appendChild(node);
-  const duration = kind === 'trail' ? 820 : kind === 'shock' ? 680 : 560;
+  const duration = kind === 'trail' ? 900 - Number(speed || 50) / 100 * 480 : kind === 'shock' ? 680 : 560;
   const animation = node.animate(
     [
       { transform: 'scale(0.12)', opacity: kind === 'shock' ? 0.5 : 0.62 },
@@ -218,15 +226,16 @@ function spawnWave(x, y, diameter, kind) {
 }
 
 function pointerTrail(event) {
-  if (!appearance.rippleTrail) return;
+  if (!appearance.rippleTrail || gpuRenderer?.waveSimulation) return;
   if (event.pointerType && event.pointerType !== 'mouse') return;
   const now = performance.now();
   const moved = Math.hypot(event.clientX - trailX, event.clientY - trailY);
-  if (now - trailAt < 24 && moved < 18) return;
+  const interval = 38 - Number(appearance.rippleTrailSpeed || 50) / 100 * 24;
+  if (now - trailAt < interval && moved < 18) return;
   trailAt = now;
   trailX = event.clientX;
   trailY = event.clientY;
-  spawnWave(event.clientX, event.clientY, 30 + Math.random() * 26, 'trail');
+  spawnWave(event.clientX, event.clientY, 40 + Number(appearance.rippleTrailDepth || 55) * 1.8, 'trail', appearance.rippleTrailSpeed);
 }
 
 function onPointerMove(event) {
@@ -236,10 +245,11 @@ function onPointerMove(event) {
     root.style.setProperty('--my', `${event.clientY}px`);
   }
   if (appearance.ui3d) {
-    const intensity = (Number(appearance.ui3dDepth) || 30) / 100 * 6;
+    const intensity = (Number(appearance.ui3dDepth) || 30) / 100 * 10;
     root.style.setProperty('--tilt-x', `${(0.5 - event.clientY / window.innerHeight) * intensity}deg`);
     root.style.setProperty('--tilt-y', `${(event.clientX / window.innerWidth - 0.5) * intensity}deg`);
   }
+  if (gpuRenderer) gpuRenderer.pointer(event.clientX, event.clientY);
   pointerTrail(event);
 }
 
@@ -254,6 +264,25 @@ function onRipple(event) {
 }
 
 function ensureLayers() {
+  if (document.body && !gpuRenderer && !document.getElementById('gpu-surface')) {
+    gpuRenderer = createGPURenderer();
+    if (gpuRenderer) {
+      const style = getComputedStyle(document.documentElement);
+      gpuRenderer.update({
+        accent: style.getPropertyValue('--accent').trim(),
+        dark: ['black', 'deepblack', 'darkgray', 'storm', 'dimgray'].includes(document.documentElement.dataset.theme),
+        motion: appearance.motion && versionInfo(activeVersion()).era !== 1,
+        rippleTrail: appearance.rippleTrail,
+        rippleTrailStrength: appearance.rippleTrailStrength,
+        rippleTrailSpeed: appearance.rippleTrailSpeed,
+        rippleTrailDepth: appearance.rippleTrailDepth,
+        pointerDepth: appearance.pointerDepth,
+        pointerDepthValue: appearance.pointerDepthValue,
+        light: appearance.light,
+        lightScale: appearance.lightScale,
+      });
+    }
+  }
   if (document.body && !document.getElementById('wallpaper')) {
     const layer = document.createElement('div');
     layer.id = 'wallpaper';
@@ -292,7 +321,7 @@ export function applyAppearance() {
   root.dataset.theme = resolvedTheme(appearance.theme);
   root.dataset.appearance = appearance.theme;
   root.dataset.material = appearance.material || 'default';
-  root.dataset.renderer = appearance.renderer || 'vulkan';
+  root.dataset.renderer = 'webgl2';
   root.dataset.renderMode = appearance.renderMode || 'async';
   root.dataset.ripple = appearance.ripple ? 'on' : 'off';
   root.dataset.rippleTrail = appearance.rippleTrail ? 'on' : 'off';
@@ -313,6 +342,7 @@ export function applyAppearance() {
   root.dataset.round = appearance.round ? 'on' : 'off';
   root.dataset.motion = appearance.motion ? 'on' : 'off';
   root.style.setProperty('--motion-scale', String(clamp(appearance.motionScale, 1, 10)));
+  root.style.setProperty('--motion-duration-factor', String(1 / Math.sqrt(clamp(appearance.motionScale, 1, 10))));
   root.dataset.light = appearance.light ? 'on' : 'off';
   const lightScale = clamp(appearance.lightScale, 1, 10);
   root.style.setProperty('--light-scale', String(lightScale));
@@ -327,6 +357,22 @@ export function applyAppearance() {
   root.style.setProperty('--float-height', String(Number(appearance.floatingHeight) || 0));
   applyAccent(appearance.accent);
   ensureLayers();
+  if (gpuRenderer) {
+    const style = getComputedStyle(root);
+    gpuRenderer.update({
+      accent: style.getPropertyValue('--accent').trim() || '#4f46e5',
+      dark: ['black', 'deepblack', 'darkgray', 'storm', 'dimgray'].includes(root.dataset.theme),
+      motion: appearance.motion && versionInfo(activeVersion()).era !== 1,
+      rippleTrail: appearance.rippleTrail,
+      rippleTrailStrength: appearance.rippleTrailStrength,
+      rippleTrailSpeed: appearance.rippleTrailSpeed,
+      rippleTrailDepth: appearance.rippleTrailDepth,
+      pointerDepth: appearance.pointerDepth,
+      pointerDepthValue: appearance.pointerDepthValue,
+      light: appearance.light,
+      lightScale: appearance.lightScale,
+    });
+  }
   applyWallpaper();
   root.dataset.pageVersion = activeVersion();
   root.dataset.pageEra = String(versionInfo(activeVersion()).era || 3);
@@ -342,6 +388,7 @@ export function applyAppearance() {
 
 export function saveAppearance(patch) {
   appearance = { ...appearance, ...patch };
+  if (Object.prototype.hasOwnProperty.call(patch, 'pageVersion')) appearance.pageVersionPinned = true;
   try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
   applyAppearance();
   if (state.session && state.session.authenticated && (appearance.sync || patch.sync === false)) {
@@ -370,7 +417,7 @@ export function applyUserSettings(session) {
     const cloud = user.settings.appearance;
     if (cloud && typeof cloud === 'object' && cloud.sync) {
       const localVersion = appearance.pageVersion;
-      appearance = { ...DEFAULT_APPEARANCE, ...cloud, pageVersion: localVersion || PAGE_VERSION };
+      appearance = { ...DEFAULT_APPEARANCE, ...cloud, renderer: 'webgl2', pageVersion: localVersion || PAGE_VERSION, pageVersionPinned: appearance.pageVersionPinned === true };
       try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch { /* 忽略 */ }
     } else if (!hadLocalAppearance && !cloud) {
       if (user.settings.theme === 'dark') appearance.theme = 'black';
