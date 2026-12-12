@@ -1043,10 +1043,15 @@ async function handleRepoCloud(req, res, url) {
       if (!meta || meta.kind !== 'repo-file' || meta.project !== project || meta.path !== filePath) continue;
       const asset = (release.assets || []).find((entry) => entry.name === repoAssetName(meta.path));
       if (!asset) continue;
-      const download = await ghApi(`/repos/${REPO_DATA}/releases/assets/${asset.id}`, {
-        headers: { Accept: 'application/octet-stream' },
-      });
-      if (!download.ok) { sendJson(res, 502, { ok: false, error: 'download_failed' }, cors); return true; }
+      let download = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        download = await ghApi(`/repos/${REPO_DATA}/releases/assets/${asset.id}`, {
+          headers: { Accept: 'application/octet-stream' },
+        });
+        if (download.ok) break;
+        if (attempt < 2) await sleep(800);
+      }
+      if (!download || !download.ok) { sendJson(res, 502, { ok: false, error: 'download_failed' }, cors); return true; }
       const buffer = Buffer.from(await download.arrayBuffer());
       sendJson(res, 200, { ok: true, file: { path: filePath, size: buffer.length, content: buffer.toString('base64') } }, cors);
       return true;
