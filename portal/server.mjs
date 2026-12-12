@@ -19,6 +19,7 @@ import {
   PLAN_NAMES,
   PLAN_HIGHLIGHTS,
   MODEL_CATALOG,
+  QUOTAS,
   modelsForPlan,
   modelById,
   publicModel,
@@ -237,11 +238,33 @@ function catalogPayload() {
   };
 }
 
+function quotaTable(user, product) {
+  const plan = user && user.plans ? user.plans[product] || 'free' : 'free';
+  const table = QUOTAS[product] || {};
+  const base = table[plan] || table.free || {};
+  const overrides = user && user.quotaOverrides ? user.quotaOverrides[product] : null;
+  return overrides ? { ...base, ...overrides } : { ...base };
+}
+
+function quotaPayload(user) {
+  if (!user) return null;
+  const usage = user.usage || {};
+  const ai = usage.ai || {};
+  const studio = usage.studio || {};
+  const mail = usage.mail || {};
+  return {
+    ai: { limits: quotaTable(user, 'ai'), usage: { day: ai.day || 0, week: ai.week || 0, month: ai.month || 0, coins: ai.coins || 0 } },
+    studio: { limits: quotaTable(user, 'studio'), usage: { ...studio } },
+    mail: { limits: quotaTable(user, 'mail'), usage: { ...mail } },
+    overrides: user.quotaOverrides ? JSON.parse(JSON.stringify(user.quotaOverrides)) : null,
+  };
+}
+
 function sessionPayload(user) {
   if (!user) return { authenticated: false };
   return {
     authenticated: true,
-    user: store.publicUser(user),
+    user: { ...store.publicUser(user), quotas: quotaPayload(user) },
     access: {
       mail: modelsForPlan(planOf(user, 'mail')).map((m) => m.id),
       studio: modelsForPlan(planOf(user, 'studio')).map((m) => m.id),
@@ -435,12 +458,42 @@ async function handleApi(req, res, url) {
     if (!guard(res, user)) return true;
     if (user.role !== 'developer') return fail(res, 403, 'FORBIDDEN', '没有权限');
     if (body.plans && typeof body.plans === 'object') {
-      for (const product of ['infinity', 'mail', 'studio', 'infinityos', 'ai']) {
+      for (const product of ['infinity', 'mail', 'studio', 'infinityos', 'ai', 'arc']) {
         if (PLAN_IDS.includes(body.plans[product])) user.plans[product] = body.plans[product];
       }
     }
     if (typeof body.unlimited === 'boolean') user.unlimited = body.unlimited;
-    sendJson(res, 200, { ok: true, user: store.publicUser(user) });
+    sendJson(res, 200, { ok: true, user: { ...store.publicUser(user), quotas: quotaPayload(user) } });
+    return true;
+  }
+
+  if (route === '/api/dev/quota' && req.method === 'POST') {
+    if (!guard(res, user)) return true;
+    if (user.role !== 'developer') { fail(res, 403, 'FORBIDDEN', '没有权限'); return true; }
+    const product = ['studio', 'mail', 'ai'].includes(body.quotaProduct) ? body.quotaProduct : null;
+    const key = String(body.key || '');
+    const value = Number(body.value);
+    if (!product || !key || !Number.isFinite(value) || value < -1) { fail(res, 422, 'INVALID_QUOTA', '额度参数无效'); return true; }
+    const allowed = Object.keys((QUOTAS[product] || {}).free || {});
+    if (!allowed.includes(key)) { fail(res, 422, 'INVALID_QUOTA', '未知额度项'); return true; }
+    store.setQuotaOverride(user, product, key, value);
+    sendJson(res, 200, { ok: true, quotas: quotaPayload(user), user: { ...store.publicUser(user), quotas: quotaPayload(user) } });
+    return true;
+  }
+
+  if (route === '/api/dev/usage' && req.method === 'POST') {
+    if (!guard(res, user)) return true;
+    if (user.role !== 'developer') { fail(res, 403, 'FORBIDDEN', '没有权限'); return true; }
+    if (body.product && body.key) {
+      const product = ['studio', 'mail', 'ai'].includes(body.product) ? body.product : null;
+      const key = String(body.key);
+      const value = Number(body.value);
+      if (!product || !key || !Number.isFinite(value)) { fail(res, 422, 'INVALID_USAGE', '用量参数无效'); return true; }
+      store.setUsage(user, product, key, value);
+    } else {
+      store.resetUsage(user);
+    }
+    sendJson(res, 200, { ok: true, usage: JSON.parse(JSON.stringify(user.usage)), quotas: quotaPayload(user) });
     return true;
   }
 
@@ -954,94 +1007,174 @@ async function handleRepoCloud(req, res, url) {
   if (!GH_TOKEN) { sendJson(res, 500, { ok: false, error: 'no_token' }, cors); return true; }
   if (!(await ensureChatRepo())) { sendJson(res, 502, { ok: false, error: 'repo_unavailable' }, cors); return true; }
 
+  const projectOf = (value) => String(value || '').trim().slice(0, 40);
+  const metaFiles = (meta) => {
+    if (!meta) return [];
+    if (meta.kind === 'repo-commit' && Array.isArray(meta.files)) return meta.files.filter((file) => file && file.path);
+    if (meta.kind === 'repo-file' && meta.path) return [{ path: meta.path, size: meta.size, sha256: meta.sha256 }];
+    return [];
+  };
+  const findAsset = (release, filePath) => (release.assets || []).find((asset) => asset.name === repoAssetName(filePath));
+
   if (url.pathname === '/repo/files' && req.method === 'GET') {
-    const project = String(url.searchParams.get('project') || '').slice(0, 40);
+    const project = projectOf(url.searchParams.get('project'));
     if (!project) { sendJson(res, 422, { ok: false, error: 'missing_project' }, cors); return true; }
     const releases = await repoReleases();
     const files = new Map();
     for (const release of releases) {
       let meta = null;
       try { meta = JSON.parse(release.body || ''); } catch { meta = null; }
-      if (!meta || meta.kind !== 'repo-file' || meta.project !== project) continue;
-      const asset = (release.assets || []).find((entry) => entry.name === repoAssetName(meta.path));
-      if (!asset || files.has(meta.path)) continue;
-      files.set(meta.path, {
-        path: meta.path,
-        size: asset.size,
-        message: meta.message || '',
-        sha256: meta.sha256 || '',
-        updated_at: release.published_at || release.created_at,
-        release_id: release.id,
-        asset_id: asset.id,
-      });
+      if (!meta || meta.project !== project) continue;
+      const entries = metaFiles(meta);
+      if (!entries.length) continue;
+      for (const entry of entries) {
+        if (files.has(entry.path)) continue;
+        const asset = findAsset(release, entry.path);
+        if (!asset) continue;
+        files.set(entry.path, {
+          path: entry.path,
+          size: asset.size,
+          message: meta.message || '提交更改',
+          sha256: entry.sha256 || '',
+          updated_at: release.published_at || release.created_at,
+          release_id: release.id,
+          asset_id: asset.id,
+          commit_id: release.id,
+        });
+      }
     }
     sendJson(res, 200, { ok: true, files: Array.from(files.values()) }, cors);
     return true;
   }
 
   if (url.pathname === '/repo/upload' && req.method === 'POST') {
-    const body = await readBody(req, 20 * 1024 * 1024).catch(() => ({}));
-    const project = String(body.project || '').trim().slice(0, 40);
-    const filePath = repoSafePath(body.path);
-    const raw = String(body.content || '');
-    const base64 = raw.includes(',') ? raw.slice(raw.indexOf(',') + 1) : raw;
-    if (!project || !filePath || !base64) { sendJson(res, 422, { ok: false, error: 'invalid_file' }, cors); return true; }
-    let buffer;
-    try { buffer = Buffer.from(base64, 'base64'); } catch { buffer = null; }
-    if (!buffer || !buffer.length) { sendJson(res, 422, { ok: false, error: 'invalid_content' }, cors); return true; }
-    if (buffer.length > 12 * 1024 * 1024) { sendJson(res, 413, { ok: false, error: 'file_too_large' }, cors); return true; }
-    const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+    const body = await readBody(req, 24 * 1024 * 1024).catch(() => ({}));
+    const project = projectOf(body.project);
+    const rawFiles = Array.isArray(body.files) && body.files.length
+      ? body.files
+      : (body.path ? [{ path: body.path, content: body.content }] : []);
+    if (!project || !rawFiles.length) { sendJson(res, 422, { ok: false, error: 'invalid_file' }, cors); return true; }
+    const prepared = [];
+    let total = 0;
+    for (const item of rawFiles.slice(0, 30)) {
+      const filePath = repoSafePath(item && item.path);
+      const raw = String((item && item.content) || '');
+      const base64 = raw.includes(',') ? raw.slice(raw.indexOf(',') + 1) : raw;
+      if (!filePath || !base64) { sendJson(res, 422, { ok: false, error: 'invalid_file' }, cors); return true; }
+      let buffer = null;
+      try { buffer = Buffer.from(base64, 'base64'); } catch { buffer = null; }
+      if (!buffer || !buffer.length) { sendJson(res, 422, { ok: false, error: 'invalid_content' }, cors); return true; }
+      total += buffer.length;
+      if (buffer.length > 12 * 1024 * 1024 || total > 15 * 1024 * 1024) { sendJson(res, 413, { ok: false, error: 'file_too_large' }, cors); return true; }
+      prepared.push({ path: filePath, buffer, sha256: crypto.createHash('sha256').update(buffer).digest('hex') });
+    }
+    const message = String(body.message || '提交更改').slice(0, 200);
+    const author = String(body.author || 'zssx').slice(0, 40);
+    const filesMeta = prepared.map((item) => ({ path: item.path, size: item.buffer.length, sha256: item.sha256 }));
     const created = await ghApi(`/repos/${REPO_DATA}/releases`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         tag_name: `repo-${project}-${Date.now()}`,
-        name: `${project}/${filePath}`.slice(0, 120),
-        body: JSON.stringify({
-          kind: 'repo-file',
-          project,
-          path: filePath,
-          size: buffer.length,
-          sha256,
-          message: String(body.message || '上传文件').slice(0, 200),
-        }),
+        name: message.slice(0, 120) || '提交更改',
+        body: JSON.stringify({ kind: 'repo-commit', project, branch: 'main', message, author, files: filesMeta }),
         prerelease: true,
       }),
     });
     if (!created.ok) { sendJson(res, 502, { ok: false, error: 'release_failed' }, cors); return true; }
     const release = await created.json();
-    const uploaded = await fetch(`https://uploads.github.com/repos/${REPO_DATA}/releases/${release.id}/assets?name=${repoAssetName(filePath)}`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${GH_TOKEN}`,
-        'Content-Type': 'application/octet-stream',
-        'User-Agent': 'infinity-repo',
-      },
-      body: buffer,
-    });
-    if (!uploaded.ok) {
-      await ghApi(`/repos/${REPO_DATA}/releases/${release.id}`, { method: 'DELETE' }).catch(() => null);
-      sendJson(res, 502, { ok: false, error: 'asset_failed' }, cors);
-      return true;
+    for (const item of prepared) {
+      const uploaded = await fetch(`https://uploads.github.com/repos/${REPO_DATA}/releases/${release.id}/assets?name=${repoAssetName(item.path)}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${GH_TOKEN}`,
+          'Content-Type': 'application/octet-stream',
+          'User-Agent': 'infinity-repo',
+        },
+        body: item.buffer,
+      });
+      if (!uploaded.ok) {
+        await ghApi(`/repos/${REPO_DATA}/releases/${release.id}`, { method: 'DELETE' }).catch(() => null);
+        sendJson(res, 502, { ok: false, error: 'asset_failed' }, cors);
+        return true;
+      }
     }
-    const asset = await uploaded.json();
     sendJson(res, 200, {
       ok: true,
-      file: { path: filePath, size: asset.size, message: String(body.message || '上传文件').slice(0, 200), sha256, updated_at: new Date().toISOString(), release_id: release.id, asset_id: asset.id },
+      commit: { id: release.id, hash: String(release.id), message, author, branch: 'main', created_at: new Date().toISOString(), files: filesMeta },
+      file: { path: prepared[0].path, size: prepared[0].buffer.length, message, sha256: prepared[0].sha256, updated_at: new Date().toISOString(), release_id: release.id, commit_id: release.id },
     }, cors);
     return true;
   }
 
+  if (url.pathname === '/repo/commits' && req.method === 'GET') {
+    const project = projectOf(url.searchParams.get('project'));
+    if (!project) { sendJson(res, 422, { ok: false, error: 'missing_project' }, cors); return true; }
+    const limit = Math.min(60, Number(url.searchParams.get('limit')) || 30);
+    const releases = await repoReleases();
+    const commits = [];
+    for (const release of releases) {
+      let meta = null;
+      try { meta = JSON.parse(release.body || ''); } catch { meta = null; }
+      if (!meta || meta.project !== project) continue;
+      const files = metaFiles(meta);
+      if (!files.length) continue;
+      commits.push({
+        id: release.id,
+        hash: String(release.id),
+        message: meta.message || '提交更改',
+        author: meta.author || 'unknown',
+        branch: meta.branch || 'main',
+        created_at: release.published_at || release.created_at,
+        files: files.map((file) => ({ path: file.path, size: file.size || 0, sha256: file.sha256 || '' })),
+      });
+      if (commits.length >= limit) break;
+    }
+    sendJson(res, 200, { ok: true, commits }, cors);
+    return true;
+  }
+
+  if (url.pathname === '/repo/commit' && req.method === 'GET') {
+    const project = projectOf(url.searchParams.get('project'));
+    const commitId = Number(url.searchParams.get('id'));
+    if (!project || !commitId) { sendJson(res, 422, { ok: false, error: 'invalid_commit' }, cors); return true; }
+    const releases = await repoReleases();
+    for (const release of releases) {
+      if (release.id !== commitId) continue;
+      let meta = null;
+      try { meta = JSON.parse(release.body || ''); } catch { meta = null; }
+      if (!meta || meta.project !== project) break;
+      const files = metaFiles(meta);
+      if (!files.length) break;
+      sendJson(res, 200, {
+        ok: true,
+        commit: {
+          id: release.id,
+          hash: String(release.id),
+          message: meta.message || '提交更改',
+          author: meta.author || 'unknown',
+          branch: meta.branch || 'main',
+          created_at: release.published_at || release.created_at,
+          files: files.map((file) => ({ path: file.path, size: file.size || 0, sha256: file.sha256 || '' })),
+        },
+      }, cors);
+      return true;
+    }
+    sendJson(res, 404, { ok: false, error: 'commit_not_found' }, cors);
+    return true;
+  }
+
   if (url.pathname === '/repo/download' && req.method === 'GET') {
-    const project = String(url.searchParams.get('project') || '').slice(0, 40);
+    const project = projectOf(url.searchParams.get('project'));
     const filePath = repoSafePath(url.searchParams.get('path'));
     if (!project || !filePath) { sendJson(res, 422, { ok: false, error: 'invalid_file' }, cors); return true; }
     const releases = await repoReleases();
     for (const release of releases) {
       let meta = null;
       try { meta = JSON.parse(release.body || ''); } catch { meta = null; }
-      if (!meta || meta.kind !== 'repo-file' || meta.project !== project || meta.path !== filePath) continue;
-      const asset = (release.assets || []).find((entry) => entry.name === repoAssetName(meta.path));
+      if (!meta || meta.project !== project) continue;
+      if (!metaFiles(meta).some((file) => file.path === filePath)) continue;
+      const asset = findAsset(release, filePath);
       if (!asset) continue;
       let download = null;
       for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -1053,7 +1186,7 @@ async function handleRepoCloud(req, res, url) {
       }
       if (!download || !download.ok) { sendJson(res, 502, { ok: false, error: 'download_failed' }, cors); return true; }
       const buffer = Buffer.from(await download.arrayBuffer());
-      sendJson(res, 200, { ok: true, file: { path: filePath, size: buffer.length, content: buffer.toString('base64') } }, cors);
+      sendJson(res, 200, { ok: true, file: { path: filePath, size: buffer.length, content: buffer.toString('base64'), commit_id: release.id } }, cors);
       return true;
     }
     sendJson(res, 404, { ok: false, error: 'file_not_found' }, cors);
@@ -1062,17 +1195,19 @@ async function handleRepoCloud(req, res, url) {
 
   if (url.pathname === '/repo/delete' && req.method === 'POST') {
     const body = await readBody(req).catch(() => ({}));
-    const project = String(body.project || '').slice(0, 40);
+    const project = projectOf(body.project);
     const filePath = repoSafePath(body.path);
     if (!project || !filePath) { sendJson(res, 422, { ok: false, error: 'invalid_file' }, cors); return true; }
     const releases = await repoReleases();
     for (const release of releases) {
       let meta = null;
       try { meta = JSON.parse(release.body || ''); } catch { meta = null; }
-      if (!meta || meta.kind !== 'repo-file' || meta.project !== project || meta.path !== filePath) continue;
-      const asset = (release.assets || []).find((entry) => entry.name === repoAssetName(meta.path));
+      if (!meta || meta.project !== project) continue;
+      if (!metaFiles(meta).some((file) => file.path === filePath)) continue;
+      const asset = findAsset(release, filePath);
       if (asset) await ghApi(`/repos/${REPO_DATA}/releases/assets/${asset.id}`, { method: 'DELETE' });
-      await ghApi(`/repos/${REPO_DATA}/releases/${release.id}`, { method: 'DELETE' }).catch(() => null);
+      const remaining = (release.assets || []).filter((entry) => entry.id !== (asset && asset.id));
+      if (!remaining.length) await ghApi(`/repos/${REPO_DATA}/releases/${release.id}`, { method: 'DELETE' }).catch(() => null);
       sendJson(res, 200, { ok: true }, cors);
       return true;
     }

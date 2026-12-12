@@ -13,9 +13,9 @@ const REPO = { owner: 'Infinity', name: 'Infinity-Account-Data', branch: 'main',
 export const NAMESPACES = ['infinity', 'mail', 'studio', 'ai'];
 const DEV_PASSWORDS = {
   infinity: '%key-infinity-dev%',
-  mail: '%key-mail-dev%',
+  mail: '%key-infinity-dev%',
   studio: '%key-infinity-dev%',
-  ai: '%key-ai-dev%',
+  ai: '%key-infinity-dev%',
 };
 
 const state = load();
@@ -121,8 +121,16 @@ function ensureDevAccounts() {
     const dev = state.users[key];
     dev.namespace = ns;
     dev.role = 'developer';
-    dev.unlimited = true;
-    dev.plans = { infinity: 'max', mail: 'max', studio: 'max', infinityos: 'max', ai: 'max', arc: 'max' };
+    if (dev.unlimited === undefined) dev.unlimited = true;
+    const products = ['infinity', 'mail', 'studio', 'infinityos', 'ai', 'arc'];
+    if (!dev.plans) dev.plans = {};
+    const values = Object.values(dev.plans);
+    if (!values.length || values.every((value) => value === 'free')) {
+      for (const product of products) dev.plans[product] = 'max';
+    }
+    for (const product of products) {
+      if (!dev.plans[product]) dev.plans[product] = 'max';
+    }
   }
 }
 
@@ -285,6 +293,33 @@ export function setPlan(user, product, plan) {
   user.updated_at = nowMs();
   persist();
   return publicUser(user);
+}
+
+export function setQuotaOverride(user, product, key, value) {
+  if (!user) return null;
+  if (!user.quotaOverrides) user.quotaOverrides = {};
+  user.quotaOverrides[product] = { ...(user.quotaOverrides[product] || {}), [key]: value };
+  user.updated_at = nowMs();
+  persist();
+  return user.quotaOverrides;
+}
+
+export function setUsage(user, product, key, value) {
+  if (!user) return null;
+  if (!user.usage) user.usage = blankUsage();
+  if (!user.usage[product]) user.usage[product] = {};
+  user.usage[product][key] = Math.max(0, Number(value) || 0);
+  user.updated_at = nowMs();
+  persist();
+  return user.usage;
+}
+
+export function resetUsage(user) {
+  if (!user) return null;
+  user.usage = blankUsage();
+  user.updated_at = nowMs();
+  persist();
+  return user.usage;
 }
 
 export function closeAccount(user) {
