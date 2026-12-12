@@ -15,7 +15,7 @@ import {
   DEFAULT_APPEARANCE,
 } from '../core.js';
 import { accountLayout } from './account.js';
-import { PAGE_VERSIONS, versionInfo } from '../versions.js';
+import { PAGE_VERSIONS } from '../versions.js';
 
 function toggleRow(id, label, checked) {
   return `<label class="switch"><input type="checkbox" id="${id}" ${checked ? 'checked' : ''}><span class="track"></span><span>${esc(label)}</span></label>`;
@@ -64,19 +64,26 @@ export function pageSettings(root, context) {
   const user = requireUser(context);
   if (!user) return;
   const appearance = pendingAppearance || getAppearance();
-  const currentVersion = versionInfo(appearance.pageVersion);
 
   root.innerHTML = accountLayout('page', `
     ${sectionHead('页面', '')}
+    <div class="card stack settings-pinned">
+      <div class="row wrap">
+        <h3 style="margin:0">鼠标滑动水波</h3>
+        <span class="badge bad">性能开销极大！</span>
+        <span class="spacer"></span>
+        ${toggleRow('set-ripple-trail', '开启', appearance.rippleTrail)}
+      </div>
+      <div class="small faint">置顶开关：鼠标在任何容器上滑动都会持续生成水波。</div>
+    </div>
+
     <div class="card stack">
       <div class="row"><h3 style="margin:0">页面版本</h3><span class="spacer"></span><span class="badge accent">v${esc(appearance.pageVersion)}</span></div>
       <div class="row wrap">
         <select id="set-page-version" style="max-width:220px">
           ${PAGE_VERSIONS.slice().reverse().map((item) => `<option value="${item.id}" ${appearance.pageVersion === item.id ? 'selected' : ''}>v${esc(item.id)}</option>`).join('')}
         </select>
-        <span class="small faint">${esc(currentVersion.note)}</span>
       </div>
-      <div class="small faint">切换版本会立即生效并保存在这台设备的 localStorage。</div>
     </div>
 
     <div class="card stack">
@@ -230,6 +237,7 @@ export function pageSettings(root, context) {
     input.addEventListener('change', () => update({ [key]: input.checked }));
   };
   bindSwitch('set-ripple', 'ripple');
+  bindSwitch('set-ripple-trail', 'rippleTrail');
   bindSwitch('set-lift', 'buttonLift');
   bindSwitch('set-immersive', 'immersive');
   bindSwitch('set-ui3d', 'ui3d');
