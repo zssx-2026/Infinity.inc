@@ -1001,6 +1001,62 @@ async function repoReleases() {
   return all;
 }
 
+const CRC_TABLE = (() => {
+  const table = new Int32Array(256);
+  for (let index = 0; index < 256; index += 1) {
+    let value = index;
+    for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    table[index] = value;
+  }
+  return table;
+})();
+
+function crc32(buffer) {
+  let crc = -1;
+  for (let index = 0; index < buffer.length; index += 1) crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ buffer[index]) & 0xff];
+  return (crc ^ -1) >>> 0;
+}
+
+function zipArchive(entries) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name, 'utf8');
+    const data = entry.data;
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    locals.push(local, name, data);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset, 42);
+    centrals.push(central, name);
+    offset += 30 + name.length + data.length;
+  }
+  const centralBuffer = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(centralBuffer.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, centralBuffer, end]);
+}
+
 async function handleRepoCloud(req, res, url) {
   const cors = chatCors();
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); res.end(); return true; }
@@ -1161,6 +1217,47 @@ async function handleRepoCloud(req, res, url) {
       return true;
     }
     sendJson(res, 404, { ok: false, error: 'commit_not_found' }, cors);
+    return true;
+  }
+
+  if (url.pathname === '/repo/archive' && req.method === 'GET') {
+    const project = projectOf(url.searchParams.get('project'));
+    if (!project) { sendJson(res, 422, { ok: false, error: 'missing_project' }, cors); return true; }
+    const releases = await repoReleases();
+    const latest = new Map();
+    for (const release of releases) {
+      let meta = null;
+      try { meta = JSON.parse(release.body || ''); } catch { meta = null; }
+      if (!meta || meta.project !== project) continue;
+      for (const entry of metaFiles(meta)) {
+        if (latest.has(entry.path)) continue;
+        const asset = findAsset(release, entry.path);
+        if (asset) latest.set(entry.path, asset.id);
+      }
+    }
+    const entries = [];
+    for (const [filePath, assetId] of latest) {
+      let download = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        download = await ghApi(`/repos/${REPO_DATA}/releases/assets/${assetId}`, {
+          headers: { Accept: 'application/octet-stream' },
+        });
+        if (download.ok) break;
+        if (attempt < 2) await sleep(800);
+      }
+      if (!download || !download.ok) continue;
+      entries.push({ name: filePath, data: Buffer.from(await download.arrayBuffer()) });
+    }
+    if (!entries.length) { sendJson(res, 404, { ok: false, error: 'file_not_found' }, cors); return true; }
+    const zip = zipArchive(entries);
+    res.writeHead(200, {
+      ...cors,
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${project}.zip"`,
+      'Content-Length': zip.length,
+      'Cache-Control': 'no-store',
+    });
+    res.end(zip);
     return true;
   }
 
