@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Infinity.Inc portal: account, mail, studio, server, InfinityOS and InfinityAI.",
+  "description": "Infinity.Inc portal: account, mail, studio, InfinityOS and InfinityAI.",
   "engines": {
     "node": ">=20"
   },

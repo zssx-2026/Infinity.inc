@@ -66,7 +66,7 @@ function checkSeal(password, seal) {
 const nowMs = () => Date.now();
 
 function blankPlans(value = 'free') {
-  return { infinity: value, mail: value, studio: value, server: value, infinityos: value, ai: value };
+  return { infinity: value, mail: value, studio: value, infinityos: value, ai: value };
 }
 
 function blankUsage() {
@@ -122,7 +122,7 @@ function ensureDevAccounts() {
     dev.namespace = ns;
     dev.role = 'developer';
     dev.unlimited = true;
-    dev.plans = { infinity: 'max', mail: 'max', studio: 'max', server: 'max', infinityos: 'max', ai: 'max' };
+    dev.plans = { infinity: 'max', mail: 'max', studio: 'max', infinityos: 'max', ai: 'max' };
   }
 }
 
@@ -131,8 +131,6 @@ function seedReleases() {
   const seeds = [
     ['studio', '1.0.0-pre8', 'stable', '标签页外壳、项目侧栏与游玩区配色；补全缓存命中率提升。', -6],
     ['studio', '1.0.0-pre7', 'stable', '随包外壳落盘，安装后无需系统浏览器内核。', -34],
-    ['server', '1.0.0-pre8', 'stable', '服务端推理调度器支持多卡排队与请求优先级。', -8],
-    ['server', '1.0.0-pre6', 'beta', '新增 OpenAI 兼容层的流式转发。', -41],
     ['infinityos', '0.9.4', 'beta', '镜像裁剪到 2.1 GiB，首次启动自动探测显卡。', -3],
     ['infinityos', '0.9.0', 'stable', '基础镜像与本地模型运行时。', -60],
     ['ai', '2026.12', 'stable', 'Genius1.2 系列与 Arc 系列接入，思考档位可选。', -1],

@@ -34,12 +34,12 @@ const SEED = [
   },
   {
     folder: 'inbox',
-    from: { name: 'Infinity Server', email: 'server@infinity.mail' },
-    subject: '私有部署的许可证续期',
+    from: { name: 'InfinityOS', email: 'os@infinity.mail' },
+    subject: '镜像更新',
     body:
-      '你的 Infinity Server 私有部署许可证将在 30 天后到期。\n\n续期不会中断现有服务，新许可证会在到期前自动生效。若你计划扩容到多台机器，请先在控制台登记节点数量。\n\nInfinity Server 团队',
+      '新的 InfinityOS 镜像已经发布。\n\n版本记录里可以查看变更、文件大小与校验信息；旧版本仍然保留在归档里。\n\nInfinityOS 团队',
     unread: false,
-    labels: ['账单'],
+    labels: ['产品'],
   },
   {
     folder: 'sent',

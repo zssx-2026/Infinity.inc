@@ -60,7 +60,7 @@ function signSession(username, ns) {
 }
 
 const NAMESPACE_OF = {
-  infinity: 'infinity', server: 'infinity', infinityos: 'infinity',
+  infinity: 'infinity', infinityos: 'infinity',
   mail: 'mail', studio: 'studio', ai: 'ai', platform: 'ai',
 };
 
@@ -435,7 +435,7 @@ async function handleApi(req, res, url) {
     if (!guard(res, user)) return true;
     if (user.role !== 'developer') return fail(res, 403, 'FORBIDDEN', '没有权限');
     if (body.plans && typeof body.plans === 'object') {
-      for (const product of ['infinity', 'mail', 'studio', 'server', 'infinityos', 'ai']) {
+      for (const product of ['infinity', 'mail', 'studio', 'infinityos', 'ai']) {
         if (PLAN_IDS.includes(body.plans[product])) user.plans[product] = body.plans[product];
       }
     }

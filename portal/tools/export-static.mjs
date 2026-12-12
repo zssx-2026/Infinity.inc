@@ -35,7 +35,7 @@ for (const file of ['index.html', path.join('ai', 'ai.html')]) {
   fs.writeFileSync(target, html);
 }
 
-const products = ['studio', 'server', 'infinityos'];
+const products = ['studio', 'infinityos'];
 const routes = new Set([
   '/', '/signout', '/mail', '/mail/settings', '/mail/subscribe', '/mail/subscribe/pay', '/mail/subscribe/finish',
   '/ai', '/ai/models', '/ai/chat', '/ai/platform', '/ai/platform/console', '/ai/platform/docs',
@@ -60,10 +60,6 @@ for (const moduleName of ['code', 'chat', 'video', 'image', 'docs']) {
 }
 routes.add('/studio/app');
 
-routes.add('/server/console');
-for (const tab of ['overview', 'nodes', 'models', 'quota', 'logs', 'keys', 'access']) {
-  routes.add(`/server/console/${tab}`);
-}
 for (const tab of ['overview', 'keys', 'usage', 'batch', 'playground']) {
   routes.add(`/ai/platform/console/${tab}`);
 }
@@ -72,7 +68,6 @@ const flows = [
   ['/login', '/signup'],
   ['/mail/login', '/mail/signup'],
   ['/studio/login', '/studio/signup'],
-  ['/server/login', '/server/signup'],
   ['/infinityos/login', '/infinityos/signup'],
   ['/ai/login', '/ai/signup'],
   ['/ai/platform/login', '/ai/platform/signup'],
