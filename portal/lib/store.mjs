@@ -66,7 +66,7 @@ function checkSeal(password, seal) {
 const nowMs = () => Date.now();
 
 function blankPlans(value = 'free') {
-  return { infinity: value, mail: value, studio: value, infinityos: value, ai: value };
+  return { infinity: value, mail: value, studio: value, infinityos: value, ai: value, arc: value };
 }
 
 function blankUsage() {
@@ -122,7 +122,7 @@ function ensureDevAccounts() {
     dev.namespace = ns;
     dev.role = 'developer';
     dev.unlimited = true;
-    dev.plans = { infinity: 'max', mail: 'max', studio: 'max', infinityos: 'max', ai: 'max' };
+    dev.plans = { infinity: 'max', mail: 'max', studio: 'max', infinityos: 'max', ai: 'max', arc: 'max' };
   }
 }
 

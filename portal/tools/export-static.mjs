@@ -41,6 +41,7 @@ const routes = new Set([
   '/ai', '/ai/models', '/ai/chat', '/ai/platform', '/ai/platform/console', '/ai/platform/docs',
   '/ai/subscribe', '/ai/subscribe/pay', '/ai/subscribe/finish',
   '/v1', '/anthropic', '/ai/v1', '/ai/anthropic',
+  '/arc', '/arc/docs', '/arc/subscribe', '/arc/subscribe/pay', '/arc/subscribe/finish', '/arc/console', '/arc/console/docs',
   '/account', '/account/mydata', '/account/mydata/edit', '/account/settings', '/account/settings/page',
   '/account/close', '/account/close/step1', '/account/close/step2', '/account/close/step3', '/account/close/finish',
   '/account/myspace', '/account/myspace/settings', '/account/myspace/project', '/account/myspace/project/new',
@@ -71,6 +72,8 @@ const flows = [
   ['/infinityos/login', '/infinityos/signup'],
   ['/ai/login', '/ai/signup'],
   ['/ai/platform/login', '/ai/platform/signup'],
+  ['/arc/login', '/arc/signup'],
+  ['/arc/console/login', '/arc/console/signup'],
 ];
 for (const pair of flows) {
   for (const base of pair) {
