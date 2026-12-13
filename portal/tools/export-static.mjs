@@ -86,6 +86,8 @@ for (const step of ['', '/step1', '/step2', '/timeout', '/finish']) {
   routes.add(`/login/ologin${step}`);
 }
 routes.add('/login/oauth2/callback');
+routes.add('/oauth/authorize');
+routes.add('/oauth/demo');
 
 const shell = fs.readFileSync(path.join(out, 'index.html'));
 for (const route of routes) {

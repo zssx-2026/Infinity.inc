@@ -603,6 +603,8 @@ function accountPath(product) {
 }
 
 const ssoStates = new Map();
+const oauthCodes = new Map();
+const oauthTokens = new Map();
 
 function productEntry(product) {
   switch (product) {
@@ -617,6 +619,7 @@ function productEntry(product) {
 
 async function handleOauth(req, res, url, body) {
   const route = url.pathname;
+  const user = readSession(req, namespaceOf((body && body.product) || url.searchParams.get('product') || 'infinity'));
 
   if (route === '/api/oauth/github/exchange' && req.method === 'POST') {
     const clientId = process.env.GITHUB_OAUTH_CLIENT_ID || '';
@@ -759,6 +762,116 @@ async function handleOauth(req, res, url, body) {
     const headers = setSessionCookie(res, target.username, ns);
     res.writeHead(302, { ...headers, Location: `${originOf(req)}${accountPath(record.product)}` });
     res.end();
+    return true;
+  }
+
+  if (route === '/api/oauth/apps' && req.method === 'GET') {
+    if (!guard(res, user)) return true;
+    sendJson(res, 200, { ok: true, apps: store.listOAuthApps(user) });
+    return true;
+  }
+
+  if (route === '/api/oauth/apps' && req.method === 'POST') {
+    if (!guard(res, user)) return true;
+    const created = store.createOAuthApp(user, { name: body.name, redirectUris: body.redirect_uris });
+    if (!created.ok) {
+      const messages = {
+        NAME_REQUIRED: '应用名称至少 2 个字',
+        REDIRECT_REQUIRED: '至少填写一个回调地址',
+        BAD_REDIRECT: `回调地址不合法：${created.uri || ''}`,
+        TOO_MANY_APPS: '每个账号最多 10 个应用',
+      };
+      return fail(res, created.reason === 'TOO_MANY_APPS' ? 409 : 422, created.reason, messages[created.reason] || '无法创建应用');
+    }
+    sendJson(res, 200, { ok: true, app: created.app, client_secret: created.clientSecret });
+    return true;
+  }
+
+  if (route === '/api/oauth/apps/rotate' && req.method === 'POST') {
+    if (!guard(res, user)) return true;
+    const rotated = store.rotateOAuthAppSecret(user, body.client_id);
+    if (!rotated) return fail(res, 404, 'APP_NOT_FOUND', '应用不存在');
+    sendJson(res, 200, { ok: true, app: rotated.app, client_secret: rotated.clientSecret });
+    return true;
+  }
+
+  if (route === '/api/oauth/apps/delete' && req.method === 'POST') {
+    if (!guard(res, user)) return true;
+    if (!store.deleteOAuthApp(user, body.client_id)) return fail(res, 404, 'APP_NOT_FOUND', '应用不存在');
+    sendJson(res, 200, { ok: true, removed: true });
+    return true;
+  }
+
+  if (route === '/api/oauth/authorize' && req.method === 'GET') {
+    const app = store.findOAuthApp(url.searchParams.get('client_id'));
+    if (!app) return fail(res, 404, 'UNKNOWN_CLIENT', '未注册的 client_id');
+    const redirectUri = String(url.searchParams.get('redirect_uri') || '');
+    if (!app.redirect_uris.includes(redirectUri)) return fail(res, 400, 'BAD_REDIRECT', 'redirect_uri 不在白名单里');
+    sendJson(res, 200, {
+      ok: true,
+      app: { client_id: app.client_id, name: app.name },
+      redirect_uri: redirectUri,
+      scope: String(url.searchParams.get('scope') || 'profile email').split(/\s+/).filter(Boolean),
+      state: url.searchParams.get('state') || '',
+      authenticated: Boolean(user),
+      user: user ? { sub: user.username, name: user.display_name, email: user.email } : null,
+      consented: Boolean(user && app.consents && app.consents[store.oauthOwnerKey(user)]),
+    });
+    return true;
+  }
+
+  if (route === '/api/oauth/authorize/decision' && req.method === 'POST') {
+    if (!guard(res, user)) return true;
+    const app = store.findOAuthApp(body.client_id);
+    if (!app) return fail(res, 404, 'UNKNOWN_CLIENT', '未注册的 client_id');
+    const redirectUri = String(body.redirect_uri || '');
+    if (!app.redirect_uris.includes(redirectUri)) return fail(res, 400, 'BAD_REDIRECT', 'redirect_uri 不在白名单里');
+    const target = new URL(redirectUri);
+    if (body.state) target.searchParams.set('state', String(body.state));
+    if (String(body.decision || '') !== 'approve') {
+      target.searchParams.set('error', 'access_denied');
+      sendJson(res, 200, { ok: true, redirect: target.toString() });
+      return true;
+    }
+    const code = `inf_authorize_${crypto.randomBytes(12).toString('hex')}`;
+    oauthCodes.set(code, {
+      client_id: app.client_id,
+      redirect_uri: redirectUri,
+      scope: String(body.scope || 'profile email').split(/\s+/).filter(Boolean),
+      owner: store.oauthOwnerKey(user),
+      expires: Date.now() + 10 * 60 * 1000,
+    });
+    store.recordOAuthConsent(app, store.oauthOwnerKey(user));
+    target.searchParams.set('code', code);
+    sendJson(res, 200, { ok: true, redirect: target.toString(), code });
+    return true;
+  }
+
+  if (route === '/api/oauth/token' && req.method === 'POST') {
+    const app = store.findOAuthApp(body.client_id);
+    if (!app) return fail(res, 401, 'UNKNOWN_CLIENT', '未注册的 client_id');
+    if (!store.verifyOAuthAppSecret(app, body.client_secret)) return fail(res, 401, 'INVALID_CLIENT', 'client_secret 不正确');
+    if (String(body.grant_type || 'authorization_code') !== 'authorization_code') return fail(res, 400, 'UNSUPPORTED_GRANT', '只支持 authorization_code');
+    const record = oauthCodes.get(String(body.code || ''));
+    if (!record || record.expires < Date.now()) return fail(res, 400, 'INVALID_CODE', '授权码无效或已过期');
+    if (record.client_id !== app.client_id) return fail(res, 400, 'INVALID_CODE', '授权码不属于该应用');
+    if (body.redirect_uri && body.redirect_uri !== record.redirect_uri) return fail(res, 400, 'BAD_REDIRECT', 'redirect_uri 不匹配');
+    oauthCodes.delete(String(body.code || ''));
+    const accessToken = `inf_at_${crypto.randomBytes(20).toString('hex')}`;
+    oauthTokens.set(accessToken, { owner: record.owner, scope: record.scope, client_id: app.client_id, expires: Date.now() + 3600 * 1000 });
+    sendJson(res, 200, { ok: true, access_token: accessToken, token_type: 'Bearer', expires_in: 3600, scope: record.scope.join(' ') });
+    return true;
+  }
+
+  if (route === '/api/oauth/userinfo' && req.method === 'GET') {
+    const header = req.headers.authorization || '';
+    const match = /^Bearer\s+(.+)$/i.exec(header);
+    const record = match ? oauthTokens.get(match[1].trim()) : null;
+    if (!record || record.expires < Date.now()) return fail(res, 401, 'INVALID_TOKEN', '访问令牌无效或已过期');
+    const [ns, username] = record.owner.split(':');
+    const owner = store.findUser(ns, username);
+    if (!owner) return fail(res, 401, 'INVALID_TOKEN', '账号不存在');
+    sendJson(res, 200, { ok: true, sub: owner.username, name: owner.display_name, email: owner.email, scope: record.scope, email_verified: Boolean(owner.email_verified) });
     return true;
   }
 

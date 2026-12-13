@@ -696,6 +696,113 @@ export function publishRelease({ product, version, channel, body, author }) {
   return { ok: true, release };
 }
 
+const OAUTH_MAX_APPS = 10;
+
+function oauthAppIndex() {
+  if (!state.oauthApps) state.oauthApps = {};
+  return state.oauthApps;
+}
+
+function oauthAppView(app) {
+  return {
+    client_id: app.client_id,
+    name: app.name,
+    redirect_uris: [...app.redirect_uris],
+    secret_hint: app.secret_hint,
+    created_at: app.created_at,
+    rotated_at: app.rotated_at || null,
+  };
+}
+
+function oauthOwnerOf(user) {
+  return `${user.namespace}:${user.username}`;
+}
+
+export function listOAuthApps(user) {
+  if (!user) return [];
+  const owner = oauthOwnerOf(user);
+  return Object.values(oauthAppIndex())
+    .filter((app) => app.owner === owner)
+    .map(oauthAppView)
+    .sort((a, b) => b.created_at - a.created_at);
+}
+
+export function createOAuthApp(user, { name, redirectUris }) {
+  if (!user) return { ok: false, reason: 'NOT_AUTHENTICATED' };
+  const clean = String(name || '').trim();
+  if (clean.length < 2) return { ok: false, reason: 'NAME_REQUIRED' };
+  const uris = (Array.isArray(redirectUris) ? redirectUris : String(redirectUris || '').split(/[\s,]+/)).map((item) => item.trim()).filter(Boolean);
+  if (!uris.length) return { ok: false, reason: 'REDIRECT_REQUIRED' };
+  for (const uri of uris) {
+    let parsed = null;
+    try {
+      parsed = new URL(uri);
+    } catch {
+      parsed = null;
+    }
+    if (!parsed || !/^https?:$/.test(parsed.protocol)) return { ok: false, reason: 'BAD_REDIRECT', uri };
+  }
+  const owner = oauthOwnerOf(user);
+  const mine = Object.values(oauthAppIndex()).filter((app) => app.owner === owner);
+  if (mine.length >= OAUTH_MAX_APPS) return { ok: false, reason: 'TOO_MANY_APPS' };
+  const secret = `inf_sk_${crypto.randomBytes(24).toString('hex')}`;
+  const salt = crypto.randomBytes(8).toString('hex');
+  const app = {
+    client_id: `inf_${crypto.randomBytes(10).toString('hex')}`,
+    name: clean.slice(0, 60),
+    redirect_uris: uris,
+    owner,
+    secret: { salt, hash: crypto.createHash('sha256').update(`${salt}:${secret}`).digest('hex') },
+    secret_hint: secret.slice(-6),
+    created_at: nowMs(),
+    consents: {},
+  };
+  oauthAppIndex()[app.client_id] = app;
+  persist();
+  return { ok: true, app: oauthAppView(app), clientSecret: secret };
+}
+
+export function rotateOAuthAppSecret(user, clientId) {
+  const app = oauthAppIndex()[clientId];
+  if (!app || app.owner !== oauthOwnerOf(user)) return null;
+  const secret = `inf_sk_${crypto.randomBytes(24).toString('hex')}`;
+  const salt = crypto.randomBytes(8).toString('hex');
+  app.secret = { salt, hash: crypto.createHash('sha256').update(`${salt}:${secret}`).digest('hex') };
+  app.secret_hint = secret.slice(-6);
+  app.rotated_at = nowMs();
+  persist();
+  return { app: oauthAppView(app), clientSecret: secret };
+}
+
+export function deleteOAuthApp(user, clientId) {
+  const app = oauthAppIndex()[clientId];
+  if (!app || app.owner !== oauthOwnerOf(user)) return false;
+  delete oauthAppIndex()[clientId];
+  persist();
+  return true;
+}
+
+export function findOAuthApp(clientId) {
+  return oauthAppIndex()[String(clientId || '')] || null;
+}
+
+export function verifyOAuthAppSecret(app, secret) {
+  if (!app || !app.secret) return false;
+  const provided = crypto.createHash('sha256').update(`${app.secret.salt}:${String(secret || '')}`).digest('hex');
+  return provided === app.secret.hash;
+}
+
+export function recordOAuthConsent(app, owner) {
+  if (!app) return;
+  app.consents = app.consents || {};
+  app.consents[owner] = { at: nowMs() };
+  persist();
+}
+
+export function oauthOwnerKey(user) {
+  return oauthOwnerOf(user);
+}
+
 export function listKeys(user) {
   if (!user) return [];
   if (!state.keys) state.keys = {};
