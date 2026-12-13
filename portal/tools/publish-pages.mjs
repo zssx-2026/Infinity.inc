@@ -56,7 +56,13 @@ async function worker() {
   while (index < files.length) {
     const current = files[index];
     index += 1;
-    const content = fs.readFileSync(path.join(dir, current)).toString('base64');
+    let content;
+    try {
+      content = fs.readFileSync(path.join(dir, current)).toString('base64');
+    } catch (error) {
+      if (error && error.code === 'ENOENT') continue;
+      throw error;
+    }
     const blob = await call(`${api}/git/blobs`, { method: 'POST', body: JSON.stringify({ content, encoding: 'base64' }) });
     blobs.push({ path: current, mode: '100644', type: 'blob', sha: blob.sha });
     if (blobs.length % 25 === 0) process.stdout.write(`uploaded ${blobs.length}\n`);
