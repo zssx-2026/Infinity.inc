@@ -711,6 +711,55 @@ export function listKeys(user) {
     .sort((a, b) => b.created_at - a.created_at);
 }
 
+const ARC_REGIONS = ['cn-hk', 'sg', 'jp', 'de', 'ca', 'sa', 'af'];
+const ARC_MAX_INSTANCES = 20;
+
+export function arcInstances(user) {
+  if (!user) return [];
+  if (!user.arc) user.arc = { instances: [] };
+  if (!Array.isArray(user.arc.instances)) user.arc.instances = [];
+  return user.arc.instances;
+}
+
+export function createArcInstance(user, { serviceId, name, region }) {
+  if (!user) return { ok: false, reason: 'NOT_AUTHENTICATED' };
+  const instances = arcInstances(user);
+  if (serviceId !== 'credit' && instances.length >= ARC_MAX_INSTANCES) return { ok: false, reason: 'LIMIT_REACHED' };
+  const clean = String(name || '').trim().slice(0, 40);
+  if (!/^[a-z0-9][a-z0-9-]{1,39}$/i.test(clean)) return { ok: false, reason: 'INVALID_NAME' };
+  if (instances.some((item) => item.name.toLowerCase() === clean.toLowerCase())) return { ok: false, reason: 'NAME_TAKEN' };
+  if (!ARC_REGIONS.includes(region)) return { ok: false, reason: 'INVALID_REGION' };
+  const instance = {
+    id: `arc_${crypto.randomBytes(8).toString('hex')}`,
+    service: String(serviceId || '').slice(0, 24),
+    name: clean,
+    region,
+    key: `arcsk_${crypto.randomBytes(24).toString('hex')}`,
+    created_at: nowMs(),
+  };
+  instances.push(instance);
+  persist();
+  return { ok: true, instance };
+}
+
+export function removeArcInstance(user, id) {
+  const instances = arcInstances(user);
+  const index = instances.findIndex((item) => item.id === id);
+  if (index < 0) return false;
+  instances.splice(index, 1);
+  persist();
+  return true;
+}
+
+export function rotateArcKey(user, id) {
+  const instance = arcInstances(user).find((item) => item.id === id);
+  if (!instance) return null;
+  instance.key = `arcsk_${crypto.randomBytes(24).toString('hex')}`;
+  instance.rotated_at = nowMs();
+  persist();
+  return instance;
+}
+
 export function createKey(user, label) {
   if (!user) return null;
   if (!state.keys) state.keys = {};

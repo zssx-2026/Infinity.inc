@@ -1235,6 +1235,45 @@ async function handleApi(req, res, url) {
     return true;
   }
 
+  if (route === '/api/arc/instances' && req.method === 'GET') {
+    if (!guard(res, user)) return true;
+    sendJson(res, 200, { ok: true, instances: store.arcInstances(user) });
+    return true;
+  }
+
+  if (route === '/api/arc/instances' && req.method === 'POST') {
+    if (!guard(res, user)) return true;
+    const created = store.createArcInstance(user, { serviceId: body.service, name: body.name, region: body.region });
+    if (!created.ok) {
+      const message = {
+        INVALID_NAME: '实例名只能包含字母、数字与连字符（2-40 位）',
+        NAME_TAKEN: '实例名已存在',
+        INVALID_REGION: '不支持的区域',
+        LIMIT_REACHED: '实例数量已达上限',
+      }[created.reason] || '无法创建实例';
+      return fail(res, created.reason === 'NAME_TAKEN' ? 409 : 422, created.reason, message);
+    }
+    sendJson(res, 200, { ok: true, instance: created.instance });
+    return true;
+  }
+
+  const arcInstance = /^\/api\/arc\/instances\/([A-Za-z0-9_]+)$/.exec(route);
+  if (arcInstance && req.method === 'DELETE') {
+    if (!guard(res, user)) return true;
+    if (!store.removeArcInstance(user, arcInstance[1])) return fail(res, 404, 'INSTANCE_NOT_FOUND', '实例不存在');
+    sendJson(res, 200, { ok: true, removed: true });
+    return true;
+  }
+
+  const arcRotate = /^\/api\/arc\/instances\/([A-Za-z0-9_]+)\/rotate$/.exec(route);
+  if (arcRotate && req.method === 'POST') {
+    if (!guard(res, user)) return true;
+    const instance = store.rotateArcKey(user, arcRotate[1]);
+    if (!instance) return fail(res, 404, 'INSTANCE_NOT_FOUND', '实例不存在');
+    sendJson(res, 200, { ok: true, instance });
+    return true;
+  }
+
   if (route === '/api/ai/keys' && req.method === 'GET') {
     if (!guard(res, user)) return true;
     sendJson(res, 200, { ok: true, keys: store.listKeys(user) });
