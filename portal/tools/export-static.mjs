@@ -86,6 +86,11 @@ for (const step of ['', '/step1', '/step2', '/timeout', '/finish']) {
   routes.add(`/login/oauth${step}`);
   routes.add(`/login/ologin${step}`);
 }
+for (const tab of ['overview', 'keys', 'usage', 'batch', 'playground', 'oauth', 'redeem']) {
+  routes.add(`/ai/platform/console/${tab}`);
+}
+routes.add('/ai/platform/console/oauth');
+routes.add('/outlook/callback');
 routes.add('/login/oauth2/callback');
 routes.add('/oauth/authorize');
 routes.add('/oauth/demo');
@@ -93,9 +98,10 @@ routes.add('/oauth/demo');
 const BASE = (process.argv[3] || '').replace(/\/+$/, '');
 const shell = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
 
-function page(route, html) {
+function page(route, html, options = {}) {
   const depth = route === '/' ? 0 : route.split('/').filter(Boolean).length;
-  const prefix = depth ? '../'.repeat(depth) : './';
+  // 404.html 可能被任意深度的链接命中，所以一律用根绝对路径。
+  const prefix = options.absolute ? '/' : depth ? '../'.repeat(depth) : './';
   let body = html.replace(/(href|src)="\/assets\//g, `$1="${prefix}assets/`);
   if (BASE) body = body.replace('<head>', `<head>
 <script>window.__BASE_PATH__=${JSON.stringify(BASE)};</script>`);
@@ -109,7 +115,7 @@ for (const route of routes) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'index.html'), page(route, shell));
 }
-fs.writeFileSync(path.join(out, '404.html'), page('/', shell));
+fs.writeFileSync(path.join(out, '404.html'), page('/', shell, { absolute: true }));
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
 
 let files = 0;
