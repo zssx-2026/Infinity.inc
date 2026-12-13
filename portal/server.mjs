@@ -1003,7 +1003,21 @@ async function handleApi(req, res, url) {
   }
 
   if (route === '/api/ai/upstream' && req.method === 'GET') {
-    sendJson(res, 200, { ok: true, configured: Boolean(process.env.AI_UPSTREAM_URL), managed: 'server' });
+    sendJson(res, 200, { ok: true, ...upstreamStatus(user) });
+    return true;
+  }
+
+  if (route === '/api/ai/upstream' && req.method === 'POST') {
+    if (!guard(res, user)) return true;
+    if (envUpstream()) return fail(res, 409, 'managed_by_server', '上游接口由服务端环境变量管理');
+    const saved = store.setAiUpstream(user, body || {});
+    if (!saved || saved.error) return fail(res, 422, saved && saved.error ? saved.error : 'INVALID_UPSTREAM', '接口地址必须是 http(s) 地址');
+    sendJson(res, 200, { ok: true, ...upstreamStatus(user) });
+    return true;
+  }
+
+  if (route === '/api/ai/relay' && req.method === 'POST') {
+    await aiRelay(req, res, body, user);
     return true;
   }
 
@@ -1248,6 +1262,125 @@ function resolveModel(requestedId, user, product = 'ai') {
   if (found) return { model: modelById(found.id), plan };
   const fallback = allowed.find((m) => m.id === 'Think-1') || allowed[0];
   return { model: modelById(fallback.id), plan, downgraded: Boolean(requestedId) };
+}
+
+function envUpstream() {
+  const baseUrl = String(process.env.AI_UPSTREAM_URL || '').trim().replace(/\/+$/, '');
+  if (!baseUrl) return null;
+  return {
+    baseUrl,
+    apiKey: String(process.env.AI_UPSTREAM_KEY || '').trim(),
+    model: String(process.env.AI_UPSTREAM_MODEL || '').trim(),
+  };
+}
+
+function upstreamStatus(user) {
+  const env = envUpstream();
+  if (env) return { configured: true, managed: 'server', baseUrl: env.baseUrl, model: env.model, hasKey: Boolean(env.apiKey) };
+  const own = user ? store.aiUpstreamOf(user) : null;
+  if (!own) return { configured: false, managed: 'user', baseUrl: '', model: '', hasKey: false };
+  return { configured: true, managed: 'user', baseUrl: own.baseUrl, model: own.model || '', hasKey: Boolean(own.apiKey) };
+}
+
+async function aiRelay(req, res, body, user) {
+  if (!user) return fail(res, 401, 'NOT_AUTHENTICATED', '需要登录');
+  const config = envUpstream() || store.aiUpstreamOf(user);
+  if (!config || !config.baseUrl) return fail(res, 409, 'upstream_unconfigured', '还没有配置上游模型接口');
+  const messages = Array.isArray(body.messages) ? body.messages.filter((item) => item && item.content) : [];
+  if (!messages.length) return fail(res, 422, 'EMPTY_MESSAGES', '缺少 messages');
+  const model = String(body.model || config.model || 'Genius1');
+  const stream = Boolean(body.stream);
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  res.on('close', abort);
+
+  let upstream;
+  try {
+    upstream = await fetch(`${config.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}) },
+      body: JSON.stringify({ model, messages: messages.map((item) => ({ role: item.role, content: item.content })), stream }),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    res.off('close', abort);
+    return fail(res, 502, 'upstream_unreachable', String((error && error.message) || error).slice(0, 140));
+  }
+
+  if (!upstream.ok) {
+    const detail = await upstream.text().catch(() => '');
+    res.off('close', abort);
+    let message = `上游返回 ${upstream.status}`;
+    try {
+      const parsed = JSON.parse(detail);
+      if (parsed && parsed.error && parsed.error.message) message = parsed.error.message;
+    } catch {
+      /* 上游不是 JSON */
+    }
+    return fail(res, 502, 'upstream_error', String(message).slice(0, 160));
+  }
+
+  if (!stream) {
+    const data = await upstream.json().catch(() => null);
+    res.off('close', abort);
+    const text = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+    const usage = (data && data.usage) || { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
+    store.bumpUsage(user, 'ai', 'day', 1);
+    sendJson(res, 200, { ok: true, text, model: (data && data.model) || model, usage });
+    return;
+  }
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-store',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  res.write(ai.sseEvent('start', { model }));
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+  let usage = null;
+  try {
+    for await (const chunk of upstream.body) {
+      buffer += decoder.decode(chunk, { stream: true });
+      let index = buffer.indexOf('\n');
+      while (index >= 0) {
+        const line = buffer.slice(0, index).trim();
+        buffer = buffer.slice(index + 1);
+        index = buffer.indexOf('\n');
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        let event = null;
+        try {
+          event = JSON.parse(payload);
+        } catch {
+          continue;
+        }
+        const choice = event.choices && event.choices[0];
+        const delta = choice && choice.delta ? choice.delta.content : '';
+        if (delta) {
+          text += delta;
+          res.write(ai.sseEvent('delta', { delta }));
+        }
+        if (event.usage) usage = event.usage;
+      }
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) res.write(ai.sseEvent('notice', { text: String((error && error.message) || error).slice(0, 120) }));
+  }
+  res.off('close', abort);
+
+  if (!usage) {
+    const prompt_tokens = Math.max(1, Math.ceil(messages.reduce((sum, item) => sum + String(item.content).length, 0) / 4));
+    const completion_tokens = Math.max(1, Math.ceil(text.length / 4));
+    usage = { prompt_tokens, completion_tokens, total_tokens: prompt_tokens + completion_tokens };
+  }
+  store.bumpUsage(user, 'ai', 'day', 1);
+  res.write(ai.sseEvent('done', { usage }));
+  res.end();
 }
 
 async function streamChat(req, res, body, user) {

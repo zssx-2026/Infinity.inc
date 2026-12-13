@@ -431,6 +431,34 @@ export function publishAccountRecord(user) {
   };
 }
 
+export function setAiUpstream(user, config) {
+  if (!user) return null;
+  const baseUrl = String((config && config.baseUrl) || '').trim().replace(/\/+$/, '');
+  if (baseUrl && !/^https?:\/\//i.test(baseUrl)) return { error: 'BASE_URL_INVALID' };
+  if (!baseUrl) {
+    delete user.aiUpstream;
+    user.updated_at = nowMs();
+    persist();
+    return { baseUrl: '', model: '', hasKey: false };
+  }
+  const previous = user.aiUpstream || {};
+  const apiKey = typeof (config && config.apiKey) === 'string' ? String(config.apiKey).trim() : null;
+  user.aiUpstream = {
+    baseUrl,
+    apiKey: apiKey === null || (apiKey === '' && config && config.keepKey) ? (previous.apiKey || '') : apiKey,
+    model: String((config && config.model) || '').trim(),
+    updated_at: nowMs(),
+  };
+  user.updated_at = nowMs();
+  persist();
+  return { baseUrl: user.aiUpstream.baseUrl, model: user.aiUpstream.model, hasKey: Boolean(user.aiUpstream.apiKey) };
+}
+
+export function aiUpstreamOf(user) {
+  if (!user || !user.aiUpstream || !user.aiUpstream.baseUrl) return null;
+  return { ...user.aiUpstream };
+}
+
 export function updateUser(user, patch) {
   if (!user) return null;
   if (typeof patch.display_name === 'string' && patch.display_name.trim()) user.display_name = patch.display_name.trim().slice(0, 40);
