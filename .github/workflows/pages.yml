@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: '24'
       - name: Build static site
-        run: node portal/tools/export-static.mjs "$RUNNER_TEMP/site"
+        run: node portal/tools/export-static.mjs "$RUNNER_TEMP/site" /Infinity.inc
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const outArg = process.argv[2] || path.join(process.env.TEMP || '/tmp', 'infinity-pages-build');
+const args = process.argv;
 const out = path.resolve(outArg);
 
 fs.rmSync(out, { recursive: true, force: true });
@@ -89,14 +90,26 @@ routes.add('/login/oauth2/callback');
 routes.add('/oauth/authorize');
 routes.add('/oauth/demo');
 
-const shell = fs.readFileSync(path.join(out, 'index.html'));
+const BASE = (process.argv[3] || '').replace(/\/+$/, '');
+const shell = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+
+function page(route, html) {
+  const depth = route === '/' ? 0 : route.split('/').filter(Boolean).length;
+  const prefix = depth ? '../'.repeat(depth) : './';
+  let body = html.replace(/(href|src)="\/assets\//g, `$1="${prefix}assets/`);
+  if (BASE) body = body.replace('<head>', `<head>
+<script>window.__BASE_PATH__=${JSON.stringify(BASE)};</script>`);
+  return body;
+}
+
+fs.writeFileSync(path.join(out, 'index.html'), page('/', shell));
 for (const route of routes) {
   if (route === '/') continue;
   const dir = path.join(out, route.replace(/^\//, ''));
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'index.html'), shell);
+  fs.writeFileSync(path.join(dir, 'index.html'), page(route, shell));
 }
-fs.copyFileSync(path.join(out, 'index.html'), path.join(out, '404.html'));
+fs.writeFileSync(path.join(out, '404.html'), page('/', shell));
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
 
 let files = 0;
