@@ -13,6 +13,8 @@ import * as tokens from './lib/tokens.mjs';
 import * as store from './lib/store.mjs';
 import * as mail from './lib/mail.mjs';
 import * as ai from './lib/ai.mjs';
+import * as oauth from './lib/oauth.mjs';
+import * as security from './lib/security.mjs';
 import {
   PRODUCTS,
   PLAN_IDS,
@@ -124,7 +126,7 @@ function fail(res, status, code, message) {
   sendJson(res, status, { ok: false, error_code: code, message });
 }
 
-function readBody(req, limit = 2 * 1024 * 1024) {
+function readBody(req, limit = 12 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -140,6 +142,9 @@ function readBody(req, limit = 2 * 1024 * 1024) {
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8');
       if (!raw) return resolve({});
+      if (/application\/x-www-form-urlencoded/i.test(req.headers['content-type'] || '')) {
+        return resolve(Object.fromEntries(new URLSearchParams(raw)));
+      }
       try {
         resolve(JSON.parse(raw));
       } catch {
@@ -264,6 +269,7 @@ function sessionPayload(user) {
   if (!user) return { authenticated: false };
   return {
     authenticated: true,
+    closure: store.closureState(user),
     user: { ...store.publicUser(user), quotas: quotaPayload(user) },
     access: {
       mail: modelsForPlan(planOf(user, 'mail')).map((m) => m.id),
@@ -283,6 +289,7 @@ function guard(res, user) {
 
 async function handleAuth(req, res, url, body) {
   const route = url.pathname;
+  const ns = namespaceOf(body.product || url.searchParams.get('product') || 'infinity');
 
   if (route === '/api/auth/token' && req.method === 'POST') {
     const kind = body.kind === 'signup' ? 'signup' : 'login';
@@ -304,7 +311,6 @@ async function handleAuth(req, res, url, body) {
       fail(res, 404, 'TOKEN_INVALID', 'login-token 校验失败');
       return true;
     }
-    const ns = namespaceOf(body.product || 'infinity');
     const result = store.authenticate({ ns, username: body.username, password: body.password });
     if (!result.ok) {
       const user = store.findUser(ns, body.username);
@@ -319,6 +325,12 @@ async function handleAuth(req, res, url, body) {
       return true;
     }
     const headers = setSessionCookie(res, result.user.username, ns);
+    const twoFactor = result.user.totp && result.user.totp.enabled;
+    if (twoFactor) {
+      const ticket = store.createLoginTicket(ns, result.user.username);
+      sendJson(res, 200, { ok: true, two_factor_required: true, ticket, username: result.user.username, methods: ['totp', 'recovery'] });
+      return true;
+    }
     sendJson(res, 200, { ok: true, ...sessionPayload(result.user) }, headers);
     return true;
   }
@@ -338,7 +350,6 @@ async function handleAuth(req, res, url, body) {
       });
       return true;
     }
-    const ns = namespaceOf(body.product || 'infinity');
     const created = store.createAccount(ns, {
       username: body.username,
       password: body.password,
@@ -370,9 +381,439 @@ async function handleAuth(req, res, url, body) {
   }
 
   if (route === '/api/auth/signout' && req.method === 'POST') {
-    const ns = namespaceOf(body.product || 'infinity');
     res.setHeader('Set-Cookie', clearSessionCookie(ns)['Set-Cookie']);
     sendJson(res, 200, { ok: true });
+    return true;
+  }
+
+  if (route === '/api/auth/github/verify' && req.method === 'POST') {
+    const check = tokens.verify(body.gate || body.token, 'login');
+    if (!check.valid) return fail(res, 404, 'TOKEN_INVALID', 'login-token 校验失败'), true;
+    const ghToken = String(body.gh_token || '').trim();
+    if (!ghToken) return fail(res, 400, 'GH_TOKEN_MISSING', '缺少 GitHub 令牌'), true;
+    let profile;
+    try {
+      const response = await fetch('https://api.github.com/user', {
+        headers: { Authorization: `Bearer ${ghToken}`, Accept: 'application/vnd.github+json', 'User-Agent': 'infinity-portal' },
+      });
+      if (!response.ok) return fail(res, 401, 'GH_TOKEN_INVALID', 'GitHub 令牌无效'), true;
+      profile = await response.json();
+    } catch {
+      return fail(res, 502, 'GH_UNAVAILABLE', 'GitHub 接口不可达'), true;
+    }
+    const login = String(profile.login || '').toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 32);
+    if (!login) return fail(res, 422, 'INVALID_PROFILE', '无法识别 GitHub 账号'), true;
+    const nsFromBody = namespaceOf(body.product || 'infinity');
+    let target = store.findUser(nsFromBody, login);
+    if (!target) {
+      const created = store.createAccount(nsFromBody, {
+        username: login,
+        email: profile.email || `${login}@github.oauth`,
+        displayName: profile.name || login,
+        provider: 'github',
+      });
+      if (!created.ok) return fail(res, 422, created.reason, '账号无法创建'), true;
+      target = created.user;
+    }
+    store.addIdentity(target, { type: 'github', value: login, label: profile.name || login, verified: true });
+    if (profile.email) store.markEmailVerified(target, profile.email);
+    const headers = setSessionCookie(res, target.username, nsFromBody);
+    sendJson(res, 200, { ok: true, ...sessionPayload(target) }, headers);
+    return true;
+  }
+
+  if (route === '/api/auth/password/change' && req.method === 'POST') {
+    const user = readSession(req, ns);
+    if (!guard(res, user)) return true;
+    if (!store.checkPassword(user, body.current)) return fail(res, 403, 'PASSWORD_WRONG', '当前密码不正确'), true;
+    const policy = passwordPolicy(body.next, user);
+    if (!policy.ok) return fail(res, 422, 'weak_password', policy.message), true;
+    store.setPassword(user, body.next);
+    mail.systemMail(user, { subject: '密码已修改', body: `账号 ${user.username} 的登录密码刚刚被修改。\n\n如果不是你本人操作，请立刻重置密码并开启两步验证。` });
+    sendJson(res, 200, { ok: true, changed_at: Date.now() });
+    return true;
+  }
+
+  if (route === '/api/auth/password/code' && req.method === 'POST') {
+    const target = store.findUserByEmail(ns, body.email);
+    if (target) {
+      const issued = store.issueCode(ns, 'reset', target.email, 900);
+      mail.verifyMail(target, issued.code, '重置密码');
+    }
+    sendJson(res, 200, { ok: true, delivery: target ? 'sent' : 'none', expires_in: 900 });
+    return true;
+  }
+
+  if (route === '/api/auth/password/reset' && req.method === 'POST') {
+    const target = store.findUserByEmail(ns, body.email);
+    if (!target) return fail(res, 404, 'ACCOUNT_NOT_FOUND', '该邮箱没有对应账号'), true;
+    const consumed = store.consumeCode(ns, 'reset', target.email, body.code);
+    if (!consumed.ok) return fail(res, 422, consumed.reason, '验证码不可用'), true;
+    const policy = passwordPolicy(body.next, target);
+    if (!policy.ok) return fail(res, 422, 'weak_password', policy.message), true;
+    store.setPassword(target, body.next);
+    mail.systemMail(target, { subject: '密码已重置', body: '你的密码刚刚通过邮箱验证码重置完成。如果不是你本人操作，请立刻联系管理员。' });
+    sendJson(res, 200, { ok: true });
+    return true;
+  }
+
+  if (route === '/api/auth/email/code' && req.method === 'POST') {
+    const user = readSession(req, ns);
+    if (!guard(res, user)) return true;
+    const target = String(body.email || user.email || '').trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(target)) return fail(res, 422, 'INVALID_EMAIL', '邮箱格式不正确'), true;
+    const owner = store.findUserByEmail(ns, target);
+    if (owner && owner.username !== user.username) return fail(res, 409, 'EMAIL_TAKEN', '该邮箱已绑定其他账号'), true;
+    const issued = store.issueCode(ns, 'verify', target);
+    const address = mail.addressOf(user);
+    const delivery = mail.deliver({
+      from: `${user.display_name || user.username} <${address.email}>`,
+      to: target,
+      subject: `Infinity 验证码 ${issued.code}`,
+      body: `你好 ${user.display_name || user.username}：\n\n你正在验证邮箱 ${target}，验证码是 ${issued.code}，10 分钟内有效。\n\nInfinity Account`,
+      labels: ['安全'],
+    });
+    sendJson(res, 200, { ok: true, delivery: delivery.delivery, expires_in: 600 });
+    return true;
+  }
+
+  if (route === '/api/auth/email/verify' && req.method === 'POST') {
+    const user = readSession(req, ns);
+    if (!guard(res, user)) return true;
+    const target = String(body.email || user.email || '').trim();
+    const consumed = store.consumeCode(ns, 'verify', target, body.code);
+    if (!consumed.ok) return fail(res, 422, consumed.reason, '验证码不可用'), true;
+    if (target.toLowerCase() !== String(user.email || '').toLowerCase()) store.addIdentity(user, { type: 'email', value: target, label: target });
+    store.markEmailVerified(user, target);
+    sendJson(res, 200, { ok: true, ...sessionPayload(user) });
+    return true;
+  }
+
+  if (route === '/api/auth/login/2fa' && req.method === 'POST') {
+    const ticket = store.readLoginTicket(body.ticket);
+    if (!ticket) return fail(res, 401, 'TICKET_EXPIRED', '验证超时，请重新登录'), true;
+    const user = store.findUser(ticket.ns, ticket.username);
+    if (!user || !user.totp || !user.totp.enabled) return fail(res, 401, 'TOTP_NOT_ENABLED', '账号没有开启两步验证'), true;
+    const code = String(body.code || '').trim();
+    let passed = security.verifyTotp(user.totp.secret, code);
+    if (!passed && code) {
+      const index = security.matchRecoveryCode(user.totp.recovery, code);
+      if (index >= 0) {
+        user.totp.recovery.splice(index, 1);
+        user.updated_at = Date.now();
+        passed = true;
+      }
+    }
+    if (!passed) return fail(res, 401, 'TOTP_WRONG', '验证码不正确'), true;
+    store.dropLoginTicket(body.ticket);
+    const headers = setSessionCookie(res, user.username, ticket.ns);
+    sendJson(res, 200, { ok: true, ...sessionPayload(user) }, headers);
+    return true;
+  }
+
+  if (route === '/api/auth/totp' && req.method === 'GET') {
+    const user = readSession(req, ns);
+    if (!guard(res, user)) return true;
+    sendJson(res, 200, {
+      ok: true,
+      enabled: Boolean(user.totp && user.totp.enabled),
+      recovery_remaining: user.totp && Array.isArray(user.totp.recovery) ? user.totp.recovery.length : 0,
+    });
+    return true;
+  }
+
+  if (route === '/api/auth/totp/setup' && req.method === 'POST') {
+    const user = readSession(req, ns);
+    if (!guard(res, user)) return true;
+    const secret = security.generateSecret();
+    user.totp = { ...(user.totp || {}), pending: secret, enabled: Boolean(user.totp && user.totp.enabled) };
+    store.updateUser(user, {});
+    const account = `${user.username}@infinity.mail`;
+    sendJson(res, 200, { ok: true, secret, otpauth: security.otpauthUrl({ secret, account }), account });
+    return true;
+  }
+
+  if (route === '/api/auth/totp/enable' && req.method === 'POST') {
+    const user = readSession(req, ns);
+    if (!guard(res, user)) return true;
+    const secret = user.totp && user.totp.pending;
+    if (!secret) return fail(res, 409, 'TOTP_NOT_STARTED', '请先生成密钥'), true;
+    if (!security.verifyTotp(secret, body.code)) return fail(res, 422, 'TOTP_WRONG', '验证码不正确'), true;
+    const recovery = security.generateRecoveryCodes(10);
+    user.totp = { enabled: true, secret, recovery: security.sealRecoveryCodes(recovery), created_at: Date.now() };
+    user.settings.two_factor = true;
+    store.updateUser(user, {});
+    sendJson(res, 200, { ok: true, recovery });
+    return true;
+  }
+
+  if (route === '/api/auth/totp/disable' && req.method === 'POST') {
+    const user = readSession(req, ns);
+    if (!guard(res, user)) return true;
+    const secret = user.totp && user.totp.secret;
+    const code = String(body.code || '').trim();
+    const recoveryOk = secret ? security.matchRecoveryCode(user.totp.recovery, code) >= 0 : false;
+    if (!(secret && security.verifyTotp(secret, code)) && !recoveryOk) return fail(res, 422, 'TOTP_WRONG', '验证码不正确'), true;
+    user.totp = null;
+    user.settings.two_factor = false;
+    store.updateUser(user, {});
+    sendJson(res, 200, { ok: true });
+    return true;
+  }
+
+  if (route === '/api/auth/recovery/regenerate' && req.method === 'POST') {
+    const user = readSession(req, ns);
+    if (!guard(res, user)) return true;
+    if (!user.totp || !user.totp.enabled) return fail(res, 409, 'TOTP_NOT_ENABLED', '账号没有开启两步验证'), true;
+    const code = String(body.code || '').trim();
+    if (!security.verifyTotp(user.totp.secret, code)) return fail(res, 422, 'TOTP_WRONG', '验证码不正确'), true;
+    const recovery = security.generateRecoveryCodes(10);
+    user.totp.recovery = security.sealRecoveryCodes(recovery);
+    store.updateUser(user, {});
+    sendJson(res, 200, { ok: true, recovery });
+    return true;
+  }
+
+  return false;
+}
+
+function passwordPolicy(password, user) {
+  const value = String(password || '');
+  const issues = [];
+  if (value.length < 8) issues.push('至少 8 位');
+  if (!/[a-z]/i.test(value)) issues.push('包含字母');
+  if (!/\d/.test(value)) issues.push('包含数字');
+  if (user && value.toLowerCase().includes(String(user.username).toLowerCase())) issues.push('不能包含用户名');
+  return { ok: issues.length === 0, message: issues.length ? `密码需要${issues.join('、')}` : '' };
+}
+
+function originOf(req) {
+  const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || '127.0.0.1').split(',')[0].trim();
+  return `${proto}://${host}`;
+}
+
+function redirect(res, location) {
+  res.writeHead(302, { Location: location, 'Cache-Control': 'no-store' });
+  res.end();
+}
+
+function accountPath(product) {
+  return product === 'mail' ? '/mail/account' : '/account';
+}
+
+async function handleOauth(req, res, url, body) {
+  const route = url.pathname;
+
+  if (route === '/api/oauth/providers' && req.method === 'GET') {
+    sendJson(res, 200, { ok: true, providers: oauth.status(), smtp: mail.smtpReady() });
+    return true;
+  }
+
+  const start = /^\/api\/oauth\/([a-z]+)\/start$/.exec(route);
+  if (start && req.method === 'GET') {
+    const provider = start[1];
+    const product = url.searchParams.get('product') || 'infinity';
+    const mode = url.searchParams.get('mode') === 'bind' ? 'bind' : 'login';
+    if (provider === 'infinity') {
+      const clientId = url.searchParams.get('client_id') || 'infinity-portal';
+      const redirectUri = url.searchParams.get('redirect_uri') || `${originOf(req)}/api/oauth/infinity/callback`;
+      const target = `${originOf(req)}/api/oauth/infinity/authorize?${new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, state: crypto.randomBytes(12).toString('hex'), scope: 'profile email', product, mode })}`;
+      redirect(res, target);
+      return true;
+    }
+    const result = oauth.start(provider, { origin: originOf(req), product, mode, ns: namespaceOf(product) });
+    if (!result.ok) {
+      const back = `${originOf(req)}${accountPath(product)}/settings?oauth=${provider}&error=${result.reason}`;
+      redirect(res, back);
+      return true;
+    }
+    redirect(res, result.url);
+    return true;
+  }
+
+  const callback = /^\/api\/oauth\/([a-z]+)\/callback$/.exec(route);
+  if (callback && req.method === 'GET') {
+    const provider = callback[1];
+    if (provider === 'infinity') {
+      const code = url.searchParams.get('code') || '';
+      const product = url.searchParams.get('product') || 'infinity';
+      const ns = namespaceOf(product);
+      const redeemed = oauth.infinityRedeemCode({ code, clientId: 'infinity-portal', clientSecret: process.env.INFINITY_OAUTH_SECRET || 'infinity-portal-local' });
+      if (!redeemed.ok) return fail(res, 401, redeemed.reason, 'Infinity 授权失败'), true;
+      const record = oauth.infinityUserFor(redeemed.access_token);
+      const user = record ? store.findUser(record.ns, record.username) : null;
+      if (!user) return fail(res, 401, 'ACCOUNT_NOT_FOUND', '未找到授权账号'), true;
+      const headers = setSessionCookie(res, user.username, ns);
+      sendJson(res, 200, { ok: true, ...sessionPayload(user) }, headers);
+      return true;
+    }
+    const record = oauth.consumeState(url.searchParams.get('state'));
+    if (!record) {
+      redirect(res, `${originOf(req)}/login/step1?error=oauth_state`);
+      return true;
+    }
+    const code = url.searchParams.get('code') || '';
+    if (!code) {
+      redirect(res, `${originOf(req)}${accountPath(record.product)}/settings?oauth=${provider}&error=denied`);
+      return true;
+    }
+    const result = await oauth.callback(provider, { origin: originOf(req), code });
+    if (!result.ok) {
+      redirect(res, `${originOf(req)}${accountPath(record.product)}/settings?oauth=${provider}&error=${result.reason}`);
+      return true;
+    }
+    const ns = record.ns;
+    if (record.mode === 'bind') {
+      const session = readSession(req, ns);
+      if (!session) {
+        redirect(res, `${originOf(req)}/login/step1?error=login_required`);
+        return true;
+      }
+      const added = store.addIdentity(session, { type: provider, value: result.profile.login, label: result.profile.name || result.profile.login, verified: true });
+      if (!added.ok) {
+        redirect(res, `${originOf(req)}${accountPath(record.product)}/settings?oauth=${provider}&error=${added.reason}`);
+        return true;
+      }
+      redirect(res, `${originOf(req)}${accountPath(record.product)}/settings?oauth=${provider}&bound=1`);
+      return true;
+    }
+    let target = store.findUser(ns, result.profile.login);
+    if (!target) {
+      const created = store.createAccount(ns, {
+        username: result.profile.login,
+        email: result.profile.email || `${result.profile.login}@${provider}.oauth`,
+        displayName: result.profile.name,
+        provider,
+      });
+      if (!created.ok) {
+        redirect(res, `${originOf(req)}/login/step1?error=username_taken`);
+        return true;
+      }
+      target = created.user;
+    }
+    store.addIdentity(target, { type: provider, value: result.profile.login, label: result.profile.name || result.profile.login, verified: true });
+    if (result.profile.email) store.markEmailVerified(target, result.profile.email);
+    const headers = setSessionCookie(res, target.username, ns);
+    res.writeHead(302, { ...headers, Location: `${originOf(req)}${accountPath(record.product)}` });
+    res.end();
+    return true;
+  }
+
+  if (route === '/api/oauth/infinity/authorize' && req.method === 'GET') {
+    const clientId = url.searchParams.get('client_id') || '';
+    const redirectUri = url.searchParams.get('redirect_uri') || '';
+    const state = url.searchParams.get('state') || '';
+    const scope = url.searchParams.get('scope') || 'profile email';
+    if (!oauth.infinityKnownClient(clientId)) return fail(res, 400, 'UNKNOWN_CLIENT', '未注册的客户端'), true;
+    const product = url.searchParams.get('product') || 'infinity';
+    const user = readSession(req, namespaceOf(product));
+    if (!user) {
+      redirect(res, `${originOf(req)}/login/step1?next=${encodeURIComponent(url.pathname + url.search)}`);
+      return true;
+    }
+    const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Infinity 授权</title><link rel="stylesheet" href="/assets/app.css"></head>
+<body data-page="login"><main style="max-width:440px;margin:12vh auto;padding:0 20px">
+<div class="card" style="padding:26px">
+<h2 style="margin:0 0 8px">授权 ${clientId}</h2>
+<p class="small faint">${{ 'profile': user.display_name || user.username, 'email': user.email }['profile']} · ${user.email || '未绑定邮箱'}</p>
+<p style="margin:16px 0 6px">${clientId} 请求访问：</p>
+<ul class="small" style="margin:0 0 18px 18px">${scope.split(' ').map((item) => `<li>${item}</li>`).join('')}</ul>
+<form method="POST" action="/api/oauth/infinity/decision" class="row">
+<input type="hidden" name="client_id" value="${clientId}"><input type="hidden" name="redirect_uri" value="${redirectUri}">
+<input type="hidden" name="state" value="${state}"><input type="hidden" name="scope" value="${scope}">
+<input type="hidden" name="product" value="${product}">
+<button class="btn primary" name="decision" value="allow">允许</button>
+<button class="btn ghost" name="decision" value="deny">拒绝</button>
+</form></div></main></body></html>`;
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(html);
+    return true;
+  }
+
+  if (route === '/api/oauth/infinity/decision' && req.method === 'POST') {
+    const form = typeof body === 'string' ? Object.fromEntries(new URLSearchParams(body)) : body;
+    const user = readSession(req, namespaceOf(form.product || 'infinity'));
+    const target = new URL(form.redirect_uri);
+    if (form.decision === 'allow' && user) {
+      const code = oauth.infinityIssueCode({ user, ns: namespaceOf(form.product || 'infinity'), clientId: form.client_id, redirectUri: form.redirect_uri, scope: form.scope });
+      target.searchParams.set('code', code);
+    } else {
+      target.searchParams.set('error', 'access_denied');
+    }
+    if (form.state) target.searchParams.set('state', form.state);
+    redirect(res, target.toString());
+    return true;
+  }
+
+  if (route === '/api/oauth/infinity/token' && req.method === 'POST') {
+    const form = typeof body === 'string' ? Object.fromEntries(new URLSearchParams(body)) : body;
+    if (form.grant_type && form.grant_type !== 'authorization_code') return fail(res, 400, 'unsupported_grant_type', '只支持授权码'), true;
+    const result = oauth.infinityRedeemCode({
+      code: form.code,
+      clientId: form.client_id,
+      clientSecret: form.client_secret,
+      redirectUri: form.redirect_uri || '',
+    });
+    if (!result.ok) return fail(res, 400, result.reason, '授权码不可用'), true;
+    sendJson(res, 200, result);
+    return true;
+  }
+
+  if (route === '/api/oauth/infinity/userinfo' && req.method === 'GET') {
+    const header = req.headers.authorization || '';
+    const match = /^Bearer\s+(.+)$/i.exec(header);
+    const record = match ? oauth.infinityUserFor(match[1].trim()) : null;
+    if (!record) return fail(res, 401, 'invalid_token', '令牌无效'), true;
+    const user = store.findUser(record.ns, record.username);
+    if (!user) return fail(res, 404, 'ACCOUNT_NOT_FOUND', '账号不存在'), true;
+    sendJson(res, 200, { sub: user.username, name: user.display_name, email: user.email, namespace: record.ns, scope: record.scope, email_verified: Boolean(user.email_verified) });
+    return true;
+  }
+
+  if (route === '/api/account/identities' && req.method === 'GET') {
+    const ns = namespaceOf(url.searchParams.get('product') || 'infinity');
+    const user = readSession(req, ns);
+    if (!guard(res, user)) return true;
+    sendJson(res, 200, { ok: true, identities: store.listIdentities(user), providers: oauth.status(), email_verified: Boolean(user.email_verified) });
+    return true;
+  }
+
+  if (route === '/api/account/identities/bind' && req.method === 'POST') {
+    const ns = namespaceOf(body.product || 'infinity');
+    const user = readSession(req, ns);
+    if (!guard(res, user)) return true;
+    const type = String(body.type || '');
+    if (type === 'password') {
+      const policy = passwordPolicy(body.next, user);
+      if (!policy.ok) return fail(res, 422, 'weak_password', policy.message), true;
+      store.setPassword(user, body.next);
+      sendJson(res, 200, { ok: true, identities: store.listIdentities(user) });
+      return true;
+    }
+    if (type === 'email') {
+      return fail(res, 400, 'USE_EMAIL_FLOW', '邮箱绑定请走验证码流程'), true;
+    }
+    if (type === 'infinity') {
+      const url = `${originOf(req)}/api/oauth/infinity/authorize?${new URLSearchParams({ client_id: 'infinity-portal', redirect_uri: `${originOf(req)}/api/oauth/infinity/callback`, state: crypto.randomBytes(12).toString('hex'), scope: 'profile email', product: body.product || 'infinity', mode: 'bind' })}`;
+      sendJson(res, 200, { ok: true, redirect: url });
+      return true;
+    }
+    if (!oauth.PROVIDER_IDS.includes(type)) return fail(res, 400, 'UNSUPPORTED_PROVIDER', '不支持的方式'), true;
+    const result = oauth.start(type, { origin: originOf(req), product: body.product || 'infinity', mode: 'bind', ns });
+    if (!result.ok) return fail(res, 409, result.reason, `${oauth.providerName(type)} 尚未配置客户端凭据`), true;
+    sendJson(res, 200, { ok: true, redirect: result.url });
+    return true;
+  }
+
+  if (route === '/api/account/identities/unbind' && req.method === 'POST') {
+    const ns = namespaceOf(body.product || 'infinity');
+    const user = readSession(req, ns);
+    if (!guard(res, user)) return true;
+    const result = store.removeIdentity(user, body.id);
+    if (!result.ok) return fail(res, 409, result.reason, result.reason === 'last_identity' ? '至少要保留一种登录方式' : '无法解绑该身份'), true;
+    sendJson(res, 200, { ok: true, identities: store.listIdentities(user) });
     return true;
   }
 
@@ -414,6 +855,23 @@ async function handleApi(req, res, url) {
 
   if (route.startsWith('/api/auth/')) {
     if (await handleAuth(req, res, url, body)) return true;
+  }
+
+  if (route.startsWith('/api/oauth/') || route.startsWith('/api/account/identities')) {
+    if (await handleOauth(req, res, url, body)) return true;
+  }
+
+  if (route === '/api/settings' || route === '/api/uploads' || route === '/api/uploads/asset') {
+    if (!guard(res, user)) return true;
+    if (await handleUserCloud(req, res, url, user, body)) return true;
+  }
+
+  if (route === '/api/account/reopen' && req.method === 'POST') {
+    if (!guard(res, user)) return true;
+    const result = store.reopenAccount(user);
+    if (!result.ok) return fail(res, 409, result.reason, '账户已超过可恢复期限'), true;
+    sendJson(res, 200, { ok: true, ...sessionPayload(user) });
+    return true;
   }
 
   if (route === '/api/account' && req.method === 'GET') {
@@ -499,7 +957,21 @@ async function handleApi(req, res, url) {
 
   if (route === '/api/mail' && req.method === 'GET') {
     if (!guard(res, user)) return true;
-    sendJson(res, 200, { ok: true, ...mail.list(user) });
+    sendJson(res, 200, {
+      ok: true,
+      ...mail.list(user, { folder: url.searchParams.get('folder') || '', query: url.searchParams.get('q') || '' }),
+      address: mail.addressOf(user),
+      smtp: mail.smtpReady(),
+    });
+    return true;
+  }
+
+  const mailRemove = /^\/api\/mail\/([A-Za-z0-9_-]+)\/delete$/.exec(route);
+  if (mailRemove && req.method === 'POST') {
+    if (!guard(res, user)) return true;
+    const removed = mail.remove(user, mailRemove[1]);
+    if (!removed) return fail(res, 404, 'MAIL_NOT_FOUND', '邮件不存在');
+    sendJson(res, 200, { ok: true });
     return true;
   }
 
@@ -541,7 +1013,7 @@ async function handleApi(req, res, url) {
     const result = mail.send(user, body);
     if (!result.ok) return fail(res, 422, result.reason, '邮件无法发送');
     store.bumpUsage(user, 'mail', 'sent');
-    sendJson(res, 200, { ok: true, item: result.item });
+    sendJson(res, 200, { ok: true, item: result.item, delivery: result.delivery });
     return true;
   }
 
@@ -578,12 +1050,6 @@ async function handleApi(req, res, url) {
     }
     const headers = setSessionCookie(res, target.username, ns);
     sendJson(res, 200, { ok: true, ...sessionPayload(target) }, headers);
-    return true;
-  }
-
-  if (route === '/api/auth/totp' && req.method === 'GET') {
-    if (!guard(res, user)) return true;
-    sendJson(res, 200, { ok: true, enabled: Boolean(user.totp && user.totp.enabled) });
     return true;
   }
 
@@ -973,6 +1439,160 @@ async function handleChatCloud(req, res, url) {
 
   sendJson(res, 404, { ok: false, error: 'not_found' }, cors);
   return true;
+}
+
+/* ------------------------------------------------------------------ 用户设置与上传云 */
+
+const SETTINGS_ASSET = 'appearance.json';
+
+function userCloudTag(user, kind) {
+  const name = String(user.username || 'user').replace(/[^a-zA-Z0-9_.-]/g, '_');
+  return `${kind}-${user.namespace}-${name}`;
+}
+
+async function releaseByTag(tag) {
+  const response = await ghApi(`/repos/${CHAT_REPO}/releases/tags/${encodeURIComponent(tag)}`);
+  if (response.ok) return response.json();
+  if (response.status !== 404) throw new Error('release_lookup_failed');
+  const created = await ghApi(`/repos/${CHAT_REPO}/releases`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tag_name: tag, name: tag, body: 'Infinity user cloud data', prerelease: true }),
+  });
+  if (!created.ok) throw new Error('release_create_failed');
+  return created.json();
+}
+
+async function replaceReleaseAsset(releaseId, name, contentType, data) {
+  const listed = await ghApi(`/repos/${CHAT_REPO}/releases/${releaseId}/assets?per_page=100`);
+  if (listed.ok) {
+    for (const asset of await listed.json()) {
+      if (asset.name === name) await ghApi(`/repos/${CHAT_REPO}/releases/assets/${asset.id}`, { method: 'DELETE' });
+    }
+  }
+  const uploaded = await fetch(`https://uploads.github.com/repos/${CHAT_REPO}/releases/${releaseId}/assets?name=${encodeURIComponent(name)}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${GH_TOKEN}`, 'Content-Type': contentType, 'User-Agent': 'infinity-chat' },
+    body: data,
+  });
+  if (!uploaded.ok) throw new Error('asset_upload_failed');
+  return uploaded.json();
+}
+
+async function releaseAsset(release, name) {
+  const listed = await ghApi(`/repos/${CHAT_REPO}/releases/${release.id}/assets?per_page=100`);
+  if (!listed.ok) return null;
+  return (await listed.json()).find((asset) => asset.name === name) || null;
+}
+
+async function downloadReleaseAsset(asset) {
+  const response = await fetch(`https://api.github.com/repos/${CHAT_REPO}/releases/assets/${asset.id}`, {
+    headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/octet-stream', 'User-Agent': 'infinity-chat' },
+  });
+  if (!response.ok) throw new Error('asset_download_failed');
+  return Buffer.from(await response.arrayBuffer());
+}
+
+function decodeImageData(value) {
+  const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([a-zA-Z0-9+/=\s]+)$/.exec(String(value || ''));
+  if (!match) throw new Error('invalid_image');
+  const data = Buffer.from(match[2].replace(/\s/g, ''), 'base64');
+  if (!data.length || data.length > 6 * 1024 * 1024) throw new Error('image_too_large');
+  return { data, contentType: match[1] };
+}
+
+async function storeWallpaper(user, value) {
+  const { data, contentType } = decodeImageData(value);
+  const release = await releaseByTag(userCloudTag(user, 'uploads'));
+  const ext = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : contentType === 'image/gif' ? 'gif' : 'jpg';
+  const name = `wallpaper-${Date.now()}.${ext}`;
+  const asset = await replaceReleaseAsset(release.id, name, contentType, data);
+  const listed = await ghApi(`/repos/${CHAT_REPO}/releases/${release.id}/assets?per_page=100`);
+  if (listed.ok) {
+    for (const item of await listed.json()) {
+      if (item.id !== asset.id && item.name.startsWith('wallpaper-')) {
+        await ghApi(`/repos/${CHAT_REPO}/releases/assets/${item.id}`, { method: 'DELETE' });
+      }
+    }
+  }
+  return `release:${asset.id}`;
+}
+
+async function handleUserCloud(req, res, url, user, body = {}) {
+  const route = url.pathname;
+  if (!GH_TOKEN || !(await ensureChatRepo())) {
+    sendJson(res, 503, { ok: false, error: 'cloud_unavailable' });
+    return true;
+  }
+
+  if (route === '/api/settings' && req.method === 'GET') {
+    try {
+      const response = await ghApi(`/repos/${CHAT_REPO}/releases/tags/${encodeURIComponent(userCloudTag(user, 'settings'))}`);
+      if (response.status === 404) return sendJson(res, 200, { ok: true, appearance: null, storage: 'releases' }), true;
+      if (!response.ok) throw new Error('release_lookup_failed');
+      const release = await response.json();
+      const asset = await releaseAsset(release, SETTINGS_ASSET);
+      if (!asset) return sendJson(res, 200, { ok: true, appearance: null, storage: 'releases' }), true;
+      const appearance = JSON.parse((await downloadReleaseAsset(asset)).toString('utf8'));
+      sendJson(res, 200, { ok: true, appearance, storage: 'releases', release_id: release.id });
+    } catch {
+      sendJson(res, 502, { ok: false, error: 'settings_load_failed' });
+    }
+    return true;
+  }
+
+  if (route === '/api/settings' && req.method === 'POST') {
+    const input = body.appearance || (body.settings && body.settings.appearance);
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return fail(res, 400, 'INVALID_APPEARANCE', '页面设置格式无效'), true;
+    try {
+      const appearance = { ...input };
+      delete appearance.pageVersion;
+      delete appearance.pageVersionPinned;
+      if (typeof appearance.wallpaper === 'string' && appearance.wallpaper.startsWith('data:image/')) {
+        appearance.wallpaper = await storeWallpaper(user, appearance.wallpaper);
+      }
+      const release = await releaseByTag(userCloudTag(user, 'settings'));
+      const asset = await replaceReleaseAsset(release.id, SETTINGS_ASSET, 'application/json', JSON.stringify(appearance));
+      store.updateUser(user, { settings: { appearance } });
+      sendJson(res, 200, { ok: true, appearance, release_id: release.id, asset_id: asset.id, storage: 'releases' });
+    } catch (error) {
+      sendJson(res, 502, { ok: false, error: error.message || 'settings_save_failed' });
+    }
+    return true;
+  }
+
+  if (route === '/api/uploads' && req.method === 'POST') {
+    try {
+      const wallpaper = await storeWallpaper(user, body.content);
+      sendJson(res, 200, { ok: true, wallpaper, storage: 'releases' });
+    } catch (error) {
+      sendJson(res, error.message === 'image_too_large' ? 413 : 400, 'UPLOAD_FAILED', error.message === 'image_too_large' ? '图片不能超过 6MB' : '图片上传失败');
+    }
+    return true;
+  }
+
+  if (route === '/api/uploads/asset' && req.method === 'GET') {
+    const assetId = Number(url.searchParams.get('id'));
+    if (!assetId) return fail(res, 400, 'INVALID_ASSET', '资产编号无效'), true;
+    try {
+      const release = await releaseByTag(userCloudTag(user, 'uploads'));
+      const listed = await ghApi(`/repos/${CHAT_REPO}/releases/${release.id}/assets?per_page=100`);
+      const asset = listed.ok ? (await listed.json()).find((item) => item.id === assetId) : null;
+      if (!asset) return fail(res, 404, 'ASSET_NOT_FOUND', '图片不存在'), true;
+      const data = await downloadReleaseAsset(asset);
+      res.writeHead(200, {
+        'Content-Type': asset.content_type || 'application/octet-stream',
+        'Content-Length': data.length,
+        'Cache-Control': 'private, max-age=31536000, immutable',
+      });
+      res.end(data);
+    } catch {
+      fail(res, 502, 'ASSET_LOAD_FAILED', '图片读取失败');
+    }
+    return true;
+  }
+
+  return false;
 }
 
 /* -------------------------------------------------------------------- 项目仓库 */

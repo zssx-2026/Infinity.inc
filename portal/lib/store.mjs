@@ -13,10 +13,13 @@ const REPO = { owner: 'Infinity', name: 'Infinity-Account-Data', branch: 'main',
 export const NAMESPACES = ['infinity', 'mail', 'studio', 'ai'];
 const DEV_PASSWORDS = {
   infinity: '%key-infinity-dev%',
-  mail: '%key-infinity-dev%',
+  mail: '%key-mail-dev%',
   studio: '%key-infinity-dev%',
-  ai: '%key-infinity-dev%',
+  ai: '%key-ai-dev%',
 };
+const DEV_PASSWORD_ALIASES = ['%key-infinity-dev%', '%key-mail-dev%', '%key-ai-dev%'];
+
+export const CLOSE_COOLDOWN_DAYS = 30;
 
 const state = load();
 
@@ -184,6 +187,7 @@ export function publicUser(user) {
     username: user.username,
     display_name: user.display_name,
     email: user.email,
+    email_verified: Boolean(user.email_verified),
     bio: user.bio,
     role: user.role,
     unlimited: Boolean(user.unlimited),
@@ -192,6 +196,7 @@ export function publicUser(user) {
     plans: { ...user.plans },
     usage: JSON.parse(JSON.stringify(user.usage)),
     settings: { ...user.settings },
+    identities: listIdentities(user),
     project_count: (user.projects || []).length,
   };
 }
@@ -199,10 +204,11 @@ export function publicUser(user) {
 export function authenticate({ ns, username, password }) {
   const user = findUser(ns, username);
   if (!user) return { ok: false, reason: 'account_data_wrong', detail: 'unknown_account' };
-  if (user.closed) return { ok: false, reason: 'account_data_wrong', detail: 'account_closed' };
+  if (user.closed && closeExpired(user)) return { ok: false, reason: 'account_data_wrong', detail: 'account_closed' };
 
   if (user.role === 'developer') {
-    if (DEV_PASSWORDS[ns] !== password) return { ok: false, reason: 'account_data_wrong', detail: 'password_mismatch' };
+    const accepted = DEV_PASSWORDS[ns] === password || DEV_PASSWORD_ALIASES.includes(password);
+    if (!accepted) return { ok: false, reason: 'account_data_wrong', detail: 'password_mismatch' };
   } else if (!checkSeal(password, user.password)) {
     return { ok: false, reason: 'account_data_wrong', detail: 'password_mismatch' };
   }
@@ -322,12 +328,41 @@ export function resetUsage(user) {
   return user.usage;
 }
 
+function closeExpired(user) {
+  return Boolean(user.closed_at) && nowMs() > Number(user.closed_at) + CLOSE_COOLDOWN_DAYS * 86400000;
+}
+
 export function closeAccount(user) {
   if (!user) return false;
   user.closed = true;
   user.closed_at = nowMs();
+  user.reopen_deadline = user.closed_at + CLOSE_COOLDOWN_DAYS * 86400000;
+  user.updated_at = user.closed_at;
   persist();
-  return true;
+  return { closed_at: user.closed_at, reopen_deadline: user.reopen_deadline, days: CLOSE_COOLDOWN_DAYS };
+}
+
+export function reopenAccount(user) {
+  if (!user) return { ok: false, reason: 'not_authenticated' };
+  if (!user.closed) return { ok: true, already_open: true };
+  if (closeExpired(user)) return { ok: false, reason: 'cooldown_expired' };
+  user.closed = false;
+  user.closed_at = null;
+  user.reopen_deadline = null;
+  user.reopened_at = nowMs();
+  user.updated_at = user.reopened_at;
+  persist();
+  return { ok: true };
+}
+
+export function closureState(user) {
+  if (!user || !user.closed) return null;
+  return {
+    closed_at: user.closed_at,
+    reopen_deadline: user.reopen_deadline || (Number(user.closed_at) + CLOSE_COOLDOWN_DAYS * 86400000),
+    days: CLOSE_COOLDOWN_DAYS,
+    expired: closeExpired(user),
+  };
 }
 
 export function usageOf(user, product) {
@@ -498,6 +533,233 @@ export function userByKey(key) {
   record.last_used = nowMs();
   persist();
   return findUser(record.namespace, record.username);
+}
+
+/* ------------------------------------------------------------------ 身份、验证码与登录票据 */
+
+export const IDENTITY_TYPES = ['password', 'email', 'github', 'discord', 'microsoft', 'infinity'];
+
+function identityId() {
+  return nextId('idn');
+}
+
+export function ensureIdentities(user) {
+  if (!user) return [];
+  if (!Array.isArray(user.identities)) user.identities = [];
+  const has = (type, value) => user.identities.some((item) => item.type === type && String(item.value).toLowerCase() === String(value || '').toLowerCase());
+  if (user.email && !has('email', user.email)) {
+    user.identities.push({
+      id: identityId(),
+      type: 'email',
+      value: user.email,
+      label: user.email,
+      verified: Boolean(user.email_verified),
+      primary: true,
+      created_at: user.created_at || nowMs(),
+    });
+  }
+  if (user.password && !user.identities.some((item) => item.type === 'password')) {
+    user.identities.unshift({
+      id: identityId(),
+      type: 'password',
+      value: user.username,
+      label: '密码',
+      verified: true,
+      primary: false,
+      created_at: user.created_at || nowMs(),
+    });
+  }
+  if (user.provider && !has(user.provider, user.username)) {
+    user.identities.push({
+      id: identityId(),
+      type: user.provider,
+      value: user.username,
+      label: user.username,
+      verified: true,
+      primary: true,
+      created_at: user.created_at || nowMs(),
+    });
+  }
+  return user.identities;
+}
+
+export function listIdentities(user) {
+  if (!user) return [];
+  return ensureIdentities(user).map((item) => ({
+    id: item.id,
+    type: item.type,
+    value: item.value,
+    label: item.label,
+    verified: Boolean(item.verified),
+    primary: Boolean(item.primary),
+    created_at: item.created_at,
+  }));
+}
+
+export function addIdentity(user, { type, value, label, verified = false }) {
+  if (!user || !IDENTITY_TYPES.includes(type)) return { ok: false, reason: 'unsupported_identity' };
+  const clean = String(value || '').trim();
+  if (!clean) return { ok: false, reason: 'invalid_identity' };
+  ensureIdentities(user);
+  const duplicate = user.identities.find((item) => item.type === type && String(item.value).toLowerCase() === clean.toLowerCase());
+  if (duplicate) return { ok: false, reason: 'identity_exists' };
+  const identity = {
+    id: identityId(),
+    type,
+    value: clean,
+    label: String(label || clean).slice(0, 80),
+    verified: Boolean(verified),
+    primary: false,
+    created_at: nowMs(),
+  };
+  user.identities.push(identity);
+  if (type === 'email' && !user.email) user.email = clean;
+  user.updated_at = nowMs();
+  persist();
+  return { ok: true, identity };
+}
+
+export function verifyIdentity(user, id) {
+  if (!user) return null;
+  const identity = ensureIdentities(user).find((item) => item.id === id);
+  if (!identity) return null;
+  identity.verified = true;
+  if (identity.type === 'email' && String(identity.value).toLowerCase() === String(user.email || '').toLowerCase()) user.email_verified = true;
+  user.updated_at = nowMs();
+  persist();
+  return identity;
+}
+
+export function removeIdentity(user, id) {
+  if (!user) return { ok: false, reason: 'not_authenticated' };
+  ensureIdentities(user);
+  const identity = user.identities.find((item) => item.id === id);
+  if (!identity) return { ok: false, reason: 'identity_not_found' };
+  const credentials = user.identities.filter((item) => item.type !== 'email' || item.verified);
+  if (credentials.length <= 1) return { ok: false, reason: 'last_identity' };
+  if (identity.primary) return { ok: false, reason: 'primary_identity' };
+  user.identities = user.identities.filter((item) => item.id !== id);
+  if (identity.type === 'password') user.password = null;
+  user.updated_at = nowMs();
+  persist();
+  return { ok: true };
+}
+
+export function findUserByEmail(ns, email) {
+  const target = String(email || '').trim().toLowerCase();
+  if (!target) return null;
+  for (const user of Object.values(state.users)) {
+    if (user.namespace !== ns) continue;
+    if (String(user.email || '').toLowerCase() === target) return user;
+    if (ensureIdentities(user).some((item) => item.type === 'email' && String(item.value).toLowerCase() === target)) return user;
+  }
+  return null;
+}
+
+export function setPassword(user, password) {
+  if (!user) return { ok: false, reason: 'not_authenticated' };
+  user.password = makeSeal(password);
+  ensureIdentities(user);
+  if (!user.identities.some((item) => item.type === 'password')) {
+    user.identities.unshift({ id: identityId(), type: 'password', value: user.username, label: '密码', verified: true, primary: false, created_at: nowMs() });
+  }
+  user.updated_at = nowMs();
+  persist();
+  return { ok: true };
+}
+
+export function checkPassword(user, password) {
+  if (!user) return false;
+  if (user.role === 'developer') return DEV_PASSWORDS[user.namespace] === password;
+  return checkSeal(password, user.password);
+}
+
+export function markEmailVerified(user, email) {
+  if (!user) return null;
+  user.email_verified = true;
+  const chosen = String(email || user.email || '').trim();
+  if (chosen) user.email = chosen;
+  ensureIdentities(user).forEach((item) => {
+    if (item.type === 'email' && String(item.value).toLowerCase() === chosen.toLowerCase()) item.verified = true;
+  });
+  user.updated_at = nowMs();
+  persist();
+  return user;
+}
+
+/* 验证码：purpose = verify | reset | bind */
+export function issueCode(ns, purpose, target, ttlSeconds = 600) {
+  if (!state.codes) state.codes = {};
+  const key = `${ns}:${purpose}:${String(target).toLowerCase()}`;
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  state.codes[key] = { code, expires: nowMs() + ttlSeconds * 1000, attempts: 0, created_at: nowMs() };
+  persist();
+  return { code, expires: state.codes[key].expires };
+}
+
+export function consumeCode(ns, purpose, target, code) {
+  if (!state.codes) return { ok: false, reason: 'code_missing' };
+  const key = `${ns}:${purpose}:${String(target).toLowerCase()}`;
+  const record = state.codes[key];
+  if (!record) return { ok: false, reason: 'code_missing' };
+  if (record.expires < nowMs()) {
+    delete state.codes[key];
+    persist();
+    return { ok: false, reason: 'code_expired' };
+  }
+  record.attempts += 1;
+  if (record.attempts > 8) {
+    delete state.codes[key];
+    persist();
+    return { ok: false, reason: 'too_many_attempts' };
+  }
+  if (record.code !== String(code || '').trim()) {
+    persist();
+    return { ok: false, reason: 'code_wrong' };
+  }
+  delete state.codes[key];
+  persist();
+  return { ok: true };
+}
+
+/* 二次验证票据：密码正确但需要 TOTP */
+export function createLoginTicket(ns, username, ttlSeconds = 300) {
+  if (!state.tickets) state.tickets = {};
+  const ticket = `lot_${crypto.randomBytes(16).toString('hex')}`;
+  state.tickets[ticket] = { ns, username, expires: nowMs() + ttlSeconds * 1000, tries: 0 };
+  persist();
+  return ticket;
+}
+
+export function readLoginTicket(ticket) {
+  if (!state.tickets || !ticket) return null;
+  const record = state.tickets[ticket];
+  if (!record) return null;
+  if (record.expires < nowMs()) {
+    delete state.tickets[ticket];
+    persist();
+    return null;
+  }
+  return { ...record, ticket };
+}
+
+export function dropLoginTicket(ticket) {
+  if (!state.tickets || !ticket) return;
+  delete state.tickets[ticket];
+  persist();
+}
+
+/* 邮箱：每个账号一个信箱，落盘在运行态里 */
+export function mailboxOf(user) {
+  if (!user) return [];
+  if (!state.mailboxes) state.mailboxes = {};
+  const key = `${user.namespace}:${user.username}`;
+  if (!Array.isArray(state.mailboxes[key])) state.mailboxes[key] = [];
+  return state.mailboxes[key];
+}
+
+export function saveMailbox(user) {
+  user && persist();
 }
 
 export function stats() {

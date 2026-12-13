@@ -1,148 +1,315 @@
-// Infinity Mail：运行期邮箱。首次访问时按账号生成演示信件。
+// Infinity Mail：真实信箱。站内地址直接投递到对方信箱，外部地址走 SMTP（配置后可用）。
 
 import crypto from 'node:crypto';
+import net from 'node:net';
+import tls from 'node:tls';
+import * as store from './store.mjs';
 
-const boxes = new Map();
+const LOCAL_DOMAINS = ['infinity.mail', 'infinity.inc'];
+const SMTP = {
+  host: process.env.SMTP_HOST || '',
+  port: Number(process.env.SMTP_PORT || 465),
+  user: process.env.SMTP_USER || '',
+  pass: process.env.SMTP_PASS || '',
+  from: process.env.SMTP_FROM || '',
+  secure: String(process.env.SMTP_SECURE || '1') !== '0',
+};
 
-const SEED = [
-  {
+export const smtpReady = () => Boolean(SMTP.host && SMTP.user && SMTP.pass);
+
+function id(prefix = 'msg') {
+  return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
+}
+
+function preview(body) {
+  return String(body || '').replace(/\s+/g, ' ').slice(0, 120);
+}
+
+function parseAddress(value) {
+  const text = String(value || '').trim();
+  const match = /^(.*?)\s*<([^>]+)>$/.exec(text);
+  const email = (match ? match[2] : text).trim().toLowerCase();
+  const name = match && match[1].trim() ? match[1].trim() : email.split('@')[0];
+  return { name, email };
+}
+
+export function addressOf(user) {
+  const domain = 'infinity.mail';
+  return { name: user.display_name || user.username, email: `${user.username}@${domain}` };
+}
+
+export function resolveLocal(email) {
+  const target = String(email || '').trim().toLowerCase();
+  const [local, domain] = target.split('@');
+  if (!local || !LOCAL_DOMAINS.includes(domain)) return null;
+  for (const ns of ['infinity', 'mail', 'studio', 'ai']) {
+    const user = store.findUser(ns, local);
+    if (user && !user.closed) return user;
+  }
+  const byEmail = store.findUserByEmail('infinity', target) || store.findUserByEmail('mail', target);
+  return byEmail && !byEmail.closed ? byEmail : null;
+}
+
+function welcome(user) {
+  const box = store.mailboxOf(user);
+  if (box.length) return;
+  const address = addressOf(user);
+  box.unshift({
+    id: id(),
     folder: 'inbox',
-    from: { name: 'Infinity Studio', email: 'studio@infinity.mail' },
-    subject: 'Infinity Studio 1.0.0-pre8 已发布',
+    from: { name: 'Infinity Mail', email: 'mail@infinity.mail' },
+    to: [address],
+    subject: '你的 Infinity Mail 已就绪',
     body:
-      '你好：\n\nInfinity Studio 1.0.0-pre8 已推送到发布页。这一版把外壳随安装包落盘，安装后不再依赖系统浏览器内核；对话侧的缓存命中率提升，长上下文的重跑成本明显下降。\n\n如果你的项目上启用了自动更新，今晚就会拿到新版本。需要固定版本的机器可以在设置的更新通道里锁到 stable。\n\nInfinity Studio 团队',
+      `你好 ${user.display_name || user.username}：\n\n` +
+      `这个信箱属于 ${address.email}，可以直接和站内账号通信，也能收安全验证码与产品通知。\n\n` +
+      '发给外部地址时，服务端会用配置好的发送通道投递；没有配置通道时信件会留在「外发队列」里，不会丢失。\n\nInfinity Mail',
+    preview: '这个信箱属于你的账号，可以直接和站内账号通信。',
+    date: Date.now(),
     unread: true,
-    labels: ['产品'],
-  },
-  {
-    folder: 'inbox',
-    from: { name: 'Genius Router', email: 'router@infinity.mail' },
-    subject: '本周用量与额度提醒',
-    body:
-      '这是你本周的用量摘要：\n\n对话集中在 Genius1.2 与 Think-1，补全请求主要走 Genius1-Flash。用量峰值出现在周三下午，没有触发限流。\n\n如果你准备把默认模型换成 Arc 系列，建议先在订阅设置里确认当前规格是否包含该模型。\n\nGenius Router',
-    unread: true,
-    labels: ['用量'],
-  },
-  {
-    folder: 'inbox',
-    from: { name: 'Infinity Account', email: 'account@infinity.mail' },
-    subject: '新设备登录确认',
-    body:
-      '我们检测到一次新的登录：设备为 Windows 桌面端，位置为上海。\n\n如果这是你本人，无需处理；如果不是，请立刻在账户设置里修改密码并开启两步验证。\n\nInfinity Account',
-    unread: false,
-    labels: ['安全'],
-  },
-  {
-    folder: 'inbox',
-    from: { name: 'InfinityOS', email: 'os@infinity.mail' },
-    subject: '镜像更新',
-    body:
-      '新的 InfinityOS 镜像已经发布。\n\n版本记录里可以查看变更、文件大小与校验信息；旧版本仍然保留在归档里。\n\nInfinityOS 团队',
-    unread: false,
-    labels: ['产品'],
-  },
-  {
-    folder: 'sent',
-    from: { name: '我', email: 'me@infinity.mail' },
-    to: [{ name: 'Infinity Studio', email: 'studio@infinity.mail' }],
-    subject: 'Re: Infinity Studio 1.0.0-pre8 已发布',
-    body: '收到。自动更新已经开启，我这边会在明天上午做一次回归。',
-    unread: false,
-    labels: [],
-  },
-];
-
-function seedFor(username) {
-  return SEED.map((item, index) => {
-    const id = `msg_${crypto.createHash('sha1').update(`${username}:${index}`).digest('hex').slice(0, 10)}`;
-    return {
-      id,
-      folder: item.folder,
-      from: item.from,
-      to: item.to || [{ name: username, email: `${username}@infinity.mail` }],
-      subject: item.subject,
-      body: item.body,
-      preview: item.body.replace(/\s+/g, ' ').slice(0, 96),
-      date: Date.now() - (index + 1) * 5_400_000,
-      unread: Boolean(item.unread),
-      labels: item.labels || [],
-      attachments: index === 0 ? [{ name: 'release-notes-1.0.0-pre8.md', size: 18432 }] : [],
-    };
+    labels: ['通知'],
+    attachments: [],
   });
+  store.saveMailbox(user);
 }
 
-function boxOf(user) {
-  const key = `${user.namespace || 'infinity'}:${user.username}`;
-  if (!boxes.has(key)) boxes.set(key, []);
-  return boxes.get(key);
+function ensureBox(user) {
+  welcome(user);
+  return store.mailboxOf(user);
 }
 
-export function list(user) {
-  const items = boxOf(user).filter((m) => m.folder !== 'trash');
+export function list(user, { folder = '', query = '' } = {}) {
+  const box = ensureBox(user);
+  const keyword = String(query || '').trim().toLowerCase();
+  let items = box.filter((mail) => mail.folder !== 'trash');
+  if (folder && folder !== 'all') items = items.filter((mail) => mail.folder === folder);
+  if (keyword) {
+    items = items.filter((mail) =>
+      [mail.subject, mail.body, mail.from?.email, mail.from?.name, ...(mail.to || []).map((item) => item.email)]
+        .join(' ')
+        .toLowerCase()
+        .includes(keyword),
+    );
+  }
   const counts = {
-    inbox: items.filter((m) => m.folder === 'inbox').length,
-    unread: items.filter((m) => m.folder === 'inbox' && m.unread).length,
-    sent: items.filter((m) => m.folder === 'sent').length,
-    archive: items.filter((m) => m.folder === 'archive').length,
-    trash: boxOf(user).filter((m) => m.folder === 'trash').length,
-    drafts: items.filter((m) => m.folder === 'drafts').length,
+    inbox: box.filter((mail) => mail.folder === 'inbox').length,
+    unread: box.filter((mail) => mail.folder === 'inbox' && mail.unread).length,
+    sent: box.filter((mail) => mail.folder === 'sent').length,
+    archive: box.filter((mail) => mail.folder === 'archive').length,
+    drafts: box.filter((mail) => mail.folder === 'drafts').length,
+    trash: box.filter((mail) => mail.folder === 'trash').length,
+    outbox: box.filter((mail) => mail.folder === 'sent' && mail.delivery === 'queued').length,
   };
-  return { items: items.sort((a, b) => b.date - a.date), counts };
+  return { items: [...items].sort((a, b) => b.date - a.date), counts };
 }
 
-export function get(user, id) {
-  const item = boxOf(user).find((m) => m.id === id);
+export function get(user, mailId) {
+  const item = ensureBox(user).find((mail) => mail.id === mailId);
   if (!item) return null;
-  if (item.unread) item.unread = false;
+  if (item.unread) {
+    item.unread = false;
+    store.saveMailbox(user);
+  }
   return item;
 }
 
+function writeTo(recipient, item) {
+  const box = ensureBox(recipient);
+  box.unshift({ ...item, folder: 'inbox', unread: true });
+  store.saveMailbox(recipient);
+}
+
+function systemSender(name) {
+  return { name, email: `${name.toLowerCase().replace(/\s+/g, '-')}@infinity.mail` };
+}
+
+/**
+ * 投递一封信。返回 delivery: local | smtp | queued
+ */
+export function deliver({ from, to, subject, body, labels = [], attachments = [] }) {
+  const recipient = parseAddress(to);
+  const message = {
+    id: id(),
+    folder: 'inbox',
+    from: parseAddress(from),
+    to: [recipient],
+    subject: String(subject || '(无主题)').slice(0, 160),
+    body: String(body || ''),
+    preview: preview(body),
+    date: Date.now(),
+    unread: true,
+    labels,
+    attachments,
+  };
+  const local = resolveLocal(recipient.email);
+  if (local) {
+    writeTo(local, { ...message, delivery: 'local' });
+    return { ok: true, delivery: 'local', recipient: recipient.email };
+  }
+  if (smtpReady()) {
+    sendSmtp({ from: parseAddress(from), to: recipient, subject: message.subject, body: message.body }).catch(() => {});
+    return { ok: true, delivery: 'smtp', recipient: recipient.email };
+  }
+  return { ok: true, delivery: 'queued', recipient: recipient.email };
+}
+
 export function send(user, { to, subject, body, attachments }) {
-  const recipient = String(to || '').trim();
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(recipient)) return { ok: false, reason: 'invalid_recipient' };
+  const recipient = parseAddress(to);
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(recipient.email)) return { ok: false, reason: 'invalid_recipient' };
   if (!String(subject || '').trim()) return { ok: false, reason: 'missing_subject' };
+  const box = ensureBox(user);
+  const result = deliver({
+    from: `${user.display_name || user.username} <${addressOf(user).email}>`,
+    to: `${recipient.name} <${recipient.email}>`,
+    subject,
+    body,
+    attachments: Array.isArray(attachments) ? attachments.slice(0, 50) : [],
+  });
   const item = {
-    id: `msg_${crypto.randomBytes(5).toString('hex')}`,
+    id: id(),
     folder: 'sent',
-    from: { name: user.display_name || user.username, email: user.email },
-    to: [{ name: recipient.split('@')[0], email: recipient }],
+    from: addressOf(user),
+    to: [recipient],
     subject: String(subject).trim().slice(0, 160),
     body: String(body || ''),
-    preview: String(body || '').replace(/\s+/g, ' ').slice(0, 96),
+    preview: preview(body),
     date: Date.now(),
     unread: false,
     labels: [],
     attachments: Array.isArray(attachments) ? attachments.slice(0, 50) : [],
+    delivery: result.delivery,
   };
-  boxOf(user).unshift(item);
-  return { ok: true, item };
+  box.unshift(item);
+  store.saveMailbox(user);
+  return { ok: true, item, delivery: result.delivery };
 }
 
 export function saveDraft(user, { to, subject, body, attachments }) {
+  const box = ensureBox(user);
+  const recipient = parseAddress(to);
   const item = {
-    id: `msg_${crypto.randomBytes(5).toString('hex')}`,
+    id: id(),
     folder: 'drafts',
-    from: { name: user.display_name || user.username, email: user.email },
-    to: String(to || '').trim() ? [{ name: String(to).split('@')[0], email: String(to) }] : [],
+    from: addressOf(user),
+    to: recipient.email ? [recipient] : [],
     subject: String(subject || '(无主题)').trim().slice(0, 160),
     body: String(body || ''),
-    preview: String(body || '').replace(/\s+/g, ' ').slice(0, 96),
+    preview: preview(body),
     date: Date.now(),
     unread: false,
     labels: ['草稿'],
     attachments: Array.isArray(attachments) ? attachments.slice(0, 50) : [],
   };
-  boxOf(user).unshift(item);
+  box.unshift(item);
+  store.saveMailbox(user);
   return { ok: true, item };
 }
 
-export function act(user, id, action) {
-  const item = boxOf(user).find((m) => m.id === id);
+export function act(user, mailId, action) {
+  const box = ensureBox(user);
+  const item = box.find((mail) => mail.id === mailId);
   if (!item) return null;
   if (action === 'archive') item.folder = 'archive';
   else if (action === 'trash') item.folder = 'trash';
+  else if (action === 'restore') item.folder = 'inbox';
   else if (action === 'unread') item.unread = true;
-  else if (action === 'restore') item.folder = 'inbox';  return item;
+  else if (action === 'read') item.unread = false;
+  else if (action === 'send-draft') return null;
+  store.saveMailbox(user);
+  return item;
+}
+
+export function remove(user, mailId) {
+  const box = ensureBox(user);
+  const index = box.findIndex((mail) => mail.id === mailId);
+  if (index < 0) return false;
+  box.splice(index, 1);
+  store.saveMailbox(user);
+  return true;
+}
+
+/** 系统信：验证码、安全提醒。 */
+export function systemMail(user, { subject, body, labels = ['安全'] }) {
+  const address = addressOf(user);
+  deliver({
+    from: 'Infinity Account <account@infinity.mail>',
+    to: `${address.name} <${user.email || address.email}>`,
+    subject,
+    body,
+    labels,
+  });
+  if (user.email && !LOCAL_DOMAINS.includes(String(user.email).split('@')[1])) return deliver;
+  return deliver;
+}
+
+export function verifyMail(user, code, purpose = '验证邮箱') {
+  const address = addressOf(user);
+  const body =
+    `你好 ${user.display_name || user.username}：\n\n` +
+    `你正在进行「${purpose}」操作，验证码是 ${code}，10 分钟内有效。\n\n` +
+    '如果不是你本人操作，忽略这封信即可，你的账号不会发生变化。\n\nInfinity Account';
+  systemMail(user, { subject: `Infinity 验证码 ${code}`, body });
+  return { ok: true, delivery: resolveLocal(user.email) ? 'local' : smtpReady() ? 'smtp' : 'queued' };
+}
+
+/* ------------------------------------------------------------------ SMTP */
+
+function smtpCommand(socket, command, expect = [250, 235, 220, 354, 221]) {
+  return new Promise((resolve, reject) => {
+    let buffer = '';
+    const onData = (chunk) => {
+      buffer += chunk.toString('utf8');
+      if (!/\r\n$/.test(buffer)) return;
+      socket.removeListener('data', onData);
+      const code = Number(buffer.slice(0, 3));
+      if (expect.includes(code)) resolve(buffer);
+      else reject(new Error(`smtp_${code}`));
+    };
+    socket.on('data', onData);
+    socket.once('error', reject);
+    socket.write(`${command}\r\n`);
+  });
+}
+
+function sendSmtp({ from, to, subject, body }) {
+  return new Promise((resolve, reject) => {
+    const socket = SMTP.secure
+      ? tls.connect({ host: SMTP.host, port: SMTP.port, servername: SMTP.host })
+      : net.connect({ host: SMTP.host, port: SMTP.port });
+    const finish = (error) => {
+      try { socket.end(); } catch { /* ignore */ }
+      if (error) reject(error);
+      else resolve();
+    };
+    socket.once('error', finish);
+    socket.once('connect', async () => {
+      try {
+        if (!SMTP.secure) await smtpCommand(socket, 'EHLO infinity.inc', [250]);
+        else await new Promise((resolve) => socket.once('secureConnect', resolve)).catch(() => {});
+        await smtpCommand(socket, 'EHLO infinity.inc');
+        await smtpCommand(socket, 'AUTH LOGIN', [334]);
+        await smtpCommand(socket, Buffer.from(SMTP.user).toString('base64'), [334]);
+        await smtpCommand(socket, Buffer.from(SMTP.pass).toString('base64'), [235]);
+        await smtpCommand(socket, `MAIL FROM:<${SMTP.from || from.email}>`, [250]);
+        await smtpCommand(socket, `RCPT TO:<${to.email}>`, [250, 251]);
+        await smtpCommand(socket, 'DATA', [354]);
+        const headers = [
+          `From: ${from.name} <${SMTP.from || from.email}>`,
+          `To: ${to.name} <${to.email}>`,
+          `Subject: =?UTF-8?B?${Buffer.from(subject, 'utf8').toString('base64')}?=`,
+          'MIME-Version: 1.0',
+          'Content-Type: text/plain; charset=UTF-8',
+          `Date: ${new Date().toUTCString()}`,
+          `Message-ID: <${crypto.randomUUID()}@infinity.inc>`,
+        ].join('\r\n');
+        socket.write(`${headers}\r\n\r\n${body}\r\n.\r\n`);
+        await smtpCommand(socket, 'QUIT', [221]);
+        finish();
+      } catch (error) {
+        finish(error);
+      }
+    });
+  });
 }
 
 const GLOSSARY = [
@@ -165,8 +332,8 @@ const GLOSSARY = [
   [/\bwith\b/gi, '带有'],
 ];
 
-export function translate(user, id) {
-  const item = get(user, id);
+export function translate(user, mailId) {
+  const item = get(user, mailId);
   if (!item) return null;
   let text = item.body;
   for (const [pattern, word] of GLOSSARY) text = text.replace(pattern, word);
@@ -178,8 +345,8 @@ export function translate(user, id) {
   };
 }
 
-export function suggestReply(user, id) {
-  const item = get(user, id);
+export function suggestReply(user, mailId) {
+  const item = get(user, mailId);
   if (!item) return null;
   const subject = item.subject.replace(/^Re:\s*/i, '');
   return {
@@ -193,10 +360,11 @@ export function suggestReply(user, id) {
 }
 
 export function usageSummary(user) {
-  const items = boxOf(user);
+  const items = ensureBox(user);
   return {
     total: items.length,
-    unread: items.filter((m) => m.unread).length,
-    withAttachments: items.filter((m) => m.attachments.length).length,
+    unread: items.filter((mail) => mail.unread).length,
+    withAttachments: items.filter((mail) => mail.attachments.length).length,
+    smtp: smtpReady(),
   };
 }
