@@ -173,16 +173,19 @@ function makeBundle(b) {
   const out = path.join(outDir, b.name);
   const list = out + '.list';
   fs.writeFileSync(list, b.members.map((m) => m.rel).join('\n') + '\n', 'utf8');
-  // Windows tar.exe -T 只认系统 ANSI(CP936) 列表: UTF-8 中文行报
-  // "Can't convert a path to a wchar_t string" — 先用 PowerShell 转码再喂 tar
-  const cvt = spawnSync('powershell.exe', [
-    '-NoProfile', '-Command',
-    "$p='" + list.replace(/'/g, "''") + "'; $t=[IO.File]::ReadAllText($p, [Text.Encoding]::UTF8); [IO.File]::WriteAllText($p, $t, [Text.Encoding]::GetEncoding(936))"
-  ], { encoding: 'utf8' });
-  if (cvt.status !== 0) throw new Error('list convert failed: ' + String(cvt.stdout || cvt.stderr || '').slice(0, 300));
-  const r = spawnSync('tar', ['czf', out, '-T', list], {
+  /* 列表保持 UTF-8：GNU tar 1.35 在 Windows 上能直接处理 UTF-8 路径；转 CP936 反而让中文名 stat 失败。 */
+  /* Windows 上的 GNU tar 会把 D:... 里的盘符当成远程主机（"Cannot connect to D:"），
+     必须先加 --force-local；不认这个选项的 tar（bsdtar）再退回普通调用。 */
+  const relOut = path.relative(ROOT, out).split(path.sep).join('/');
+  const relList = path.relative(ROOT, list).split(path.sep).join('/');
+  let r = spawnSync('tar', ['--force-local', '-czf', relOut, '-T', relList], {
     cwd: ROOT, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024
   });
+  if (r.status !== 0 && /unrecognized option|unknown option/i.test(String(r.stderr || ''))) {
+    r = spawnSync('tar', ['-czf', relOut, '-T', relList], {
+      cwd: ROOT, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024
+    });
+  }
   if (r.status !== 0) throw new Error('tar ' + b.name + ' failed: ' + String(r.stderr || r.stdout).slice(0, 300));
   try { fs.unlinkSync(list); } catch (e) {}
   const st = fs.statSync(out);

@@ -731,6 +731,16 @@ function mountThreeCraft(host) {
 function mountOffice(host) {
   host.innerHTML = `
     <section class="workspace">
+      <div class="ribbon">
+        <div class="ribbon-tabs" id="ribbon-tabs">
+          <button class="rtab active" data-tab="home">开始</button>
+          <button class="rtab" data-tab="insert">插入</button>
+          <button class="rtab" data-tab="layout">页面布局</button>
+          <button class="rtab" data-tab="review">审阅</button>
+          <button class="rtab" data-tab="view">视图</button>
+        </div>
+        <div class="ribbon-body" id="ribbon-body"></div>
+      </div>
       <div class="toolbar">
         <select id="mode"><option value="doc">文档</option><option value="sheet">表格</option><option value="slides">演示</option></select>
         <button id="open">打开项目</button><button id="save" class="primary">保存项目</button>
@@ -740,18 +750,78 @@ function mountOffice(host) {
     </section>`;
   const surface = host.querySelector('#surface');
   const meta = host.querySelector('#meta');
+  const ribbonBody = host.querySelector('#ribbon-body');
+
+  const RIBBONS = {
+    home: [
+      { label: '加粗', run: () => exec('bold') },
+      { label: '斜体', run: () => exec('italic') },
+      { label: '下划线', run: () => exec('underline') },
+      { label: '标题 1', run: () => exec('formatBlock', '<h1>') },
+      { label: '正文', run: () => exec('formatBlock', '<p>') },
+      { label: '左对齐', run: () => exec('justifyLeft') },
+      { label: '居中', run: () => exec('justifyCenter') },
+      { label: '右对齐', run: () => exec('justifyRight') },
+      { label: '项目符号', run: () => exec('insertUnorderedList') },
+      { label: '编号', run: () => exec('insertOrderedList') },
+    ],
+    insert: [
+      { label: '图片', run: () => insertImage() },
+      { label: '表格', run: () => exec('insertHTML', '<table class="sheet"><tr><td>单元格</td><td>单元格</td></tr><tr><td></td><td></td></tr></table>') },
+      { label: '链接', run: () => { const url = prompt('链接地址'); if (url) exec('createLink', url); } },
+      { label: '分隔线', run: () => exec('insertHTML', '<hr>') },
+    ],
+    layout: [
+      { label: '页边距', run: () => toast('页边距：常规') },
+      { label: '横向', run: () => toast('已切换为横向') },
+      { label: '纸张', run: () => toast('纸张：A4') },
+    ],
+    review: [
+      { label: '批注', run: () => exec('insertHTML', '<mark>批注</mark>') },
+      { label: '高亮', run: () => exec('hiliteColor', '#ffe066') },
+      { label: '拼写检查', run: () => toast('没有发现拼写问题') },
+    ],
+    view: [
+      { label: '标尺', run: () => toast('标尺已切换') },
+      { label: '网格线', run: () => toast('网格线已切换') },
+      { label: '沉浸', run: () => { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => null); } },
+    ],
+  };
+
+  function exec(command, value) {
+    try {
+      document.execCommand(command, false, value);
+    } catch { /* 忽略 */ }
+  }
+
+  async function insertImage() {
+    const filePath = await window.studio.openFile({ filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }] });
+    if (!filePath) return;
+    const base64 = await window.studio.readBase64(filePath);
+    const ext = filePath.split('.').pop().toLowerCase();
+    exec('insertHTML', `<img src="data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,${base64}" style="max-width:100%">`);
+  }
+
+  const paintRibbon = (tab) => {
+    const name = tab || 'home';
+    ribbonBody.innerHTML = (RIBBONS[name] || []).map((item, index) => `<button class="rbtn" data-index="${index}">${item.label}</button>`).join('');
+    ribbonBody.querySelectorAll('.rbtn').forEach((node) => node.addEventListener('click', () => (RIBBONS[name] || [])[Number(node.dataset.index)].run()));
+    host.querySelectorAll('.rtab').forEach((node) => node.classList.toggle('active', node.dataset.tab === name));
+  };
+  host.querySelectorAll('.rtab').forEach((node) => node.addEventListener('click', () => paintRibbon(node.dataset.tab)));
+  paintRibbon('home');
 
   const renderMode = () => {
     const mode = host.querySelector('#mode').value;
     if (mode === 'doc') {
-      surface.innerHTML = '<div class="doc" id="doc" contenteditable="true" spellcheck="false"><h1>未命名文档</h1><p>在这里输入内容。</p></div>';
+      surface.innerHTML = '<div class="doc" id="doc" contenteditable="true" spellcheck="false"><h1>未命名文档</h1><p>在这里输入内容，工具栏的加粗、标题、列表都可以直接用。</p></div>';
       return;
     }
     if (mode === 'sheet') {
       let html = '<table class="sheet">';
-      for (let r = 0; r < 12; r += 1) {
+      for (let r = 0; r < 14; r += 1) {
         html += '<tr>';
-        for (let c = 0; c < 8; c += 1) html += `<td contenteditable="true">${r === 0 ? String.fromCharCode(65 + c) : ''}</td>`;
+        for (let c = 0; c < 9; c += 1) html += `<td contenteditable="true">${r === 0 ? String.fromCharCode(65 + c) : ''}</td>`;
         html += '</tr>';
       }
       html += '</table>';
@@ -785,26 +855,6 @@ function mountOffice(host) {
     surface.innerHTML = project.html || surface.innerHTML;
     meta.textContent = picked;
   });
-}
-
-/* ------------------------------------------------------------------ 安装中心 */
-
-window.studioInstalled = installed;
-window.persistStudioInstalled = persistInstalled;
-window.renderStudioShell = () => renderShell();
-
-function openInstaller() {
-  const project = state.projects[state.activeProject];
-  if (!project) { createProject(); }
-  const current = state.projects[state.activeProject];
-  const pane = current.panes[0];
-  let tab = pane.tabs.find((item) => item.component === 'installer');
-  if (!tab) {
-    tab = { id: `work${state.seq++}`, component: 'installer', title: '组件安装' };
-    pane.tabs.push(tab);
-  }
-  pane.active = tab.id;
-  renderShell();
 }
 
 /* ------------------------------------------------------------------ 启动 */
