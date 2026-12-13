@@ -819,6 +819,18 @@ export function navigate(path, { replace = false } = {}) {
   render();
 }
 
+if (typeof document !== 'undefined' && BASE_PATH) {
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = event.target && event.target.closest ? event.target.closest('a[href]') : null;
+    if (!anchor || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
+    const href = anchor.getAttribute('href') || '';
+    if (!href.startsWith('/') || href.startsWith('//')) return;
+    event.preventDefault();
+    navigate(href);
+  });
+}
+
 export function currentPath() {
   return location.pathname + location.search;
 }
