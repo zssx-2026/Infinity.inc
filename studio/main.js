@@ -1,0 +1,112 @@
+// Infinity Studio 运行时主进程：窗口、原生对话框、本地文件读写、组件窗口。
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+
+let mainWindow = null;
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 860,
+    minWidth: 960,
+    minHeight: 640,
+    title: 'Infinity Studio',
+    backgroundColor: '#101014',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      webviewTag: true,
+      plugins: true,
+    },
+  });
+  mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  mainWindow.on('closed', () => { mainWindow = null; });
+}
+
+const PROJECT_FILTERS = [
+  { name: 'Infinity Studio 项目', extensions: ['is-ccp', 'is-ccpx', 'is-pcp', 'is-pcpx', 'is-vcp', 'is-vcpx', 'is-picp', 'is-3dcp', 'is-acp', 'is-aucp', 'is-gcp', 'is-aicp'] },
+];
+
+ipcMain.handle('app:info', () => ({
+  version: app.getVersion(),
+  electron: process.versions.electron,
+  platform: process.platform,
+}));
+
+ipcMain.handle('dialog:openFile', async (_event, options = {}) => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openFile'],
+    filters: options.filters || [{ name: '所有文件', extensions: ['*'] }],
+  });
+  if (result.canceled || !result.filePaths.length) return null;
+  return result.filePaths[0];
+});
+
+ipcMain.handle('dialog:openDirectory', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
+  if (result.canceled || !result.filePaths.length) return null;
+  return result.filePaths[0];
+});
+
+ipcMain.handle('dialog:saveFile', async (_event, options = {}) => {
+  const result = await dialog.showSaveDialog(mainWindow, {
+    defaultPath: options.defaultPath || undefined,
+    filters: options.filters || PROJECT_FILTERS,
+  });
+  if (result.canceled || !result.filePath) return null;
+  return result.filePath;
+});
+
+ipcMain.handle('fs:readText', async (_event, filePath) => fsp.readFile(filePath, 'utf8'));
+ipcMain.handle('fs:readBase64', async (_event, filePath) => (await fsp.readFile(filePath)).toString('base64'));
+ipcMain.handle('fs:writeText', async (_event, filePath, text) => {
+  await fsp.mkdir(path.dirname(filePath), { recursive: true });
+  await fsp.writeFile(filePath, text, 'utf8');
+  return true;
+});
+ipcMain.handle('fs:writeBase64', async (_event, filePath, base64) => {
+  await fsp.mkdir(path.dirname(filePath), { recursive: true });
+  await fsp.writeFile(filePath, Buffer.from(String(base64).split(',').pop(), 'base64'));
+  return true;
+});
+
+ipcMain.handle('fs:listTree', async (_event, root, depth = 4) => {
+  const skip = new Set(['node_modules', '.git', 'dist', 'build', 'out']);
+  async function walk(dir, level) {
+    const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
+    const items = [];
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') && entry.name !== '.env') continue;
+      if (skip.has(entry.name)) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        items.push({ name: entry.name, path: full, dir: true, children: level > 1 ? await walk(full, level - 1) : [] });
+      } else {
+        const stat = await fsp.stat(full).catch(() => null);
+        if (stat && stat.size < 4 * 1024 * 1024) items.push({ name: entry.name, path: full, dir: false, size: stat.size });
+      }
+    }
+    return items.sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1));
+  }
+  return walk(root, depth);
+});
+
+ipcMain.handle('shell:openExternal', async (_event, url) => {
+  if (/^https?:\/\//i.test(url)) await shell.openExternal(url);
+  return true;
+});
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: '文件', submenu: [{ role: 'quit', label: '退出' }] },
+    { label: '视图', submenu: [{ role: 'reload', label: '重新载入' }, { role: 'toggleDevTools', label: '开发者工具' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
+  ]));
+  createWindow();
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

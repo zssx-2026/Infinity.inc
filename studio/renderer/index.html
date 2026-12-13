@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Infinity Studio</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="chrome">
+  <div class="brand"><span class="logo">∞</span><span>Infinity Studio</span><span class="ver" id="version"></span></div>
+  <button class="back" id="back" hidden>← 组件</button>
+  <div class="spacer"></div>
+  <div class="crumb" id="crumb">组件</div>
+  <div class="spacer"></div>
+  <button class="ghost" id="theme">切换主题</button>
+</div>
+
+<main id="view"></main>
+<div class="toast" id="toast" hidden></div>
+<script>window.global = window;</script>
+<script src="../vendor/hljs.js"></script>
+<script src="codecraft.js"></script>
+<script src="webviewer.js"></script>
+<script src="installer.js"></script>
+<script src="rea.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
