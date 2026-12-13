@@ -4,17 +4,12 @@
   const SIZE_UNIT = (bytes) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`);
 
   const CATALOG = [
-    { id: 'codecraft', group: '开发', name: 'CodeCraft（REA: VSCode）', size: 620 * 1024 ** 2, source: 'https://update.code.visualstudio.com/latest/win32-x64/stable' },
-    { id: 'visualstudio', group: '开发', name: 'Visual Studio 工作站（REA: Visual Studio）', size: 4.2 * 1024 ** 3, source: 'https://aka.ms/vs/17/release/vs_community.exe' },
-    { id: 'hbuilderx', group: '开发', name: 'HBuilderX 工作区（REA: HBuilderX）', size: 780 * 1024 ** 2, source: 'https://download1.dcloud.net.cn/download/HBuilderX.4.24.2024041715.zip' },
-    { id: 'webviewer', group: '网络', name: 'WebViewer 浏览器（REA: Edge / Chrome）', size: 540 * 1024 ** 2, source: 'https://www.microsoft.com/edge' },
-    { id: 'idm', group: '网络', name: '下载管理器（REA: IDM）', size: 520 * 1024 ** 2, source: 'https://www.internetdownloadmanager.com/download.html' },
-    { id: 'office', group: '办公', name: 'Infinity Office（REA: WPS / Microsoft 365 / LibreOffice）', size: 1.6 * 1024 ** 3, source: 'https://www.wps.com/download/' },
-    { id: 'resolvecraft', group: '影音', name: 'ResolveCraft（REA: DaVinci Resolve 21）', size: 3.1 * 1024 ** 3, source: 'https://www.blackmagicdesign.com/products/davinciresolve' },
-    { id: 'artcraft', group: '创作', name: 'ArtCraft 套件（REA: ArtCraft）', size: 2.4 * 1024 ** 3, source: 'https://github.com/Infinity-Studio-craft' },
-    { id: 'virtualbox', group: '虚拟化', name: '虚拟化管理器（REA: VirtualBox）', size: 620 * 1024 ** 2, source: 'https://download.virtualbox.org/virtualbox/LATEST.TXT' },
-    { id: 'vmware', group: '虚拟化', name: '虚拟机工作站（REA: VMware Workstation）', size: 780 * 1024 ** 2, source: 'https://www.vmware.com/products/workstation-pro.html' },
-    { id: 'sandboxie', group: '虚拟化', name: '沙盘隔离器（REA: Sandboxie-Plus）', size: 510 * 1024 ** 2, source: 'https://github.com/sandboxie-plus/Sandboxie' },
+    { id: 'codecraft', group: '开发', name: 'CodeCraft', size: 620 * 1024 ** 2, source: 'https://update.code.visualstudio.com/latest/win32-x64/stable' },
+    { id: 'webviewer', group: '网络', name: 'WebViewer', size: 540 * 1024 ** 2, source: 'https://www.microsoft.com/edge' },
+    { id: 'mediacraft', group: '媒体', name: 'MediaCraft', size: 3.4 * 1024 ** 3, source: 'https://www.blackmagicdesign.com/products/davinciresolve' },
+    { id: 'paintcraft', group: '创作', name: 'PaintCraft', size: 780 * 1024 ** 2, source: 'https://github.com/Infinity-Studio-craft' },
+    { id: 'office', group: '办公', name: 'OfficeCraft', size: 1.6 * 1024 ** 3, source: 'https://www.wps.com/download/' },
+    { id: 'vmcraft', group: '虚拟化', name: 'VMCraft', size: 620 * 1024 ** 2, source: 'https://download.virtualbox.org/virtualbox/LATEST.TXT' },
   ];
 
   const installedBytes = () => CATALOG.filter((item) => window.studioInstalled.has(item.id)).reduce((sum, item) => sum + item.size, 0);

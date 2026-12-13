@@ -7,16 +7,12 @@ const toastEl = document.getElementById('toast');
 
 const COMPONENTS = [
   { id: 'installer', name: '组件安装', tag: '安装', desc: '在线安装各产品组件，安装后才能在主界面使用。' },
-  { id: 'codecraft', name: 'CodeCraft', tag: '代码', desc: 'REA：VSCode / Visual Studio / HBuilderX 三种工作区。' },
-  { id: 'webviewer', name: 'WebViewer', tag: '网络', desc: 'REA：Edge/Chrome 浏览器，内置 IDM 式下载与媒体/PDF 查看。' },
-  { id: 'imagecraft', name: 'ImageCraft', tag: '图片', desc: 'REA：图片编辑与 ArtCraft 图层创作，导出 PNG。' },
+  { id: 'codecraft', name: 'CodeCraft', tag: '开发', desc: '统一 IDE：资源管理器、标签页、高亮编辑、真实终端与运行。' },
+  { id: 'webviewer', name: 'WebViewer', tag: '浏览', desc: 'Edge/Chrome 式浏览器：标签、地址栏、书签、历史、下载。' },
+  { id: 'mediacraft', name: 'MediaCraft', tag: '媒体', desc: '图片、视频、音频统一时间线：媒体池、预览、检查器、导出。' },
   { id: 'paintcraft', name: 'PaintCraft', tag: '绘图', desc: '画布绘制：画笔、橡皮、形状与文字。' },
-  { id: 'videocraft', name: 'VideoCraft', tag: '视频', desc: 'REA：Resolve 式时间线剪辑、入出点、帧与片段导出。' },
-  { id: 'animationcraft', name: 'AnimationCraft', tag: '动画', desc: '以视频为素材的动画剪辑与帧序列导出。' },
-  { id: 'audiocraft', name: 'AudioCraft', tag: '音频', desc: '波形编辑、区间截取与 WAV 导出。' },
-  { id: 'threecraft', name: '3DCraft', tag: '三维', desc: 'WebGL 预览几何体与材质。' },
-  { id: 'office', name: 'Infinity Office', tag: '办公', desc: 'REA：WPS / Microsoft 365 / LibreOffice 功能区，文档、表格、演示、PDF。' },
-  { id: 'infinityos', name: 'InfinityOS', tag: '系统', desc: 'REA：VirtualBox / VMware / Sandboxie 虚拟机与沙盘管理，以及系统镜像安装。' },
+  { id: 'office', name: 'OfficeCraft', tag: '办公', desc: '文档、表格（真实公式）、演示三种模式。' },
+  { id: 'vmcraft', name: 'VMCraft', tag: '虚拟化', desc: '虚拟机与沙盘管理，系统镜像真实下载。' },
 ];
 
 const INSTALL_KEY = 'studio.installed.v1';
@@ -312,14 +308,10 @@ const MOUNTERS = {
   installer: (host) => window.mountInstaller(host),
   codecraft: (host) => window.mountCodeCraft(host),
   webviewer: (host) => window.mountWebViewer(host),
-  imagecraft: (host) => window.mountCanvasCraft(host, 'imagecraft', 'is-picp'),
+  mediacraft: (host) => window.mountMediaCraft(host),
   paintcraft: (host) => window.mountCanvasCraft(host, 'paintcraft', 'is-pcp'),
-  audiocraft: mountAudioCraft,
-  videocraft: (host) => mountVideoCraft(host, 'videocraft', 'is-vcp'),
-  animationcraft: (host) => mountVideoCraft(host, 'animationcraft', 'is-acp'),
-  threecraft: mountThreeCraft,
   office: mountOffice,
-  infinityos: (host) => window.mountInfinityOS(host),
+  vmcraft: (host) => window.mountVmCraft(host),
 };
 
 /* ------------------------------------------------------------------ 通用工具 */

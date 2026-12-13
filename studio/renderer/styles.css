@@ -271,3 +271,37 @@ button.primary:hover { background: var(--accent-hover); }
 .cc-panel-body { flex: 1; margin: 0; padding: 8px 10px; overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; color: var(--text-2); }
 .cc-input-row { display: flex; align-items: center; gap: 6px; padding: 4px 10px 6px; border-top: 1px solid var(--line); }
 .cc-input-row input { flex: 1; border: 0; background: transparent; color: var(--text); font: 12px ui-monospace, Consolas, monospace; outline: 0; }
+
+/* ---------------------------------------------------------------- MediaCraft */
+.mc { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); }
+.mc-bar { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--layer); border-bottom: 1px solid var(--line); }
+.mc-sep { width: 1px; height: 20px; background: var(--line); }
+.mc-spacer { flex: 1; }
+.mc-meta { color: var(--text-3); font-size: 12px; }
+.mc-body { flex: 1; display: flex; min-height: 0; }
+.mc-pool { width: 230px; border-right: 1px solid var(--line); background: var(--layer); display: flex; flex-direction: column; min-height: 0; }
+.mc-title { padding: 6px var(--space-3); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); border-bottom: 1px solid var(--line); }
+.mc-pool-list { padding: var(--space-2); overflow: auto; }
+.mc-pool-item { display: flex; gap: var(--space-2); align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer; font-size: 12.5px; }
+.mc-pool-item:hover { border-color: var(--accent-border); }
+.mc-pool-kind { font-size: 11px; color: var(--text-3); border: 1px solid var(--line); border-radius: var(--pill); padding: 0 6px; }
+.mc-viewer { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.mc-stage { flex: 1; display: flex; align-items: center; justify-content: center; background: #06070b; min-height: 0; }
+.mc-transport { display: flex; align-items: center; gap: var(--space-2); padding: 6px var(--space-3); background: var(--layer); border-top: 1px solid var(--line); }
+.mc-transport input[type=range] { flex: 1; }
+.mc-time { font: 12px ui-monospace, Consolas, monospace; color: var(--text-2); }
+.mc-inspector { width: 240px; border-left: 1px solid var(--line); background: var(--layer); display: flex; flex-direction: column; min-height: 0; }
+.mc-inspector-body { padding: var(--space-3); overflow: auto; }
+.mc-timeline { height: 150px; border-top: 1px solid var(--line); background: var(--layer-2); display: flex; flex-direction: column; }
+.mc-ruler { display: flex; justify-content: space-between; padding: 4px var(--space-3); font: 11px ui-monospace, Consolas, monospace; color: var(--text-3); border-bottom: 1px solid var(--line); }
+.mc-tracks { position: relative; flex: 1; margin: var(--space-2) var(--space-3); background: var(--layer); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.mc-clip { position: absolute; top: 8px; bottom: 8px; background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-sm); display: flex; flex-direction: column; justify-content: center; padding: 0 8px; font-size: 11.5px; color: var(--text); cursor: pointer; overflow: hidden; }
+.mc-clip.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.mc-clip-kind { color: var(--text-3); font-size: 10.5px; }
+.mc-empty { color: var(--text-3); font-size: 12.5px; padding: var(--space-3); }
+
+/* ---------------------------------------------------------------- VMCraft */
+.os-body { flex: 1; display: flex; min-height: 0; }
+.os-side { width: 280px; border-right: 1px solid var(--line); background: var(--layer); display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.os-main { flex: 1; padding: var(--space-4); overflow: auto; }
+.os-console { background: var(--layer); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-4); min-height: 240px; }

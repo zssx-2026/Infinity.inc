@@ -1,7 +1,7 @@
-/* InfinityOS 组件：REA VirtualBox / VMware / Sandboxie + 系统镜像在线安装。 */
+/* VMCraft：虚拟机与沙盘管理 + 系统镜像真实下载（REA VirtualBox / VMware / Sandboxie）。 */
 
 (function () {
-  const STORE_KEY = 'studio.infinityos.v1';
+  const STORE_KEY = 'studio.vmcraft.v1';
 
   const load = () => {
     try {
@@ -22,12 +22,12 @@
     { id: 'alpine', name: 'Mini · Alpine 3.24', size: '48 MB', url: 'https://alpinelinux.org' },
   ];
 
-  window.mountInfinityOS = function mountInfinityOS(host) {
+  window.mountVmCraft = function mountVmCraft(host) {
     let db = load();
     host.innerHTML = `
       <section class="workspace">
         <div class="toolbar">
-          <strong>InfinityOS</strong>
+          <strong>VMCraft</strong>
           <span class="muted">虚拟机与沙盘</span>
           <span class="spacer" style="flex:1"></span>
           <button id="os-new" class="primary">新建</button>
