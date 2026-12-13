@@ -714,6 +714,50 @@ function mountThreeCraft(host) {
 
 /* ------------------------------------------------------------------ Infinity Office */
 
+
+function sheetCellValue(table, ref) {
+  const match = /^([A-Z]+)(\d+)$/.exec(String(ref || '').toUpperCase());
+  if (!match) return 0;
+  const col = match[1].charCodeAt(0) - 65;
+  const row = Number(match[2]) - 1;
+  const cell = table.rows[row] && table.rows[row].cells[col];
+  if (!cell) return 0;
+  const raw = String(cell.dataset.raw !== undefined ? cell.dataset.raw : cell.textContent).trim();
+  const number = Number(raw);
+  return Number.isFinite(number) && raw !== '' ? number : 0;
+}
+
+function evaluateSheetFormula(table, formula) {
+  const expression = formula.replace(/^=/, '');
+  const withRanges = expression.replace(/(SUM|AVERAGE|AVG|MIN|MAX|COUNT)\(([A-Z]+\d+):([A-Z]+\d+)\)/gi, (all, fn, from, to) => {
+    const colFrom = from.replace(/\d+/g, '').charCodeAt(0);
+    const colTo = to.replace(/\d+/g, '').charCodeAt(0);
+    const rowFrom = Number(from.replace(/[A-Z]+/g, ''));
+    const rowTo = Number(to.replace(/[A-Z]+/g, ''));
+    const values = [];
+    for (let c = Math.min(colFrom, colTo); c <= Math.max(colFrom, colTo); c += 1) {
+      for (let r = Math.min(rowFrom, rowTo); r <= Math.max(rowFrom, rowTo); r += 1) {
+        values.push(sheetCellValue(table, `${String.fromCharCode(c)}${r}`));
+      }
+    }
+    const name = fn.toUpperCase();
+    if (name === 'COUNT') return String(values.filter((value) => value !== 0).length);
+    if (!values.length) return '0';
+    if (name === 'SUM') return String(values.reduce((sum, value) => sum + value, 0));
+    if (name === 'MIN') return String(Math.min(...values));
+    if (name === 'MAX') return String(Math.max(...values));
+    return String(values.reduce((sum, value) => sum + value, 0) / values.length);
+  });
+  const withRefs = withRanges.replace(/([A-Z]+\d+)/g, (ref) => String(sheetCellValue(table, ref)));
+  if (!/^[0-9+\-*/()., %]+$/.test(withRefs)) return '#ERR';
+  try {
+    const value = Function(`"use strict";return (${withRefs});`)();
+    return Number.isFinite(value) ? String(Math.round(value * 1e6) / 1e6) : '#ERR';
+  } catch {
+    return '#ERR';
+  }
+}
+
 function mountOffice(host) {
   host.innerHTML = `
     <section class="workspace">
@@ -812,6 +856,15 @@ function mountOffice(host) {
       }
       html += '</table>';
       surface.innerHTML = `<div style="padding:20px">${html}</div>`;
+      const table = surface.querySelector('table.sheet');
+      table.querySelectorAll('td').forEach((cell) => {
+        cell.addEventListener('focus', () => { cell.textContent = cell.dataset.raw !== undefined ? cell.dataset.raw : cell.textContent; });
+        cell.addEventListener('blur', () => {
+          const raw = cell.textContent.trim();
+          cell.dataset.raw = raw;
+          if (raw.startsWith('=')) cell.textContent = evaluateSheetFormula(table, raw);
+        });
+      });
       return;
     }
     surface.innerHTML = `<div style="display:flex;gap:16px;padding:20px;width:100%">

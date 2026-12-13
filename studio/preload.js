@@ -12,4 +12,17 @@ contextBridge.exposeInMainWorld('studio', {
   writeBase64: (filePath, base64) => ipcRenderer.invoke('fs:writeBase64', filePath, base64),
   listTree: (root, depth) => ipcRenderer.invoke('fs:listTree', root, depth),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  runProcess: (spec) => ipcRenderer.invoke('proc:run', spec),
+  stopProcess: (id) => ipcRenderer.invoke('proc:stop', id),
+  onProcessOutput: (handler) => {
+    const listener = (_event, payload) => handler(payload);
+    ipcRenderer.on('proc:out', listener);
+    return () => ipcRenderer.removeListener('proc:out', listener);
+  },
+  onProcessExit: (handler) => {
+    const listener = (_event, payload) => handler(payload);
+    ipcRenderer.on('proc:exit', listener);
+    return () => ipcRenderer.removeListener('proc:exit', listener);
+  },
+  saveDirectory: (defaultPath) => ipcRenderer.invoke('dialog:saveDirectory', defaultPath),
 });

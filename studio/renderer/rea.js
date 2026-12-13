@@ -76,20 +76,47 @@
       if (node.dataset.panel === 'terminal') output.textContent = 'PS D:\\dev\\Infinity> _';
     }));
 
-    host.querySelector('#vs-build').addEventListener('click', () => {
-      const config = host.querySelector('#vs-config').value;
-      output.textContent = `1>------ 已启动生成: 项目: ${solution.projects[0].name}, 配置: ${config} Any CPU ------
-1>  Services\\MailService.cs -> bin/${config}/App.dll
-1>  Native\\main.cpp -> bin/${config}/native.exe
-1>  Web\\app.ts -> dist/app.js
-========== 生成: 成功 3 个，失败 0 个，跳过 0 个 ==========
-========== 启动: App (${config}) ==========`;
-      status.textContent = '生成成功';
-    });
-    host.querySelector('#vs-build-only').addEventListener('click', () => {
-      output.textContent = '========== 生成: 成功 3 个，失败 0 个 ==========';
-      status.textContent = '生成完成';
-    });
+    const runReal = async () => {
+      output.textContent = '';
+      const root = await window.studio.openDirectory();
+      if (!root) return;
+      const flatten = (items, prefix = '') => items.flatMap((item) => (item.dir ? flatten(item.children || [], `${prefix}${item.name}/`) : [{ rel: `${prefix}${item.name}`, path: item.path }]));
+      const files = flatten(await window.studio.listTree(root, 4));
+      const targets = files.filter((file) => /\.(js|mjs|cjs|py|c|cpp)$/i.test(file.rel)).slice(0, 20);
+      if (!targets.length) { output.textContent = '这个目录里没有可检查的源码（js/py/c/cpp）。'; return; }
+      output.textContent = `解决方案目录：${root}
+共 ${targets.length} 个源文件，开始真实检查…
+`;
+      let failed = 0;
+      for (const file of targets) {
+        const ext = file.rel.split('.').pop().toLowerCase();
+        const command = ['js', 'mjs', 'cjs'].includes(ext) ? `node --check "${file.path}"`
+          : ext === 'py' ? `python -m py_compile "${file.path}"`
+            : `gcc -fsyntax-only "${file.path}"`;
+        const result = await window.studio.runProcess({ command, cwd: root });
+        const text = await new Promise((resolve) => {
+          let buffer = '';
+          const off = window.studio.onProcessOutput((payload) => { if (result.ok && payload.id === result.id) buffer += payload.text; });
+          const offExit = window.studio.onProcessExit((payload) => {
+            if (!result.ok || payload.id !== result.id) return;
+            off(); offExit();
+            resolve(`${buffer}${payload.code === 0 ? '' : `[exit ${payload.code}]`}`);
+          });
+          setTimeout(() => { off(); offExit(); resolve(buffer || '(无输出)'); }, 8000);
+        });
+        const ok = !/\[exit \d+\]/.test(text);
+        if (!ok) failed += 1;
+        output.textContent += `${ok ? '✔' : '✖'} ${file.rel}${ok ? '' : `
+${text.trim()}`}
+`;
+      }
+      output.textContent += `
+检查完成：${targets.length - failed} 通过，${failed} 失败。`;
+      status.textContent = failed ? '检查发现问题' : '检查通过';
+    };
+    host.querySelector('#vs-build').addEventListener('click', () => { runReal(); });
+
+    host.querySelector('#vs-build-only').addEventListener('click', () => { runReal(); });
   };
 
   /* ---------------------------------------------------------------- HBuilderX */

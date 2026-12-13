@@ -1,5 +1,6 @@
 // Infinity Studio 运行时主进程：窗口、原生对话框、本地文件读写、组件窗口。
 const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
@@ -93,6 +94,47 @@ ipcMain.handle('fs:listTree', async (_event, root, depth = 4) => {
     return items.sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1));
   }
   return walk(root, depth);
+});
+
+const runningProcesses = new Map();
+
+ipcMain.handle('proc:run', async (event, spec = {}) => {
+  const id = spec.id || `proc${Date.now()}${Math.round(Math.random() * 1000)}`;
+  const command = String(spec.command || '').trim();
+  if (!command) return { ok: false, message: '缺少命令' };
+  const shellCommand = process.platform === 'win32'
+    ? { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', command] }
+    : { file: '/bin/sh', args: ['-lc', command] };
+  const child = spawn(shellCommand.file, shellCommand.args, {
+    cwd: spec.cwd && fs.existsSync(spec.cwd) ? spec.cwd : process.cwd(),
+    env: { ...process.env, ...(spec.env || {}) },
+    windowsHide: true,
+  });
+  runningProcesses.set(id, child);
+  const sender = event.sender;
+  const send = (channel, payload) => { try { if (!sender.isDestroyed()) sender.send(channel, payload); } catch { /* 忽略 */ } };
+  child.stdout.on('data', (chunk) => send('proc:out', { id, stream: 'stdout', text: chunk.toString() }));
+  child.stderr.on('data', (chunk) => send('proc:out', { id, stream: 'stderr', text: chunk.toString() }));
+  child.on('error', (error) => send('proc:out', { id, stream: 'stderr', text: String(error.message || error) }));
+  child.on('close', (code) => {
+    runningProcesses.delete(id);
+    send('proc:exit', { id, code });
+  });
+  return { ok: true, id };
+});
+
+ipcMain.handle('proc:stop', async (_event, id) => {
+  const child = runningProcesses.get(String(id));
+  if (!child) return { ok: false };
+  try { child.kill(); } catch { /* 忽略 */ }
+  runningProcesses.delete(String(id));
+  return { ok: true };
+});
+
+ipcMain.handle('dialog:saveDirectory', async (_event, defaultPath) => {
+  const result = await dialog.showSaveDialog(mainWindow, { defaultPath, buttonLabel: '选择这个文件夹' });
+  if (result.canceled || !result.filePath) return null;
+  return result.filePath;
 });
 
 ipcMain.handle('shell:openExternal', async (_event, url) => {

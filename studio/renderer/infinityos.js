@@ -70,25 +70,51 @@
         <div class="vm-console">${machine.running ? '运行中 · 控制台已连接' : '已停止'}</div>`;
     };
 
-    const installImage = (imageId) => {
+    const installImage = async (imageId) => {
       const image = IMAGES.find((item) => item.id === imageId);
       if (!image) return;
-      consoleBox.innerHTML = `<h3 style="margin:0 0 8px">安装 ${image.name}</h3><div class="muted">在线获取系统镜像（${image.size}）…</div><div class="install-progress" style="margin-top:12px"><div class="bar" id="os-bar" style="width:0%"></div></div>`;
+      consoleBox.innerHTML = `<h3 style="margin:0 0 8px">下载 ${image.name}</h3>
+        <div class="muted">来源：${image.url}</div>
+        <div class="install-progress" style="margin-top:12px"><div class="bar" id="os-bar" style="width:0%"></div></div>
+        <div class="muted" id="os-status" style="margin-top:8px">连接中…</div>`;
       const bar = host.querySelector('#os-bar');
-      let percent = 0;
-      const timer = setInterval(() => {
-        percent = Math.min(100, percent + Math.random() * 10 + 4);
-        if (bar) bar.style.width = `${percent}%`;
-        if (percent >= 100) {
-          clearInterval(timer);
-          const machine = { id: `m${Date.now()}`, name: image.name, flavor: 'virtualbox', memory: 4096, disk: 60, running: false, os: image.name };
-          db.machines.push(machine);
-          save(db);
-          selected = machine.id;
-          paint();
-          detail();
+      const status = host.querySelector('#os-status');
+      try {
+        const response = await fetch(image.url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const total = Number(response.headers.get('content-length') || 0);
+        const reader = response.body.getReader();
+        const chunks = [];
+        let received = 0;
+        if (reader) {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            received += value.length;
+            if (bar) bar.style.width = `${total ? Math.min(99, Math.round(received / total * 100)) : Math.min(95, (received / 1024) % 95)}%`;
+            if (status) status.textContent = `${(received / 1024).toFixed(0)} KB${total ? ` / ${(total / 1024).toFixed(0)} KB` : ''}`;
+          }
+        } else {
+          chunks.push(new Uint8Array(await response.arrayBuffer()));
         }
-      }, 160);
+        const blob = new Blob(chunks);
+        const base64 = await new Promise((resolve) => {
+          const fileReader = new FileReader();
+          fileReader.onload = () => resolve(String(fileReader.result));
+          fileReader.readAsDataURL(blob);
+        });
+        const target = await window.studio.saveFile({ defaultPath: `${image.id}.img`, filters: [{ name: '磁盘映像', extensions: ['img', 'iso', 'zip', 'tar', 'gz'] }] });
+        if (target) {
+          await window.studio.writeBase64(target, base64);
+          if (status) status.textContent = `已保存：${target}`;
+          if (bar) bar.style.width = '100%';
+        } else if (status) {
+          status.textContent = '已取消保存';
+        }
+      } catch (error) {
+        if (status) status.textContent = `下载失败：${error.message || error}`;
+      }
     };
 
     host.querySelector('#os-new').addEventListener('click', () => {

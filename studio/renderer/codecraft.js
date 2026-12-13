@@ -50,6 +50,18 @@
               <p class="muted">打开文件夹或文件开始；Ctrl+Shift+P 命令面板，Ctrl+P 快速打开，Ctrl+S 保存。</p>
             </div>
           </div>
+          <div class="cc-panel">
+            <div class="cc-panel-tabs">
+              <button class="active" data-panel="terminal">终端</button>
+              <button data-panel="output">输出</button>
+              <button data-panel="problems">问题</button>
+              <span class="spacer" style="flex:1"></span>
+              <button id="cc-run" class="primary">▶ 运行当前文件</button>
+            </div>
+            <pre class="cc-panel-body" id="cc-terminal">$ 就绪（真实终端，命令在打开的项目目录执行）
+</pre>
+            <div class="cc-input-row"><span class="mono">$</span><input id="cc-cmd" placeholder="输入命令，回车执行；例如 node -v / dir / git status"></div>
+          </div>
           <div class="statusbar">
             <span id="st-lang">纯文本</span>
             <span id="st-pos">行 1，列 1</span>
@@ -426,6 +438,76 @@
       if (event.key.toLowerCase() === 'p' && event.shiftKey) { event.preventDefault(); quickOpen(); return; }
       if (event.key.toLowerCase() === 'p') { event.preventDefault(); quickFiles(); return; }
       if (event.key.toLowerCase() === 'w') { event.preventDefault(); if (activePath) closeTab(activePath); }
+    });
+
+    /* ---------------------------------------------------------- 真实终端 */
+
+    const terminal = host.querySelector('#cc-terminal');
+    const cmdInput = host.querySelector('#cc-cmd');
+    let runningId = null;
+    let unread = [];
+
+    const appendTerminal = (text) => {
+      terminal.textContent += text;
+      terminal.scrollTop = terminal.scrollHeight;
+    };
+
+    window.studio.onProcessOutput((payload) => {
+      if (!runningId || payload.id !== runningId) return;
+      appendTerminal(payload.text.split(String.fromCharCode(13, 10)).join(String.fromCharCode(10)));
+    });
+    window.studio.onProcessExit((payload) => {
+      if (!runningId || payload.id !== runningId) return;
+      appendTerminal(`${String.fromCharCode(10)}[退出码 ${payload.code}]${String.fromCharCode(10)}`);
+      runningId = null;
+    });
+
+    const runCommand = async (command) => {
+      if (!command.trim()) return;
+      appendTerminal(`${String.fromCharCode(10)}$ ${command}${String.fromCharCode(10)}`);
+      const result = await window.studio.runProcess({ command, cwd: folderRoot || undefined });
+      if (result && result.ok) runningId = result.id;
+      else appendTerminal(`${(result && result.message) || '无法启动进程'}
+`);
+    };
+
+    cmdInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      const command = cmdInput.value;
+      cmdInput.value = '';
+      runCommand(command);
+    });
+
+    host.querySelectorAll('.cc-panel-tabs [data-panel]').forEach((node) => node.addEventListener('click', () => {
+      host.querySelectorAll('.cc-panel-tabs [data-panel]').forEach((item) => item.classList.remove('active'));
+      node.classList.add('active');
+      const panel = node.dataset.panel;
+      let text = '';
+      if (panel === 'terminal') text = terminal.textContent;
+      else if (panel === 'output') text = unread.join('');
+      else text = '问题面板：运行「运行当前文件」后会显示真实语法/编译结果。';
+      terminal.textContent = text;
+    }));
+
+    host.querySelector('#cc-run').addEventListener('click', async () => {
+      const target = activePath;
+      if (!target) { toast('先打开一个文件', 'bad'); return; }
+      const ext = target.split('.').pop().toLowerCase();
+      const quoted = target.includes(' ') ? `"${target}"` : target;
+      let command = '';
+      if (['js', 'mjs', 'cjs'].includes(ext)) command = `node ${quoted}`;
+      else if (ext === 'py') command = `python ${quoted}`;
+      else if (['c', 'cpp', 'cc'].includes(ext)) command = `gcc ${quoted} -o "${target}.out.exe" && "${target}.out.exe"`;
+      else if (ext === 'html') command = `start "" "${target}"`;
+      else command = `type "${target}"`;
+      host.querySelectorAll('.cc-panel-tabs [data-panel]').forEach((item) => item.classList.toggle('active', item.dataset.panel === 'output'));
+      terminal.textContent = '';
+      unread = [];
+      const original = appendTerminal;
+      const capture = (text) => { terminal.textContent += text; unread.push(text); terminal.scrollTop = terminal.scrollHeight; };
+      window.__ccCapture = capture;
+      await runCommand(command);
     });
 
     setLanguage();
