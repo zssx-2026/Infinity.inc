@@ -305,3 +305,35 @@ button.primary:hover { background: var(--accent-hover); }
 .os-side { width: 280px; border-right: 1px solid var(--line); background: var(--layer); display: flex; flex-direction: column; min-height: 0; overflow: auto; }
 .os-main { flex: 1; padding: var(--space-4); overflow: auto; }
 .os-console { background: var(--layer); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-4); min-height: 240px; }
+
+/* ---------------------------------------------------------------- MediaCraft 深化 */
+.mc-stage { display: flex; align-items: center; justify-content: center; background: #05060a; min-height: 0; overflow: hidden; }
+.mc-stage canvas { max-width: 100%; max-height: 100%; background: #000; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.mc-pool-count { color: var(--text-3); font-weight: 400; }
+.mc-pool-item { display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-2); align-items: center; padding: 6px 8px; border-radius: var(--radius-sm); cursor: grab; }
+.mc-pool-item:hover { background: var(--layer-2); }
+.mc-pool-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-pool-dur { color: var(--text-3); font-size: 11px; }
+.mc-effect { padding: 5px 8px; border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; }
+.mc-effect:hover { background: var(--layer-2); color: var(--accent); }
+.mc-timeline { position: relative; height: 190px; border-top: 1px solid var(--line); background: var(--layer-2); overflow: auto; }
+.mc-ruler { position: relative; height: 22px; border-bottom: 1px solid var(--line); min-width: 100%; }
+.mc-tick { position: absolute; top: 4px; font: 10.5px ui-monospace, Consolas, monospace; color: var(--text-3); transform: translateX(-50%); }
+.mc-tracks { position: relative; min-height: 150px; }
+.mc-lane { position: relative; height: 46px; border-bottom: 1px dashed var(--line); }
+.mc-lane-label { position: sticky; left: 0; display: inline-block; padding: 2px 8px; font-size: 11px; color: var(--text-3); }
+.mc-clip { position: absolute; top: 18px; height: 24px; border-radius: var(--radius-sm); background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--text); font-size: 11px; display: flex; align-items: center; padding: 0 8px; cursor: grab; overflow: hidden; }
+.mc-clip.image { background: #e6f4ff; border-color: #9cd0ff; }
+.mc-clip.text { background: #fff4e6; border-color: #ffc98a; }
+.mc-clip.selected { outline: 2px solid var(--accent); }
+.mc-clip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.mc-handle { position: absolute; top: 0; bottom: 0; width: 6px; cursor: ew-resize; background: rgba(0,0,0,.18); }
+.mc-handle.left { left: 0; border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.mc-handle.right { right: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.mc-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #ff5a5f; pointer-events: none; }
+.mc-insp-stack { display: flex; flex-direction: column; gap: 10px; }
+.mc-insp-title { font-weight: 600; }
+.mc-insp-sub { color: var(--text-3); font-size: 11.5px; }
+.mc-field { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--text-3); }
+.mc-insp-actions { display: flex; align-items: center; gap: 8px; }
+.mc-toast { position: absolute; left: 50%; bottom: 200px; transform: translateX(-50%); background: var(--layer); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 14px; box-shadow: var(--shadow-2); font-size: 12px; }
