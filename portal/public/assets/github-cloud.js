@@ -1,7 +1,6 @@
 // 对话云：由服务端持有 GitHub 令牌，把对话写进私有仓库的 Release。前端不接触令牌。
 
-const LOCAL = location.hostname.endsWith('traesite.cn');
-const BASE = LOCAL ? '/chat' : 'https://37p7lt87mdv4yo5s604.traesite.cn/chat';
+const BASE = '/chat';
 
 async function call(path, init = {}) {
   const response = await fetch(`${BASE}${path}`, {

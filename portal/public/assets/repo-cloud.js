@@ -1,6 +1,6 @@
 // 项目仓库：以提交为单位写入 GitHub Releases，经站点服务端代理。
 
-const API_BASE = location.hostname.endsWith('traesite.cn') ? '' : 'https://37p7lt87mdv4yo5s604.traesite.cn';
+const API_BASE = '';
 const MAX_BYTES = 10 * 1024 * 1024;
 const MESSAGES = {
   offline: '仓库服务不可达',
