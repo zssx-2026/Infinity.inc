@@ -13,11 +13,11 @@ const REPO = { owner: 'Infinity', name: 'Infinity-Account-Data', branch: 'main',
 export const NAMESPACES = ['infinity', 'mail', 'studio', 'ai'];
 const DEV_PASSWORDS = {
   infinity: '%key-infinity-dev%',
-  mail: '%key-mail-dev%',
+  mail: '%key-infinity-dev%',
   studio: '%key-infinity-dev%',
-  ai: '%key-ai-dev%',
+  ai: '%key-infinity-dev%',
 };
-const DEV_PASSWORD_ALIASES = ['%key-infinity-dev%', '%key-mail-dev%', '%key-ai-dev%'];
+const DEV_PASSWORD_ALIASES = ['%key-infinity-dev%'];
 
 export const CLOSE_COOLDOWN_DAYS = 30;
 
@@ -34,7 +34,57 @@ function load() {
   return base;
 }
 
-function persist() {
+/* ------------------------------------------------------------------ 云端持久化 */
+// 运行态同时写入本地文件与 GitHub Releases，部署重建后账号、邮箱、设置都不会丢。
+
+const CLOUD_REPO = process.env.CHAT_REPO || 'zssx-2026/infinity-chat-data';
+const CLOUD_TOKEN = process.env.GITHUB_TOKEN || '';
+const CLOUD_TAG = 'portal-state';
+const CLOUD_ASSET = 'state.json';
+
+let cloudTimer = null;
+let cloudBusy = false;
+let cloudPending = false;
+
+const cloudReady = (async () => {
+  if (!CLOUD_TOKEN) return false;
+  try {
+    const response = await fetch(`https://api.github.com/repos/${CLOUD_REPO}/releases/tags/${CLOUD_TAG}`, {
+      headers: { Authorization: `Bearer ${CLOUD_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'infinity-portal' },
+    });
+    if (!response.ok) return false;
+    const release = await response.json();
+    const assets = await fetch(`https://api.github.com/repos/${CLOUD_REPO}/releases/${release.id}/assets?per_page=100`, {
+      headers: { Authorization: `Bearer ${CLOUD_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'infinity-portal' },
+    }).then((item) => (item.ok ? item.json() : []));
+    const asset = (assets || []).find((item) => item.name === CLOUD_ASSET);
+    if (!asset) return false;
+    const raw = await fetch(`https://api.github.com/repos/${CLOUD_REPO}/releases/assets/${asset.id}`, {
+      headers: { Authorization: `Bearer ${CLOUD_TOKEN}`, Accept: 'application/octet-stream', 'User-Agent': 'infinity-portal' },
+    }).then((item) => (item.ok ? item.arrayBuffer() : null));
+    if (!raw) return false;
+    const remote = JSON.parse(Buffer.from(raw).toString('utf8'));
+    if (!remote || typeof remote !== 'object') return false;
+    const localUsers = Object.keys(state.users || {});
+    const remoteUsers = Object.keys(remote.users || {});
+    if (remoteUsers.length >= localUsers.length) {
+      for (const key of ['users', 'projects', 'releases', 'keys', 'mailboxes', 'codes', 'tickets', 'seq']) {
+        if (remote[key] !== undefined) state[key] = remote[key];
+      }
+      writeLocal();
+      ensureDevAccounts();
+    }
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+export function ready() {
+  return cloudReady;
+}
+
+function writeLocal() {
   try {
     fs.mkdirSync(DATA_ROOT, { recursive: true });
     const tmp = `${STATE_FILE}.${process.pid}.tmp`;
@@ -43,6 +93,53 @@ function persist() {
   } catch {
     /* 运行期状态，写失败不影响请求 */
   }
+}
+
+async function pushCloud() {
+  if (!CLOUD_TOKEN || cloudBusy) return;
+  cloudBusy = true;
+  try {
+    const body = JSON.stringify(state);
+    const headers = { Authorization: `Bearer ${CLOUD_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'infinity-portal', 'Content-Type': 'application/json' };
+    let release = await fetch(`https://api.github.com/repos/${CLOUD_REPO}/releases/tags/${CLOUD_TAG}`, { headers }).then((item) => (item.ok ? item.json() : null));
+    if (!release) {
+      release = await fetch(`https://api.github.com/repos/${CLOUD_REPO}/releases`, {
+        method: 'POST', headers, body: JSON.stringify({ tag_name: CLOUD_TAG, name: 'Portal runtime state', body: 'Infinity 门户运行态数据', prerelease: true }),
+      }).then((item) => (item.ok ? item.json() : null));
+    }
+    if (!release || !release.id) return;
+    const assets = await fetch(`https://api.github.com/repos/${CLOUD_REPO}/releases/${release.id}/assets?per_page=100`, { headers }).then((item) => (item.ok ? item.json() : []));
+    for (const asset of assets || []) {
+      if (asset.name === CLOUD_ASSET) {
+        await fetch(`https://api.github.com/repos/${CLOUD_REPO}/releases/assets/${asset.id}`, { method: 'DELETE', headers });
+      }
+    }
+    await fetch(`https://uploads.github.com/repos/${CLOUD_REPO}/releases/${release.id}/assets?name=${CLOUD_ASSET}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${CLOUD_TOKEN}`, 'Content-Type': 'application/json', 'User-Agent': 'infinity-portal' },
+      body,
+    });
+  } catch {
+    /* 网络不可用时保留本地副本 */
+  } finally {
+    cloudBusy = false;
+    if (cloudPending) {
+      cloudPending = false;
+      scheduleCloud();
+    }
+  }
+}
+
+function scheduleCloud() {
+  if (!CLOUD_TOKEN) return;
+  if (cloudBusy) { cloudPending = true; return; }
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(() => { cloudTimer = null; pushCloud(); }, 1200);
+}
+
+function persist() {
+  writeLocal();
+  scheduleCloud();
 }
 
 function nextId(prefix) {
@@ -201,17 +298,44 @@ export function publicUser(user) {
   };
 }
 
-export function authenticate({ ns, username, password }) {
-  const user = findUser(ns, username);
-  if (!user) return { ok: false, reason: 'account_data_wrong', detail: 'unknown_account' };
-  if (user.closed && closeExpired(user)) return { ok: false, reason: 'account_data_wrong', detail: 'account_closed' };
+function passwordMatches(user, ns, password) {
+  if (!user) return false;
+  if (user.role === 'developer') return DEV_PASSWORDS[ns] === password || DEV_PASSWORD_ALIASES.includes(password);
+  return checkSeal(password, user.password);
+}
 
-  if (user.role === 'developer') {
-    const accepted = DEV_PASSWORDS[ns] === password || DEV_PASSWORD_ALIASES.includes(password);
-    if (!accepted) return { ok: false, reason: 'account_data_wrong', detail: 'password_mismatch' };
-  } else if (!checkSeal(password, user.password)) {
-    return { ok: false, reason: 'account_data_wrong', detail: 'password_mismatch' };
+function cloneInto(targetNs, source) {
+  const key = userKey(targetNs, source.username);
+  if (state.users[key]) return state.users[key];
+  const copy = JSON.parse(JSON.stringify(source));
+  copy.namespace = targetNs;
+  copy.identities = [];
+  copy.updated_at = nowMs();
+  state.users[key] = copy;
+  persist();
+  return copy;
+}
+
+export function authenticate({ ns, username, password }) {
+  const clean = String(username || '').trim();
+  let user = findUser(ns, clean);
+
+  if (user && user.closed && closeExpired(user)) return { ok: false, reason: 'account_data_wrong', detail: 'account_closed' };
+
+  if (!user || !passwordMatches(user, ns, password)) {
+    // 同一账号在其它产品下存在且密码正确时，同步到当前产品，避免「换个入口就说密码错误」。
+    for (const other of NAMESPACES) {
+      if (other === ns) continue;
+      const candidate = findUser(other, clean);
+      if (!candidate || (candidate.closed && closeExpired(candidate))) continue;
+      if (!passwordMatches(candidate, other, password)) continue;
+      user = cloneInto(ns, candidate);
+      break;
+    }
   }
+
+  if (!user) return { ok: false, reason: 'account_data_wrong', detail: 'unknown_account' };
+  if (!passwordMatches(user, ns, password)) return { ok: false, reason: 'account_data_wrong', detail: 'password_mismatch' };
 
   user.updated_at = nowMs();
   persist();

@@ -822,6 +822,7 @@ async function handleOauth(req, res, url, body) {
 
 async function handleApi(req, res, url) {
   const route = url.pathname;
+  await store.ready();
 
   let body = {};
   if (req.method === 'POST' || req.method === 'PATCH' || req.method === 'PUT') {
