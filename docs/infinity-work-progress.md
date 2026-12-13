@@ -1,0 +1,96 @@
+# Infinity 工作进度（2026-12-13 续跑记录）
+
+> 记录人：Infinity Main（EasyAgent 项目内的 Agent 身份，`agt_965305b8dcc7`）
+> 工作目录：`D:\dev\DeepSeekHarnessWorkspace\Infinity.inc`
+> 远端：GitHub `zssx-2026/Infinity.inc`（`8f2f88d`）、Gitee `zssx2026/Infinity.inc`（同提交）
+
+## 一、门户站点（portal）
+
+### 1.1 登录体系统一为 Infinity OAuth
+
+- 产品端（Mail / Studio / InfinityAI / Arc / InfinityOS）不再提供用户名密码表单，登录第 2 步直接发起 SSO：
+  - Node 部署：`GET /api/oauth/infinity/start?product=<p>&redirect=<路径>` → 授权页 → `POST /api/oauth/infinity/decision` → `GET /api/oauth/infinity/callback` → 写产品会话 → 302 回目标页。
+  - 静态站（GitHub Pages / Cloudflare Pages）：`POST /api/auth/sso`，利用同浏览器内的 Infinity 会话建立产品会话。
+- 新增 `store.ensureLinkedAccount(sourceNs, username, targetNs)`：首次登录按需在产品命名空间建立无密码账号（`provider: infinity`，记录 `sso` 来源）。
+- 产品注册页统一跳转到 Infinity 注册；第三方（GitHub / Discord / Microsoft）降级为账号内身份关联。
+
+### 1.2 OAuth 应用（本站作为提供方）两端对齐
+
+- Node 与静态站都实现了：`GET/POST /api/oauth/apps`、`/apps/rotate`、`/apps/delete`、`GET /api/oauth/authorize`、`POST /api/oauth/authorize/decision`、`POST /api/oauth/token`、`GET /api/oauth/userinfo`。
+- 授权码一次性、`redirect_uri` 白名单、`client_secret` 加盐哈希、令牌 1 小时过期、每账号最多 10 个应用。
+- 静态构建补了 `/oauth/authorize`、`/oauth/demo` 路由（此前 Pages 上是 404，导致「OAuth 打开的是 Trae Site」）。
+
+### 1.3 AI 上游接口（真实模型）
+
+- Node：`GET/POST /api/ai/upstream`（按用户保存 base_url / 密钥 / 默认模型，密钥只存不回传）、`POST /api/ai/relay`（OpenAI 兼容，SSE 转发、可中断、按 token 计数）。
+- 静态站：同一套接口，密钥「留空保持不变」，非法地址 422。
+- 对话页改为流式消费，控制台设置卡支持「服务端托管」状态。
+- 修掉真缺陷：静态站 fetch 拦截只看路径不看域名，任何路径含 `/v1/chat/completions` 的上游都会被内置引擎吃掉 → 改为同源才拦截。
+
+### 1.4 Arc Cloud 控制台可建实例
+
+- `GET/POST /api/arc/instances`、`DELETE /api/arc/instances/:id`、`POST /api/arc/instances/:id/rotate`。
+- 服务与区域校验、重名 409、每账号上限 20、密钥 `arcsk_` 前缀、轮换记录 `rotated_at`。
+
+### 1.5 部署与发布
+
+- 新增 `.github/workflows/pages.yml`：推 main 自动构建静态站并发 GitHub Pages；已启用 Pages：`https://zssx-2026.github.io/Infinity.inc/`。
+- 子路径部署支持：`export-static.mjs` 接受基路径参数，资源引用按目录深度改相对路径并注入 `window.__BASE_PATH__`；`core.js` 的路由、站内链接、状态栏统一带前缀。
+- Cloudflare Pages：`infinity-portal` 项目，`https://infinity-portal-bfe.pages.dev`（主域，无子路径）。
+- Trae Site 依赖全部移除（代码里 traesite 引用为 0）。
+
+### 1.6 版本
+
+`3.3.65` 产品登录统一 Infinity OAuth → `3.3.66` Arc 实例与文案收敛 → `3.3.67` 静态站仓库/对话不再依赖服务端。
+
+## 二、桌面端 Infinity Studio（`studio/`）
+
+新建 Electron 运行时，按「浏览器式主界面 + 组件安装 + REA 逆向」的要求实现：
+
+- **主界面**：项目标签页（一个项目一个标签）→ 项目内多个工作标签页 → 分屏（同一项目左右两栏）。
+- **组件安装中心**：11 个组件 / 6 个分组，显示体积（500 MB–4.2 GB）与在线安装，带进度、卸载、检查更新、已安装体积统计；未安装的组件在打开时被拦截。
+- **REA 组件**：
+  - CodeCraft（REA: VSCode）：活动栏、资源管理器、标签页、highlight.js 语法高亮、命令面板 `Ctrl+Shift+P`、快速打开 `Ctrl+P`、状态栏。
+  - WebViewer（REA: Edge / Chrome）：多标签、地址栏、前进后退刷新、书签、历史、下载面板、`Ctrl+T/W/L`。
+  - Visual Studio 工作站：解决方案树（3 个项目）、属性面板、生成/启动、输出/错误列表/终端三个底部面板。
+  - HBuilderX：项目管理器、uni-app 编译与发行控制台。
+  - 下载管理器（REA: IDM）：任务队列与进度。
+  - VirtualBox / VMware / Sandboxie：虚拟机与沙盘列表，新建、启停，状态落本地。
+  - ResolveCraft（REA: DaVinci Resolve 21）：媒体池、预览、时间线切片、检查器（缩放/音量）、交付。
+  - ArtCraft：图层列表与画布绘制、导出 PNG。
+  - Infinity Office（REA: WPS / Microsoft 365 / LibreOffice）：功能区（开始/插入/页面布局/审阅/视图），加粗、标题、对齐、列表、插入图片/表格/链接、批注与高亮；文档/表格/演示三种模式。
+
+## 三、仓库备份（`zssx-2026/backup`）
+
+- `workspace-backup-full` release：**26 个分卷、1.41 GB**，与本地逐卷尺寸一致；`_bundles-manifest.json` 重新生成上传（4.15 MB）。
+- 打包器修复：tar 列表由 CP936 改回 UTF-8（中文名 stat 失败）；同名资产 422 的重传流程改成「先删旧资产再传」，另加 `work/_upload-bundles.mjs`、`work/_replace-bundle.mjs`。
+
+## 四、工作区瘦身
+
+- `.git` 538 MB → **46 MB**（`git gc --prune=now`）。
+- 删除可重建的 `cpp/build/installer-stage`、`portable-stage`（约 1.65 GB）。
+- 对 `cpp/release`、`shell/build`、`work`、`InfinityServer`、`InfinityStudio`、`infinity-os` 开 NTFS 透明压缩；整体 8.0 GB → **6.4 GB**。
+- 留下 `work/compact-workspace.ps1`，随时可重复执行。
+
+## 五、验证记录（均为实际运行）
+
+| 项目 | 结果 |
+| --- | --- |
+| 静态构建 | 194 路由 / 231 文件 |
+| `verify.mjs` | 53/53 → 54/54 |
+| Node SSO 链路 | 13/13 |
+| 静态站 SSO | 7/7 |
+| 浏览器 SSO（真实 Chromium） | 7/7 |
+| OAuth 应用（Node / 静态） | 11/11 · 9/9 |
+| AI 上游（Node / 静态） | 17/17 · 11/11 |
+| Arc 实例（Node / 静态） | 11/11 · 7/7 |
+| 路由巡检 | 81 条仅剩人为构造的不存在路径 404 |
+| 子路径部署 | 3/3（根页、深链、站内跳转） |
+| 线上 OAuth 全流程（Cloudflare Pages） | 2/2 |
+
+## 六、未完成 / 待办
+
+1. `infinity-studio-craft.github.io` 组织仓库写权限被组织策略挡住（403），Pages 同步仍需有权限的令牌或 `portal/tools/publish-pages.mjs`。
+2. Trae Node 部署未做（无部署入口/令牌）。
+3. GitLab 令牌 401（过期或权限不符）。
+4. Studio：安装中心的下载目前是进度模拟，尚未接真实下载通道；REA 深度还可继续（VS 的真实调试、Resolve 的转码、Office 的公式引擎）。

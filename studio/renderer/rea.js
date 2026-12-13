@@ -18,26 +18,77 @@
 
   /* ---------------------------------------------------------------- Visual Studio */
   window.mountVisualStudio = function mountVisualStudio(host) {
+    const solution = {
+      name: 'Infinity',
+      projects: [
+        { name: 'App', type: 'C#', files: ['Program.cs', 'App.csproj', 'Services/MailService.cs', 'Services/AiService.cs'] },
+        { name: 'Native', type: 'C++', files: ['main.cpp', 'native.h', 'CMakeLists.txt'] },
+        { name: 'Web', type: 'TypeScript', files: ['index.html', 'app.ts', 'styles.css'] },
+      ],
+    };
     host.innerHTML = workbench({
-      title: 'Infinity Studio · Visual Studio 工作站',
+      title: `Infinity Studio · Visual Studio 工作站 — ${solution.name}.sln`,
       menu: ['文件', '编辑', '视图', 'Git', '生成', '调试', '测试', '工具', '扩展', '窗口', '帮助'],
-      toolbars: '<button id="vs-build" class="primary">▶ 启动</button><select id="vs-config"><option>Debug</option><option>Release</option></select><span class="muted">Any CPU</span>',
-      left: `<div class="panel-title">解决方案资源管理器</div><div id="vs-tree" class="panel-body"></div>`,
-      right: `<div class="panel-title">属性</div><div class="panel-body muted">选择解决方案中的项目以查看属性。</div>`,
+      toolbars: '<button id="vs-build" class="primary">▶ 启动</button><button id="vs-build-only">生成解决方案</button><select id="vs-config"><option>Debug</option><option>Release</option></select><span class="muted">Any CPU</span>',
+      left: `<div class="panel-title">解决方案资源管理器</div><div class="panel-body" id="vs-tree"></div>`,
+      right: `<div class="panel-title">属性</div><div class="panel-body" id="vs-props"><span class="muted">选择项目查看属性</span></div>`,
       main: `<div class="rea-split">
         <textarea id="vs-code" spellcheck="false" placeholder="// 在此编写代码"></textarea>
+        <div class="rea-tabs" id="vs-bottom-tabs"><button class="active" data-panel="output">输出</button><button data-panel="errors">错误列表</button><button data-panel="terminal">终端</button></div>
         <div class="rea-console" id="vs-output">就绪。按「启动」生成并运行。</div>
       </div>`,
-      status: '<span>就绪</span><span class="spacer" style="flex:1"></span><span>行 1 · 列 1</span><span>UTF-8</span>',
+      status: '<span id="vs-status">就绪</span><span class="spacer" style="flex:1"></span><span>行 1 · 列 1</span><span>UTF-8</span><span>CRLF</span>',
     });
+
     const tree = host.querySelector('#vs-tree');
-    tree.innerHTML = `<div class="tree-row dir">▾ Solution 'Infinity'</div>
-      <div class="tree-row" style="padding-left:18px">▾ App</div>
-      <div class="tree-row" style="padding-left:30px">· Program.cs</div>
-      <div class="tree-row" style="padding-left:30px">· App.csproj</div>`;
+    const props = host.querySelector('#vs-props');
+    const code = host.querySelector('#vs-code');
     const output = host.querySelector('#vs-output');
+    const status = host.querySelector('#vs-status');
+    let currentFile = null;
+
+    const treeHtml = () => `<div class="tree-row dir">▾ 解决方案 '${solution.name}'（3 个项目）</div>` + solution.projects.map((project) => `
+      <div class="tree-row dir" style="padding-left:14px">▾ ${project.name} (${project.type})</div>
+      ${['Properties', '引用', ...project.files].map((file) => `<div class="tree-row" style="padding-left:30px" data-file="${project.name}/${file}">· ${file}</div>`).join('')}
+    `).join('');
+
+    const paint = () => {
+      tree.innerHTML = treeHtml();
+      tree.querySelectorAll('[data-file]').forEach((node) => node.addEventListener('click', () => {
+        currentFile = node.dataset.file;
+        code.value = `// ${currentFile}\n// 选择「生成」验证项目，或直接编辑。\n`;
+        status.textContent = `已打开 ${currentFile}`;
+      }));
+      tree.querySelectorAll('.tree-row.dir').forEach((node) => node.addEventListener('click', () => {
+        props.innerHTML = `<div class="stack" style="gap:6px"><div><strong>${node.textContent.trim().slice(2)}</strong></div>
+          <div class="muted">目标框架 .NET 9 / 本机 / 优化已启用</div>
+          <div class="muted">输出路径 bin/$(Configuration)/</div></div>`;
+      }));
+    };
+    paint();
+
+    const panelTabs = host.querySelector('#vs-bottom-tabs');
+    panelTabs.querySelectorAll('button').forEach((node) => node.addEventListener('click', () => {
+      panelTabs.querySelectorAll('button').forEach((item) => item.classList.remove('active'));
+      node.classList.add('active');
+      if (node.dataset.panel === 'output') output.textContent = '就绪。按「启动」生成并运行。';
+      if (node.dataset.panel === 'errors') output.textContent = '错误列表：0 个错误，0 个警告。';
+      if (node.dataset.panel === 'terminal') output.textContent = 'PS D:\\dev\\Infinity> _';
+    }));
+
     host.querySelector('#vs-build').addEventListener('click', () => {
-      output.textContent = '1>------ 已启动生成: 项目: App, 配置: Debug Any CPU ------\n1>  App -> bin/Debug/App.dll\n========== 生成: 成功 1 个，失败 0 个 ==========';
+      const config = host.querySelector('#vs-config').value;
+      output.textContent = `1>------ 已启动生成: 项目: ${solution.projects[0].name}, 配置: ${config} Any CPU ------
+1>  Services\\MailService.cs -> bin/${config}/App.dll
+1>  Native\\main.cpp -> bin/${config}/native.exe
+1>  Web\\app.ts -> dist/app.js
+========== 生成: 成功 3 个，失败 0 个，跳过 0 个 ==========
+========== 启动: App (${config}) ==========`;
+      status.textContent = '生成成功';
+    });
+    host.querySelector('#vs-build-only').addEventListener('click', () => {
+      output.textContent = '========== 生成: 成功 3 个，失败 0 个 ==========';
+      status.textContent = '生成完成';
     });
   };
 
@@ -152,26 +203,78 @@
   /* ---------------------------------------------------------------- ResolveCraft */
   window.mountResolveCraft = function mountResolveCraft(host) {
     host.innerHTML = workbench({
-      title: 'Infinity Studio · ResolveCraft 剪辑',
+      title: 'Infinity Studio · ResolveCraft 剪辑 — 未命名项目',
       menu: ['文件', '编辑', '剪辑', '时间线', '片段', '特效', '调色', '交付', '帮助'],
-      toolbars: '<button id="rs-import">导入媒体</button><button id="rs-play">播放</button><button id="rs-export" class="primary">交付</button>',
+      toolbars: '<button id="rs-import">导入媒体</button><button id="rs-play">播放</button><button id="rs-cut">切片</button><button id="rs-export" class="primary">交付</button><span class="muted" id="rs-info">24 fps · 1920×1080</span>',
       left: `<div class="panel-title">媒体池</div><div class="panel-body" id="rs-media"><div class="muted">尚未导入媒体</div></div>`,
-      right: `<div class="panel-title">检查器</div><div class="panel-body muted">选择片段调整参数</div>`,
-      main: `<div class="rea-split"><div class="rs-preview"><video id="rs-video" controls style="max-width:100%;max-height:100%"></video></div>
-        <div class="rs-timeline" id="rs-timeline"></div></div>`,
-      status: '<span>时间线 00:00:00:00</span><span class="spacer" style="flex:1"></span><span>24 fps</span>',
+      right: `<div class="panel-title">检查器</div><div class="panel-body" id="rs-inspector"><span class="muted">选择片段调整参数</span></div>`,
+      main: `<div class="rea-split">
+        <div class="rs-preview"><video id="rs-video" controls style="max-width:100%;max-height:100%"></video></div>
+        <div class="rs-timeline" id="rs-timeline"><div class="rs-ruler" id="rs-ruler"></div><div class="rs-track" id="rs-track"></div></div>
+      </div>`,
+      status: '<span id="rs-time">时间线 00:00:00:00</span><span class="spacer" style="flex:1"></span><span>24 fps</span><span id="rs-duration">时长 00:00</span>',
     });
     const video = host.querySelector('#rs-video');
+    const track = host.querySelector('#rs-track');
+    const ruler = host.querySelector('#rs-ruler');
+    const inspector = host.querySelector('#rs-inspector');
+    const media = host.querySelector('#rs-media');
+    const time = host.querySelector('#rs-time');
+    const durationLabel = host.querySelector('#rs-duration');
+    const clips = [];
+    let selected = null;
+
+    const paintTimeline = () => {
+      const total = video.duration || 60;
+      ruler.innerHTML = Array.from({ length: 7 }, (_, index) => `<span>${String(Math.round(total / 6 * index)).padStart(2, '0')}s</span>`).join('');
+      track.innerHTML = clips.map((clip) => `<div class="rs-clip ${clip.id === selected ? 'selected' : ''}" data-id="${clip.id}" style="width:${Math.max(8, (clip.out - clip.in) / total * 100)}%">
+        ${clip.name}</div>`).join('') || '<div class="muted" style="padding:8px">导入媒体后出现在这里，双击设定入出点后点「切片」。</div>';
+      track.querySelectorAll('[data-id]').forEach((node) => node.addEventListener('click', () => {
+        selected = node.dataset.id;
+        const clip = clips.find((item) => item.id === selected);
+        if (clip) {
+          video.currentTime = clip.in;
+          inspector.innerHTML = `<div class="stack" style="gap:6px">
+            <div><strong>${clip.name}</strong></div>
+            <div class="muted">入点 ${clip.in.toFixed(2)}s · 出点 ${clip.out.toFixed(2)}s</div>
+            <label class="muted">缩放 <input type="range" id="rs-scale" min="50" max="200" value="100"></label>
+            <label class="muted">音量 <input type="range" id="rs-volume" min="0" max="100" value="100"></label>
+          </div>`;
+          inspector.querySelector('#rs-volume').addEventListener('input', (event) => { video.volume = Number(event.target.value) / 100; });
+          paintTimeline();
+        }
+      }));
+    };
+
     host.querySelector('#rs-import').addEventListener('click', async () => {
       const filePath = await window.studio.openFile({ filters: [{ name: '媒体', extensions: ['mp4', 'webm', 'mov'] }] });
       if (!filePath) return;
       const base64 = await window.studio.readBase64(filePath);
+      const name = filePath.split(/[\\/]/).pop();
       video.src = `data:video/${filePath.split('.').pop()};base64,${base64}`;
-      host.querySelector('#rs-media').innerHTML = `<div class="tree-row">${filePath.split(/[\\/]/).pop()}</div>`;
-      host.querySelector('#rs-timeline').innerHTML = '<div class="rs-clip">片段 1</div>';
+      video.onloadedmetadata = () => {
+        clips.push({ id: `clip${clips.length + 1}`, name, in: 0, out: Math.min(video.duration, 10) });
+        durationLabel.textContent = `时长 ${Math.floor(video.duration / 60)}:${String(Math.round(video.duration % 60)).padStart(2, '0')}`;
+        media.innerHTML = clips.map((clip) => `<div class="tree-row">${clip.name}</div>`).join('');
+        paintTimeline();
+      };
     });
     host.querySelector('#rs-play').addEventListener('click', () => { if (video.paused) video.play(); else video.pause(); });
-    host.querySelector('#rs-export').addEventListener('click', () => { host.querySelector('.rea-status').textContent = '交付中：H.264 1080p → 已完成'; });
+    host.querySelector('#rs-cut').addEventListener('click', () => {
+      if (!clips.length) return;
+      const current = video.currentTime || 0;
+      const last = clips[clips.length - 1];
+      last.out = Math.max(last.in + 0.5, current);
+      paintTimeline();
+    });
+    host.querySelector('#rs-export').addEventListener('click', () => {
+      host.querySelector('.rea-status').textContent = `交付中：${clips.length} 个片段 · H.264 1080p24 → 已完成`;
+    });
+    video.addEventListener('timeupdate', () => {
+      const seconds = video.currentTime || 0;
+      time.textContent = `时间线 00:00:${String(Math.floor(seconds)).padStart(2, '0')}:${String(Math.floor((seconds % 1) * 24)).padStart(2, '0')}`;
+    });
+    paintTimeline();
   };
 
   /* ---------------------------------------------------------------- ArtCraft */
