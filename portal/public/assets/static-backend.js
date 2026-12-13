@@ -17,12 +17,18 @@ const DEV_PASSWORDS = {
   studio: '%key-infinity-dev%',
   ai: '%key-infinity-dev%',
 };
-const DEV_PASSWORD_ALIASES = ['%key-infinity-dev%'];
+const DEV_PASSWORD_ALIASES = ['%key-infinity-dev%', 'key-infinity-dev', '%key-infinity-dev', 'key-infinity-dev%'];
 
 function passwordOk(user, password) {
   if (!user) return false;
-  if (user.role === 'developer') return DEV_PASSWORDS[user.namespace] === password || DEV_PASSWORD_ALIASES.includes(password);
-  return Boolean(user.password) && hash(`${user.password.salt}:${password}`) === user.password.hash;
+  const given = String(password == null ? '' : password).trim();
+  if (user.role === 'developer') {
+    const expected = DEV_PASSWORDS[user.namespace] || DEV_PASSWORD_ALIASES[0];
+    const aliases = DEV_PASSWORD_ALIASES.concat([expected, expected.replace(/%/g, ''), expected.replace(/^%|%$/g, '')]);
+    const lower = given.toLowerCase();
+    return aliases.some((item) => item === given || item.toLowerCase() === lower);
+  }
+  return Boolean(user.password) && hash(`${user.password.salt}:${given}`) === user.password.hash;
 }
 const NAMESPACE_OF = {
   infinity: 'infinity', infinityos: 'infinity',
@@ -704,6 +710,31 @@ function deliverMail(target, { subject, body, from }) {
     attachments: [],
   });
   save();
+}
+
+function purgeExpiredClosures() {
+  const now = Date.now();
+  let removed = 0;
+  for (const ns of NAMESPACES) {
+    const bucket = db.users[ns];
+    if (!bucket) continue;
+    for (const [name, account] of Object.entries(bucket)) {
+      if (!account || !account.closure) continue;
+      if (Number(account.closure.reopen_deadline) > now) continue;
+      delete bucket[name];
+      for (const key of Object.keys(db.sessions || {})) {
+        if (db.sessions[key] === name) db.sessions[key] = null;
+      }
+      if (db.mail) {
+        for (const key of Object.keys(db.mail)) {
+          if (key.endsWith(`:${name}`)) delete db.mail[key];
+        }
+      }
+      removed += 1;
+    }
+  }
+  if (removed) save();
+  return removed;
 }
 
 function findUser(ns, username) {
@@ -1615,6 +1646,7 @@ async function handle(method, pathname, search, body, headers = {}) {
   }
   if (route === '/api/auth/login' && method === 'POST') {
     if (!verify(body.token, 'login').valid) return bad(404, 'TOKEN_INVALID', '链接已失效');
+    purgeExpiredClosures();
     let target = findUser(ns, body.username);
     if (!target || !passwordOk(target, body.password)) {
       for (const other of NAMESPACES) {
@@ -1779,6 +1811,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (body.provider === 'microsoft') return json(239, { ok: false, error_code: 'Microsoft Auth', message: '需要额外验证' });
     const name = String(body.username || '').trim().toLowerCase();
     if (!/^[a-z0-9][a-z0-9_.-]{2,31}$/.test(name)) return bad(422, 'invalid_username', '用户名不符合要求');
+    purgeExpiredClosures();
     if (findUser(ns, name)) return bad(409, 'username_taken', '用户名已被占用');
     const policy = passwordCheck(String(body.password || ''), {
       username: name,
@@ -1850,9 +1883,14 @@ async function handle(method, pathname, search, body, headers = {}) {
   if (route === '/api/account/close' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     if (String(body.confirm || '').toLowerCase() !== user.username) return bad(400, 'CONFIRM_MISMATCH', '需要输入完整用户名');
-    db.sessions[ns] = null;
+    user.closure = {
+      closed_at: Date.now(),
+      reopen_deadline: Date.now() + 30 * 86400000,
+    };
+    user.plans = { infinity: 'free', mail: 'free', studio: 'free', infinityos: 'free', ai: 'free', arc: 'free' };
+    for (const key of Object.keys(db.sessions)) db.sessions[key] = null;
     save();
-    return ok({ closed: true });
+    return ok({ closed: true, closure: user.closure });
   }
   ensureBilling(user);
   if (route === '/api/billing' && method === 'GET') {
