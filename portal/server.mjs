@@ -605,6 +605,37 @@ function accountPath(product) {
 async function handleOauth(req, res, url, body) {
   const route = url.pathname;
 
+  if (route === '/api/oauth/github/exchange' && req.method === 'POST') {
+    const clientId = process.env.GITHUB_OAUTH_CLIENT_ID || '';
+    const clientSecret = process.env.GITHUB_OAUTH_CLIENT_SECRET || '';
+    if (!clientId || !clientSecret) return fail(res, 409, 'not_configured', 'GitHub OAuth 未配置'), true;
+    const code = String((body && body.code) || '');
+    if (!code) return fail(res, 400, 'code_missing', '缺少授权码'), true;
+    try {
+      const tokenResponse = await fetch('https://github.com/login/oauth/access_token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: body.redirect_uri }),
+      });
+      const tokenData = await tokenResponse.json();
+      if (!tokenData.access_token) return fail(res, 401, 'token_exchange_failed', 'GitHub 授权码无效'), true;
+      const profile = await fetch('https://api.github.com/user', {
+        headers: { Authorization: `Bearer ${tokenData.access_token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'infinity-portal' },
+      }).then((item) => item.json());
+      let email = profile.email || '';
+      if (!email) {
+        const emails = await fetch('https://api.github.com/user/emails', {
+          headers: { Authorization: `Bearer ${tokenData.access_token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'infinity-portal' },
+        }).then((item) => (item.ok ? item.json() : []));
+        if (Array.isArray(emails)) email = (emails.find((item) => item.primary && item.verified) || emails[0] || {}).email || '';
+      }
+      sendJson(res, 200, { login: profile.login, name: profile.name || profile.login, email, avatar: profile.avatar_url || '' });
+    } catch {
+      fail(res, 502, 'github_unavailable', 'GitHub 接口不可达');
+    }
+    return true;
+  }
+
   if (route === '/api/oauth/providers' && req.method === 'GET') {
     sendJson(res, 200, { ok: true, providers: oauth.status(), smtp: mail.smtpReady() });
     return true;
@@ -968,6 +999,11 @@ async function handleApi(req, res, url) {
       store.resetUsage(user);
     }
     sendJson(res, 200, { ok: true, usage: JSON.parse(JSON.stringify(user.usage)), quotas: quotaPayload(user) });
+    return true;
+  }
+
+  if (route === '/api/ai/upstream' && req.method === 'GET') {
+    sendJson(res, 200, { ok: true, configured: Boolean(process.env.AI_UPSTREAM_URL), managed: 'server' });
     return true;
   }
 
