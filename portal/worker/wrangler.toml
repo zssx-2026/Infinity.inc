@@ -1,0 +1,7 @@
+name = "infinity-chat"
+main = "chat-worker.mjs"
+compatibility_date = "2026-12-01"
+
+[[kv_namespaces]]
+binding = "CHAT_KV"
+id = "c2c35c9b94f54849b8bb9e71d3fe1f14"

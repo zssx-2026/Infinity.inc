@@ -1,0 +1,7 @@
+name = "infinity-data"
+main = "infinity-data.mjs"
+compatibility_date = "2026-12-01"
+
+[[kv_namespaces]]
+binding = "STATE"
+id = "c2c35c9b94f54849b8bb9e71d3fe1f14"
