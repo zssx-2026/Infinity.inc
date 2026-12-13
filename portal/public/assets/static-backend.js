@@ -533,7 +533,7 @@ function oauthRandom(size = 24) {
 }
 
 function oauthOwnerOf(user) {
-  return `${user.namespace}:${user.username}`;
+  return String(user.username || '');
 }
 
 function oauthAppsOf(user) {
@@ -562,7 +562,7 @@ function oauthScopeList(value) {
 
 function oauthProfile(user) {
   return {
-    sub: `${user.namespace}:${user.username}`,
+    sub: String(user.username || ''),
     username: user.username,
     name: user.display_name || user.username,
     email: user.email || '',
@@ -2051,8 +2051,7 @@ async function handle(method, pathname, search, body, headers = {}) {
     const token = header.replace(/^Bearer\s+/i, '').trim();
     const record = oauthState().tokens[token];
     if (!record) return bad(401, 'INVALID_TOKEN', '访问令牌无效或已过期');
-    const parts = record.owner.split(':');
-    const owner = findUser(parts[0], parts[1]);
+    const owner = findUser('infinity', record.owner) || findUser('ai', record.owner) || findUser('mail', record.owner) || findUser('studio', record.owner);
     if (!owner) return bad(401, 'INVALID_TOKEN', '账号不存在');
     return ok(oauthProfile(owner));
   }
