@@ -602,6 +602,19 @@ function accountPath(product) {
   return product === 'mail' ? '/mail/account' : '/account';
 }
 
+const ssoStates = new Map();
+
+function productEntry(product) {
+  switch (product) {
+    case 'mail': return '/mail';
+    case 'studio': return '/studio';
+    case 'infinityos': return '/infinityos';
+    case 'ai': return '/ai/platform/console';
+    case 'arc': return '/arc/console';
+    default: return '/account';
+  }
+}
+
 async function handleOauth(req, res, url, body) {
   const route = url.pathname;
 
@@ -649,7 +662,10 @@ async function handleOauth(req, res, url, body) {
     if (provider === 'infinity') {
       const clientId = url.searchParams.get('client_id') || 'infinity-portal';
       const redirectUri = url.searchParams.get('redirect_uri') || `${originOf(req)}/api/oauth/infinity/callback`;
-      const target = `${originOf(req)}/api/oauth/infinity/authorize?${new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, state: crypto.randomBytes(12).toString('hex'), scope: 'profile email', product, mode })}`;
+      const state = crypto.randomBytes(18).toString('hex');
+      const wanted = url.searchParams.get('redirect') || '';
+      ssoStates.set(state, { product, redirect: wanted.startsWith('/') ? wanted : '', expires: Date.now() + 10 * 60 * 1000 });
+      const target = `${originOf(req)}/api/oauth/infinity/authorize?${new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, state, scope: 'profile email', product, mode })}`;
       redirect(res, target);
       return true;
     }
@@ -667,16 +683,31 @@ async function handleOauth(req, res, url, body) {
   if (callback && req.method === 'GET') {
     const provider = callback[1];
     if (provider === 'infinity') {
-      const code = url.searchParams.get('code') || '';
-      const product = url.searchParams.get('product') || 'infinity';
+      const state = url.searchParams.get('state') || '';
+      const saved = ssoStates.get(state);
+      if (saved && saved.expires < Date.now()) ssoStates.delete(state);
+      const record = saved && saved.expires >= Date.now() ? saved : null;
+      if (saved && record) ssoStates.delete(state);
+      const product = record ? record.product : (url.searchParams.get('product') || 'infinity');
       const ns = namespaceOf(product);
+      const back = record && record.redirect ? record.redirect : `${productEntry(product)}`;
+      if (url.searchParams.get('error')) {
+        redirect(res, `${originOf(req)}${productEntry(product)}?sso=denied`);
+        return true;
+      }
+      const code = url.searchParams.get('code') || '';
       const redeemed = oauth.infinityRedeemCode({ code, clientId: 'infinity-portal', clientSecret: process.env.INFINITY_OAUTH_SECRET || 'infinity-portal-local' });
       if (!redeemed.ok) return fail(res, 401, redeemed.reason, 'Infinity 授权失败'), true;
-      const record = oauth.infinityUserFor(redeemed.access_token);
-      const user = record ? store.findUser(record.ns, record.username) : null;
+      const identity = oauth.infinityUserFor(redeemed.access_token);
+      const user = identity ? store.ensureLinkedAccount(identity.ns, identity.username, ns) : null;
       if (!user) return fail(res, 401, 'ACCOUNT_NOT_FOUND', '未找到授权账号'), true;
       const headers = setSessionCookie(res, user.username, ns);
-      sendJson(res, 200, { ok: true, ...sessionPayload(user) }, headers);
+      if (!record) {
+        sendJson(res, 200, { ok: true, ...sessionPayload(user) }, headers);
+        return true;
+      }
+      res.writeHead(302, { ...headers, Location: back.startsWith('/') ? `${originOf(req)}${back}` : `${originOf(req)}${productEntry(product)}` });
+      res.end();
       return true;
     }
     const record = oauth.consumeState(url.searchParams.get('state'));
@@ -738,7 +769,7 @@ async function handleOauth(req, res, url, body) {
     const scope = url.searchParams.get('scope') || 'profile email';
     if (!oauth.infinityKnownClient(clientId)) return fail(res, 400, 'UNKNOWN_CLIENT', '未注册的客户端'), true;
     const product = url.searchParams.get('product') || 'infinity';
-    const user = readSession(req, namespaceOf(product));
+    const user = readSession(req, 'infinity');
     if (!user) {
       redirect(res, `${originOf(req)}/login/step1?next=${encodeURIComponent(url.pathname + url.search)}`);
       return true;
@@ -765,10 +796,10 @@ async function handleOauth(req, res, url, body) {
 
   if (route === '/api/oauth/infinity/decision' && req.method === 'POST') {
     const form = typeof body === 'string' ? Object.fromEntries(new URLSearchParams(body)) : body;
-    const user = readSession(req, namespaceOf(form.product || 'infinity'));
+    const user = readSession(req, 'infinity');
     const target = new URL(form.redirect_uri);
     if (form.decision === 'allow' && user) {
-      const code = oauth.infinityIssueCode({ user, ns: namespaceOf(form.product || 'infinity'), clientId: form.client_id, redirectUri: form.redirect_uri, scope: form.scope });
+      const code = oauth.infinityIssueCode({ user, ns: 'infinity', clientId: form.client_id, redirectUri: form.redirect_uri, scope: form.scope });
       target.searchParams.set('code', code);
     } else {
       target.searchParams.set('error', 'access_denied');

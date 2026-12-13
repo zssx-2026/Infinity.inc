@@ -459,6 +459,33 @@ export function aiUpstreamOf(user) {
   return { ...user.aiUpstream };
 }
 
+export function ensureLinkedAccount(sourceNs, sourceUsername, targetNs) {
+  const source = findUser(sourceNs, sourceUsername);
+  if (!source) return null;
+  if (targetNs === sourceNs) return source;
+  const existing = findUser(targetNs, source.username);
+  if (existing) return existing;
+  let base = String(source.username).toLowerCase().replace(/[^a-z0-9_.-]/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 32);
+  if (base.length < 3) base = `id-${base}`.slice(0, 32);
+  let candidate = base;
+  let suffix = 1;
+  while (findUser(targetNs, candidate)) {
+    candidate = `${base.slice(0, 27)}-${suffix++}`;
+  }
+  const created = createAccount(targetNs, {
+    username: candidate,
+    password: null,
+    provider: 'infinity',
+    email: source.email || `${candidate}@infinity.local`,
+    displayName: source.display_name || source.username,
+  });
+  if (!created.ok) return null;
+  created.user.display_name = source.display_name || source.username;
+  created.user.sso = { from: sourceNs, username: source.username, linked_at: nowMs() };
+  persist();
+  return created.user;
+}
+
 export function updateUser(user, patch) {
   if (!user) return null;
   if (typeof patch.display_name === 'string' && patch.display_name.trim()) user.display_name = patch.display_name.trim().slice(0, 40);
