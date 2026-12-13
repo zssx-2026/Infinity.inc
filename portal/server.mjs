@@ -971,6 +971,11 @@ async function handleApi(req, res, url) {
     return true;
   }
 
+  if (route === '/api/mail/relay' && req.method === 'GET') {
+    sendJson(res, 200, { ok: true, configured: mail.smtpReady(), managed: 'server' });
+    return true;
+  }
+
   if (route === '/api/mail' && req.method === 'GET') {
     if (!guard(res, user)) return true;
     sendJson(res, 200, {
