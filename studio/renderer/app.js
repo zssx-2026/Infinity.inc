@@ -7,23 +7,16 @@ const toastEl = document.getElementById('toast');
 
 const COMPONENTS = [
   { id: 'installer', name: '组件安装', tag: '安装', desc: '在线安装各产品组件，安装后才能在主界面使用。' },
-  { id: 'codecraft', name: 'CodeCraft', tag: '代码', desc: 'VS Code 式工作台：资源管理器、标签页、语法高亮、命令面板。' },
-  { id: 'webviewer', name: 'WebViewer', tag: '浏览器', desc: '浏览器：地址栏、前进后退、多标签页与分屏。' },
-  { id: 'imagecraft', name: 'ImageCraft', tag: '图片', desc: '打开图片、画笔与形状标注、导出 PNG 与项目文件。' },
-  { id: 'paintcraft', name: 'PaintCraft', tag: '绘图', desc: '空白画布起步的绘制工具，支持画笔、橡皮、形状与文字。' },
-  { id: 'audiocraft', name: 'AudioCraft', tag: '音频', desc: '载入音频、查看波形、截取片段并导出 WAV。' },
-  { id: 'videocraft', name: 'VideoCraft', tag: '视频', desc: '预览视频、设定入出点、导出当前帧或录制片段。' },
-  { id: 'animationcraft', name: 'AnimationCraft', tag: '动画', desc: '以视频为素材的动画剪辑，导出帧序列与片段。' },
-  { id: 'threecraft', name: '3DCraft', tag: '三维', desc: 'WebGL 预览几何体与材质，拖拽旋转、滚轮缩放。' },
-  { id: 'office', name: 'Infinity Office', tag: '办公', desc: '文档、表格、演示三种编辑视图，保存为 Office 项目文件。' },
-  { id: 'visualstudio', name: 'Visual Studio 工作站', tag: '开发', desc: 'REA：解决方案资源管理器、生成输出、代码编辑。' },
-  { id: 'hbuilderx', name: 'HBuilderX 工作区', tag: '开发', desc: 'REA：项目管理器、uni-app 编译与发行控制台。' },
-  { id: 'idm', name: '下载管理器', tag: '网络', desc: 'REA：IDM 式任务队列、分类与进度。' },
-  { id: 'virtualbox', name: '虚拟管理器', tag: '虚拟化', desc: 'REA：VirtualBox 式虚拟机列表与启停。' },
-  { id: 'vmware', name: '虚拟机工作站', tag: '虚拟化', desc: 'REA：VMware 式主机管理与控制台。' },
-  { id: 'sandboxie', name: '沙盘隔离器', tag: '虚拟化', desc: 'REA：Sandboxie 式沙盘列表。' },
-  { id: 'resolvecraft', name: 'ResolveCraft', tag: '影音', desc: 'REA：DaVinci Resolve 式媒体池、预览与时间线。' },
-  { id: 'artcraft', name: 'ArtCraft', tag: '创作', desc: 'REA：ArtCraft 式图层与画布创作。' },
+  { id: 'codecraft', name: 'CodeCraft', tag: '代码', desc: 'REA：VSCode / Visual Studio / HBuilderX 三种工作区。' },
+  { id: 'webviewer', name: 'WebViewer', tag: '网络', desc: 'REA：Edge/Chrome 浏览器，内置 IDM 式下载与媒体/PDF 查看。' },
+  { id: 'imagecraft', name: 'ImageCraft', tag: '图片', desc: 'REA：图片编辑与 ArtCraft 图层创作，导出 PNG。' },
+  { id: 'paintcraft', name: 'PaintCraft', tag: '绘图', desc: '画布绘制：画笔、橡皮、形状与文字。' },
+  { id: 'videocraft', name: 'VideoCraft', tag: '视频', desc: 'REA：Resolve 式时间线剪辑、入出点、帧与片段导出。' },
+  { id: 'animationcraft', name: 'AnimationCraft', tag: '动画', desc: '以视频为素材的动画剪辑与帧序列导出。' },
+  { id: 'audiocraft', name: 'AudioCraft', tag: '音频', desc: '波形编辑、区间截取与 WAV 导出。' },
+  { id: 'threecraft', name: '3DCraft', tag: '三维', desc: 'WebGL 预览几何体与材质。' },
+  { id: 'office', name: 'Infinity Office', tag: '办公', desc: 'REA：WPS / Microsoft 365 / LibreOffice 功能区，文档、表格、演示、PDF。' },
+  { id: 'infinityos', name: 'InfinityOS', tag: '系统', desc: 'REA：VirtualBox / VMware / Sandboxie 虚拟机与沙盘管理，以及系统镜像安装。' },
 ];
 
 const INSTALL_KEY = 'studio.installed.v1';
@@ -317,23 +310,16 @@ function createProject(componentId) {
 
 const MOUNTERS = {
   installer: (host) => window.mountInstaller(host),
-  visualstudio: (host) => window.mountVisualStudio(host),
-  hbuilderx: (host) => window.mountHBuilderX(host),
-  idm: (host) => window.mountIdm(host),
-  virtualbox: (host) => window.mountVirtualBox(host),
-  vmware: (host) => window.mountVmware(host),
-  sandboxie: (host) => window.mountSandboxie(host),
-  resolvecraft: (host) => window.mountResolveCraft(host),
-  artcraft: (host) => window.mountArtCraft(host),
   codecraft: (host) => window.mountCodeCraft(host),
   webviewer: (host) => window.mountWebViewer(host),
-  imagecraft: (host) => mountCanvasCraft(host, 'imagecraft', 'is-picp'),
-  paintcraft: (host) => mountCanvasCraft(host, 'paintcraft', 'is-pcp'),
+  imagecraft: (host) => window.mountCanvasCraft(host, 'imagecraft', 'is-picp'),
+  paintcraft: (host) => window.mountCanvasCraft(host, 'paintcraft', 'is-pcp'),
   audiocraft: mountAudioCraft,
   videocraft: (host) => mountVideoCraft(host, 'videocraft', 'is-vcp'),
   animationcraft: (host) => mountVideoCraft(host, 'animationcraft', 'is-acp'),
   threecraft: mountThreeCraft,
   office: mountOffice,
+  infinityos: (host) => window.mountInfinityOS(host),
 };
 
 /* ------------------------------------------------------------------ 通用工具 */
@@ -862,7 +848,7 @@ function mountOffice(host) {
 backBtn.addEventListener('click', openLauncher);
 document.getElementById('theme').addEventListener('click', () => {
   const root = document.documentElement;
-  root.dataset.theme = root.dataset.theme === 'light' ? '' : 'light';
+  root.dataset.theme = root.dataset.theme === 'dark' ? '' : 'dark';
 });
 window.studio.info().then((info) => { document.getElementById('version').textContent = `v${info.version}`; }).catch(() => null);
 

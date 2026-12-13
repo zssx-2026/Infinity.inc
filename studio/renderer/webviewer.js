@@ -194,7 +194,8 @@
       if (!act) return;
       menu.hidden = true;
       if (act === 'newtab') createTab(HOME);
-      if (act === 'history' || act === 'bookmarks' || act === 'downloads') showPanel(act);
+      if (act === 'downloads') { downloadTask(''); return; }
+      if (act === 'history' || act === 'bookmarks') showPanel(act);
       if (act === 'clear') {
         localStorage.removeItem(HISTORY_KEY);
         window.alert('浏览数据已清除');
@@ -204,6 +205,70 @@
       const filePath = await window.studio.openFile({ filters: [{ name: '网页与文档', extensions: ['html', 'htm', 'pdf', 'png', 'jpg', 'jpeg', 'svg', 'txt', 'md'] }] });
       if (filePath) navigate(filePath);
     });
+
+    const downloadTask = async (url) => {
+      downloadBar.hidden = false;
+      downloadBar.innerHTML = `<div class="row" style="justify-content:space-between"><strong>下载</strong><button id="panel-close">关闭</button></div>
+        <div class="stack" style="gap:8px;padding:6px 0">
+          <div class="row"><input id="dl-url" placeholder="粘贴下载地址" style="flex:1" value="${escapeHtml(url || '')}"><button class="primary" id="dl-start">开始下载</button></div>
+          <div id="dl-list" class="panel-body"></div>
+        </div>`;
+      const listHost = downloadBar.querySelector('#dl-list');
+      const tasks = [];
+      const paint = () => {
+        listHost.innerHTML = tasks.map((task) => `<div class="install-row" style="margin:0">
+          <div class="install-name"><strong>${escapeHtml(task.name)}</strong><div class="muted">${task.status}</div></div>
+          <div class="install-progress"><div class="bar" style="width:${task.percent}%"></div></div>
+          <div class="install-actions">${task.saved ? '<span class="badge ok">已保存</span>' : ''}</div>
+        </div>`).join('') || '<div class="muted">还没有下载任务</div>';
+      };
+      const start = async () => {
+        const target = downloadBar.querySelector('#dl-url').value.trim();
+        if (!target) return;
+        const name = target.split('/').pop().split('?')[0] || 'download.bin';
+        const task = { name, percent: 0, status: '连接中', saved: false };
+        tasks.unshift(task);
+        paint();
+        try {
+          const response = await fetch(target);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const total = Number(response.headers.get('content-length') || 0);
+          const reader = response.body.getReader();
+          const chunks = [];
+          let received = 0;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            received += value.length;
+            task.percent = total ? Math.min(99, Math.round(received / total * 100)) : Math.min(95, task.percent + 3);
+            task.status = `${(received / 1024 / 1024).toFixed(1)} MB${total ? ` / ${(total / 1024 / 1024).toFixed(1)} MB` : ''}`;
+            paint();
+          }
+          const blob = new Blob(chunks);
+          const base64 = await new Promise((resolve) => {
+            const reader2 = new FileReader();
+            reader2.onload = () => resolve(String(reader2.result));
+            reader2.readAsDataURL(blob);
+          });
+          const filePath = await window.studio.saveFile({ defaultPath: name });
+          if (filePath) {
+            await window.studio.writeBase64(filePath, base64);
+            task.saved = true;
+            task.status = filePath;
+          } else {
+            task.status = '已取消保存';
+          }
+          task.percent = 100;
+        } catch (error) {
+          task.status = `失败：${error.message || error}`;
+        }
+        paint();
+      };
+      downloadBar.querySelector('#panel-close').addEventListener('click', () => { downloadBar.hidden = true; });
+      downloadBar.querySelector('#dl-start').addEventListener('click', start);
+      if (url) start();
+    };
 
     const showPanel = (kind) => {
       const items = kind === 'downloads' ? [] : readList(kind === 'history' ? HISTORY_KEY : BOOKMARK_KEY);

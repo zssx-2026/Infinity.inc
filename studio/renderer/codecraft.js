@@ -20,7 +20,7 @@
     return '·';
   }
 
-  window.mountCodeCraft = function mountCodeCraft(host) {
+  function mountEditor(host) {
     host.innerHTML = `
       <div class="wb">
         <div class="activity">
@@ -431,5 +431,29 @@
     setLanguage();
     paint();
     showExplorer();
+  };
+
+  window.mountCodeCraft = function mountCodeCraft(host) {
+    host.innerHTML = `<div class="mode-bar">
+      <span class="muted">工作区</span>
+      <select id="cc-mode">
+        <option value="code">CodeCraft（VSCode）</option>
+        <option value="vs">Visual Studio</option>
+        <option value="hbx">HBuilderX</option>
+      </select>
+    </div><div class="mode-host" id="cc-host" style="flex:1;min-height:0;display:flex"></div>`;
+    const modeHost = host.querySelector('#cc-host');
+    const select = host.querySelector('#cc-mode');
+    const stored = localStorage.getItem('studio.codecraft.mode');
+    if (stored) select.value = stored;
+    const paint = () => {
+      localStorage.setItem('studio.codecraft.mode', select.value);
+      modeHost.innerHTML = '';
+      if (select.value === 'vs' && window.mountVisualStudio) window.mountVisualStudio(modeHost);
+      else if (select.value === 'hbx' && window.mountHBuilderX) window.mountHBuilderX(modeHost);
+      else mountEditor(modeHost);
+    };
+    select.addEventListener('change', paint);
+    paint();
   };
 })();
