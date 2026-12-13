@@ -875,6 +875,21 @@ async function handleApi(req, res, url) {
     return true;
   }
 
+  if (route === '/api/cloud') {
+    if (req.method === 'GET') {
+      sendJson(res, 200, { ok: true, configured: Boolean(process.env.GITHUB_TOKEN), repo: process.env.CHAT_REPO || 'zssx-2026/infinity-chat-data', managed: 'server', last: store.cloudLastPushAt() });
+      return true;
+    }
+    return fail(res, 409, 'SERVER_MANAGED', '该站点的云端存储由部署环境配置'), true;
+  }
+
+  if (route === '/api/cloud/sync' && req.method === 'POST') {
+    if (!guard(res, user)) return true;
+    const result = await store.syncNow();
+    sendJson(res, result.ok ? 200 : 502, { ok: result.ok, configured: Boolean(process.env.GITHUB_TOKEN), repo: process.env.CHAT_REPO || 'zssx-2026/infinity-chat-data', managed: 'server', last: store.cloudLastPushAt(), result });
+    return true;
+  }
+
   if (route === '/api/account' && req.method === 'GET') {
     if (!guard(res, user)) return true;
     sendJson(res, 200, { ok: true, ...sessionPayload(user) });

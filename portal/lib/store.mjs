@@ -84,6 +84,24 @@ export function ready() {
   return cloudReady;
 }
 
+let lastPushAt = 0;
+
+export function cloudLastPushAt() {
+  return lastPushAt;
+}
+
+export async function syncNow() {
+  await cloudReady;
+  if (!CLOUD_TOKEN) return { ok: false, error: 'not_configured' };
+  try {
+    await pushCloud(true);
+    lastPushAt = Date.now();
+    return { ok: true, at: lastPushAt };
+  } catch (error) {
+    return { ok: false, error: String(error && error.message) };
+  }
+}
+
 function writeLocal() {
   try {
     fs.mkdirSync(DATA_ROOT, { recursive: true });
@@ -95,11 +113,20 @@ function writeLocal() {
   }
 }
 
-async function pushCloud() {
+let lastPushedHash = '';
+let lastPushAtMs = 0;
+
+async function pushCloud(force = false) {
   if (!CLOUD_TOKEN || cloudBusy) return;
+  const body = JSON.stringify(state);
+  const digest = crypto.createHash('sha1').update(body).digest('hex');
+  if (!force && digest === lastPushedHash) return;
+  if (!force && Date.now() - lastPushAtMs < 20000) {
+    scheduleCloud();
+    return;
+  }
   cloudBusy = true;
   try {
-    const body = JSON.stringify(state);
     const headers = { Authorization: `Bearer ${CLOUD_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'infinity-portal', 'Content-Type': 'application/json' };
     let release = await fetch(`https://api.github.com/repos/${CLOUD_REPO}/releases/tags/${CLOUD_TAG}`, { headers }).then((item) => (item.ok ? item.json() : null));
     if (!release) {
@@ -114,14 +141,17 @@ async function pushCloud() {
         await fetch(`https://api.github.com/repos/${CLOUD_REPO}/releases/assets/${asset.id}`, { method: 'DELETE', headers });
       }
     }
-    await fetch(`https://uploads.github.com/repos/${CLOUD_REPO}/releases/${release.id}/assets?name=${CLOUD_ASSET}`, {
+    const uploaded = await fetch(`https://uploads.github.com/repos/${CLOUD_REPO}/releases/${release.id}/assets?name=${CLOUD_ASSET}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${CLOUD_TOKEN}`, 'Content-Type': 'application/json', 'User-Agent': 'infinity-portal' },
       body,
     });
+    if (uploaded.ok) lastPushedHash = digest;
   } catch {
     /* 网络不可用时保留本地副本 */
   } finally {
+    lastPushAt = Date.now();
+    lastPushAtMs = lastPushAt;
     cloudBusy = false;
     if (cloudPending) {
       cloudPending = false;
@@ -134,7 +164,7 @@ function scheduleCloud() {
   if (!CLOUD_TOKEN) return;
   if (cloudBusy) { cloudPending = true; return; }
   clearTimeout(cloudTimer);
-  cloudTimer = setTimeout(() => { cloudTimer = null; pushCloud(); }, 1200);
+  cloudTimer = setTimeout(() => { cloudTimer = null; pushCloud(); }, 9000);
 }
 
 function persist() {
