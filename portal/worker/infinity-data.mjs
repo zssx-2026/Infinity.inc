@@ -65,6 +65,135 @@ async function writeRepo(env, doc, sha) {
   return payload.content ? payload.content.sha : null;
 }
 
+
+/* ---------------------------------------------------------------- 上游模型（VibeX 托管） */
+
+const VIBEX_BASE = 'https://vibex.runninghub.cn/vc/api';
+const VIBEX_ROUTES = ['/chat/completions', '/v1/chat/completions', '/llm/chat/completions', '/aigc/chat'];
+const ROUTE_KEY = 'ai:vibex-route';
+const MODELS_KEY = 'ai:vibex-models';
+
+function vibexHeaders(token) {
+  return {
+    Authorization: `Bearer ${token}`,
+    'x-api-key': token,
+    'content-type': 'application/json',
+    accept: 'text/event-stream, application/json',
+    origin: 'https://vibex.runninghub.cn',
+    referer: 'https://vibex.runninghub.cn/',
+  };
+}
+
+function collectModels(payload) {
+  const out = new Set();
+  const walk = (node, depth) => {
+    if (!node || depth > 4) return;
+    if (Array.isArray(node)) {
+      node.forEach((item) => walk(item, depth + 1));
+      return;
+    }
+    if (typeof node === 'object') {
+      const id = node.id || node.model || node.modelId || node.name || node.code;
+      if (typeof id === 'string' && id) out.add(id);
+      Object.values(node).forEach((value) => {
+        if (value && typeof value === 'object') walk(value, depth + 1);
+      });
+    }
+  };
+  walk(payload, 0);
+  return [...out].filter((id) => id.length < 64).slice(0, 64);
+}
+
+async function discoverRoute(env, token) {
+  if (env.STATE) {
+    const cached = await env.STATE.get(ROUTE_KEY);
+    if (cached) return { route: cached, status: 200 };
+  }
+  for (const route of VIBEX_ROUTES) {
+    let response;
+    try {
+      response = await fetch(`${VIBEX_BASE}${route}`, {
+        method: 'POST',
+        headers: vibexHeaders(token),
+        body: JSON.stringify({ model: 'qwen3.8max', messages: [{ role: 'user', content: 'ping' }], stream: false, max_tokens: 8, temperature: 0 }),
+      });
+    } catch {
+      continue;
+    }
+    if (response.status === 404) continue;
+    if (response.ok && env.STATE) await env.STATE.put(ROUTE_KEY, route);
+    return { route, status: response.status };
+  }
+  return { route: VIBEX_ROUTES[0], status: 404 };
+}
+
+async function aiStatus(env) {
+  const token = env.VIBEX_TOKEN || '';
+  const status = { provider: 'vibex', configured: Boolean(token), base: VIBEX_BASE, model: env.VIBEX_MODEL || '', models: [] };
+  if (!token) return status;
+  if (env.STATE) {
+    const cached = await env.STATE.get(MODELS_KEY, 'json');
+    if (cached && Array.isArray(cached.models) && cached.models.length) return { ...status, models: cached.models, cached: true };
+  }
+  try {
+    const response = await fetch(`${VIBEX_BASE}/llm-providers`, { headers: vibexHeaders(token) });
+    if (!response.ok) return { ...status, models: [], note: `providers-${response.status}` };
+    const payload = await response.json().catch(() => null);
+    const models = collectModels(payload);
+    if (models.length && env.STATE) await env.STATE.put(MODELS_KEY, JSON.stringify({ models, at: Date.now() }));
+    return { ...status, models, note: models.length ? '' : 'providers-empty' };
+  } catch (error) {
+    return { ...status, models: [], note: String((error && error.message) || error).slice(0, 80) };
+  }
+}
+
+async function aiRelay(request, env, headers) {
+  const token = env.VIBEX_TOKEN || '';
+  if (!token) return json({ ok: false, error_code: 'TOKEN_MISSING', message: '上游令牌未配置' }, 409, headers);
+  const body = await request.json().catch(() => null);
+  if (!body || !Array.isArray(body.messages) || !body.messages.length) {
+    return json({ ok: false, error_code: 'EMPTY_MESSAGES', message: '缺少 messages' }, 422, headers);
+  }
+  const model = String(body.model || env.VIBEX_MODEL || 'qwen3.8max');
+  const { route, status } = await discoverRoute(env, token);
+  if (status === 401 || status === 403) {
+    return json({ ok: false, error_code: 'TOKEN_REJECTED', message: `上游拒绝令牌（${status}）` }, 401, headers);
+  }
+  let response;
+  try {
+    response = await fetch(`${VIBEX_BASE}${route}`, {
+      method: 'POST',
+      headers: vibexHeaders(token),
+      body: JSON.stringify({
+        model,
+        messages: body.messages.map((item) => ({
+          role: item.role === 'assistant' ? 'assistant' : item.role === 'system' ? 'system' : 'user',
+          content: String(item.content || ''),
+        })),
+        stream: Boolean(body.stream),
+        temperature: typeof body.temperature === 'number' ? body.temperature : 0.7,
+      }),
+    });
+  } catch (error) {
+    return json({ ok: false, error_code: 'UPSTREAM_UNREACHABLE', message: String((error && error.message) || error).slice(0, 120) }, 502, headers);
+  }
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    if (env.STATE && response.status === 404) await env.STATE.delete(ROUTE_KEY);
+    return json({ ok: false, error_code: 'UPSTREAM_ERROR', status: response.status, message: detail.slice(0, 200) || `上游返回 ${response.status}` }, 502, headers);
+  }
+  if (!body.stream) {
+    const payload = await response.json().catch(() => null);
+    const message = payload && payload.choices && payload.choices[0] && payload.choices[0].message;
+    const text = message ? message.content : (payload && typeof payload.text === 'string' ? payload.text : '');
+    return json({ ok: true, text: text || '', model: (payload && payload.model) || model, usage: (payload && payload.usage) || null, route }, 200, headers);
+  }
+  return new Response(response.body, {
+    status: 200,
+    headers: { ...headers, 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
+
 async function loadState(env) {
   if (env.STATE) {
     const cached = await env.STATE.get(CACHE_KEY, 'json');
@@ -87,6 +216,14 @@ export default {
     try {
       if (url.pathname === '/health') {
         return json({ ok: true, service: 'infinity-data', repo: REPO, file: FILE, cache: Boolean(env.STATE) }, 200, headers);
+      }
+
+      if (url.pathname === '/api/ai/status') {
+        return json({ ok: true, data: await aiStatus(env) }, 200, headers);
+      }
+
+      if (url.pathname === '/api/ai/relay' && request.method === 'POST') {
+        return await aiRelay(request, env, headers);
       }
 
       if (url.pathname === '/state' && request.method === 'GET') {

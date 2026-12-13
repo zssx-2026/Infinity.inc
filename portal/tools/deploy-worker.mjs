@@ -79,5 +79,7 @@ const kv = await ensureKv();
 await upload(kv);
 const github = process.env.GITHUB_DATA_TOKEN || process.env['gittoken_zssx-2026_1'];
 if (github) await putSecret('GITHUB_TOKEN', github);
+const vibex = process.env.VIBEX_TOKEN;
+if (vibex) await putSecret('VIBEX_TOKEN', vibex);
 const hosted = await enableSubdomain();
 console.log(JSON.stringify({ deployed: NAME, kv, url: hosted.url }));
