@@ -1,23 +1,40 @@
-/* CodeCraft：VS Code 式工作台（活动栏 / 资源管理器 / 标签页 / 高亮编辑区 / 命令面板 / 状态栏）。 */
+/* CodeCraft：VS Code 级工作台 —— 多光标、查找替换、大纲、真实编译诊断、行号槽、行操作、真实 Git 状态。 */
 
 (function () {
   const LANGUAGES = { c: 'c', h: 'c', cpp: 'cpp', cc: 'cpp', hpp: 'cpp', cs: 'csharp', java: 'java', py: 'python', rs: 'rust', fs: 'fsharp', js: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', html: 'xml', css: 'css', go: 'go', md: 'markdown', json: 'json', xml: 'xml', yml: 'yaml', yaml: 'yaml', iss: 'ini', is: 'ini', sh: 'bash', ps1: 'powershell', sql: 'sql', txt: 'plaintext' };
   const LABELS = { c: 'C', cpp: 'C++', csharp: 'C#', java: 'Java', python: 'Python', rust: 'Rust', fsharp: 'F#', javascript: 'JavaScript', typescript: 'TypeScript', xml: 'XML/HTML', css: 'CSS', go: 'Go', markdown: 'Markdown', json: 'JSON', yaml: 'YAML', ini: 'Infinity Script', bash: 'Shell', powershell: 'PowerShell', sql: 'SQL', plaintext: '纯文本' };
+  const LINE_H = 20;
+  const FONT = '12.5px/20px ui-monospace, Consolas, monospace';
+  const PAD_X = 12;
+  const PAD_Y = 10;
+  const MAX_HL = 240000;
 
   const esc = (text) => String(text).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
-
-  function languageFor(filePath) {
-    const ext = String(filePath || '').split('.').pop().toLowerCase();
-    return LANGUAGES[ext] || 'plaintext';
-  }
+  const escAttr = (text) => esc(text).replace(/"/g, '&quot;');
+  const languageFor = (filePath) => LANGUAGES[String(filePath || '').split('.').pop().toLowerCase()] || 'plaintext';
+  const baseName = (filePath) => String(filePath || '').split(/[\\/]/).pop();
+  const extOf = (filePath) => String(filePath || '').split('.').pop().toLowerCase();
 
   function iconFor(entry) {
     if (entry.dir) return '▸';
     const ext = String(entry.name).split('.').pop().toLowerCase();
     if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext)) return '🖼';
-    if (['md'].includes(ext)) return '¶';
+    if (ext === 'md') return '¶';
     if (['json', 'yml', 'yaml'].includes(ext)) return '{}';
     return '·';
+  }
+
+  /* 单例进程桥：一个监听，多个挂载点各自消费。 */
+  const SINKS = new Set();
+  const ORPHANS = new Map();
+  if (window.studio && window.studio.onProcessOutput) {
+    window.studio.onProcessOutput((payload) => {
+      ORPHANS.set(payload.id, (ORPHANS.get(payload.id) || '') + payload.text);
+      SINKS.forEach((sink) => sink('out', payload));
+    });
+    window.studio.onProcessExit((payload) => {
+      SINKS.forEach((sink) => sink('exit', payload));
+    });
   }
 
   function mountEditor(host) {
@@ -25,9 +42,10 @@
       <div class="wb">
         <div class="activity">
           <button class="act active" data-view="explorer" title="资源管理器">🗂</button>
-          <button class="act" data-view="search" title="搜索">🔍</button>
+          <button class="act" data-view="search" title="全局搜索">🔍</button>
+          <button class="act" data-view="outline" title="大纲">☰</button>
           <button class="act" data-view="scm" title="源代码管理">⑂</button>
-          <button class="act" data-view="ext" title="扩展">◫</button>
+          <button class="act" data-view="ext" title="扩展与语言">◫</button>
           <div class="act-spacer"></div>
           <button class="act" data-view="settings" title="设置">⚙</button>
         </div>
@@ -42,116 +60,819 @@
         <section class="edit-col">
           <div class="tabs" id="tabs"></div>
           <div class="crumbs" id="crumbs"></div>
-          <div class="edit-host" id="edit-host">
-            <pre class="hl-pane" id="hl" aria-hidden="true"><code></code></pre>
-            <textarea id="code" spellcheck="false" wrap="off" placeholder="打开文件后在此编辑 · Ctrl+Shift+P 打开命令面板"></textarea>
-            <div class="welcome" id="welcome">
-              <h2>CodeCraft</h2>
-              <p class="muted">打开文件夹或文件开始；Ctrl+Shift+P 命令面板，Ctrl+P 快速打开，Ctrl+S 保存。</p>
+          <div class="cc-edit">
+            <div class="cc-gutter" id="cc-gutter"></div>
+            <div class="edit-host" id="edit-host">
+              <div class="cc-deco" id="cc-deco"></div>
+              <pre class="hl-pane" id="hl" aria-hidden="true"><code></code></pre>
+              <textarea id="code" spellcheck="false" wrap="off" placeholder="打开文件后在此编辑 · Ctrl+Shift+P 命令面板"></textarea>
+              <div class="cc-deco" id="cc-carets"></div>
+              <div class="cc-find" id="cc-find" hidden>
+                <input id="find-q" placeholder="查找" spellcheck="false">
+                <span class="cc-count" id="find-count">0/0</span>
+                <button class="mini" id="find-prev" title="上一个 (Shift+Enter)">↑</button>
+                <button class="mini" id="find-next" title="下一个 (Enter)">↓</button>
+                <button class="mini" id="find-case" title="区分大小写">Aa</button>
+                <button class="mini" id="find-regex" title="正则表达式">.*</button>
+                <input id="find-r" placeholder="替换为" spellcheck="false">
+                <button class="mini" id="find-one" title="替换">↻</button>
+                <button class="mini" id="find-all" title="全部替换">⇉</button>
+                <button class="mini" id="find-close" title="关闭 (Esc)">×</button>
+              </div>
+              <div class="welcome" id="welcome">
+                <h2>CodeCraft</h2>
+                <p class="muted">Ctrl+Shift+P 命令面板 · Ctrl+P 快速打开 · Ctrl+F 查找 · Ctrl+D 多光标 · Ctrl+/ 注释 · Alt+↑↓ 移动行</p>
+              </div>
             </div>
           </div>
           <div class="cc-panel">
             <div class="cc-panel-tabs">
               <button class="active" data-panel="terminal">终端</button>
               <button data-panel="output">输出</button>
-              <button data-panel="problems">问题</button>
-              <span class="spacer" style="flex:1"></span>
+              <button data-panel="problems">问题 <span id="cc-problems-badge" class="badge-dot" hidden></span></button>
+              <span style="flex:1"></span>
+              <button id="cc-check" title="对当前文件跑真实编译器/解释器语法检查">⚕ 诊断</button>
               <button id="cc-run" class="primary">▶ 运行当前文件</button>
             </div>
             <pre class="cc-panel-body" id="cc-terminal">$ 就绪（真实终端，命令在打开的项目目录执行）
 </pre>
+            <div class="cc-problems-body" id="cc-problems" hidden></div>
             <div class="cc-input-row"><span class="mono">$</span><input id="cc-cmd" placeholder="输入命令，回车执行；例如 node -v / dir / git status"></div>
           </div>
           <div class="statusbar">
             <span id="st-lang">纯文本</span>
             <span id="st-pos">行 1，列 1</span>
+            <span id="st-sel" hidden></span>
+            <span id="st-cur" hidden></span>
+            <span id="st-diag" hidden></span>
             <span class="st-spacer"></span>
-            <span>UTF-8</span><span>LF</span><span>空格: 2</span>
+            <span id="st-indent">空格: 2</span><span>UTF-8</span><span>LF</span>
             <span id="st-file">未打开文件</span>
           </div>
         </section>
       </div>`;
 
-    const sideBody = host.querySelector('#side-body');
-    const sideTitle = host.querySelector('#side-title');
-    const tabsEl = host.querySelector('#tabs');
-    const crumbsEl = host.querySelector('#crumbs');
-    const code = host.querySelector('#code');
-    const hl = host.querySelector('#hl');
+    const $ = (sel) => host.querySelector(sel);
+    const sideBody = $('#side-body');
+    const sideTitle = $('#side-title');
+    const tabsEl = $('#tabs');
+    const crumbsEl = $('#crumbs');
+    const code = $('#code');
+    const hl = $('#hl');
     const hlCode = hl.querySelector('code');
-    const welcome = host.querySelector('#welcome');
+    const welcome = $('#welcome');
+    const gutter = $('#cc-gutter');
+    const deco = $('#cc-deco');
+    const caretLayer = $('#cc-carets');
+    const findBar = $('#cc-find');
+    const findQ = $('#find-q');
+    const findR = $('#find-r');
+    const findCount = $('#find-count');
+    const panelPre = $('#cc-terminal');
+    const panelProblems = $('#cc-problems');
+    const processInput = $('#cc-cmd');
 
     const tabs = [];
+    const treeState = { collapsed: new Set() };
+    const diags = new Map();
+    const history = [];
+    const redoStack = [];
+    let cursors = [{ anchor: 0, head: 0 }];
     let activePath = null;
     let folderRoot = null;
+    let initialValue = '';
+    let charW = 7.5;
+    let searchMatches = [];
+    let searchIndex = 0;
+    let searchCfg = { case: false, regex: false };
+    let panelMode = 'terminal';
+    let liveId = null;
+    let lastPaint = 0;
 
-    /* ---------------------------------------------------------- 编辑器 */
+    /* ---------- 字体度量 ---------- */
+    const probe = document.createElement('span');
+    probe.style.cssText = `position:absolute;left:-9999px;top:0;white-space:pre;visibility:hidden;font:${FONT}`;
+    probe.textContent = '0'.repeat(64);
+    host.appendChild(probe);
+    charW = probe.getBoundingClientRect().width / 64 || 7.5;
 
-    const setLanguage = () => {
-      host.querySelector('#st-lang').textContent = LABELS[languageFor(activePath)] || '纯文本';
-      host.querySelector('#st-file').textContent = activePath ? activePath.split(/[\\/]/).pop() : '未打开文件';
+    /* ---------- 行号与坐标 ---------- */
+    const lineStartsOf = (value) => {
+      const starts = [0];
+      for (let i = 0; i < value.length; i += 1) if (value.charCodeAt(i) === 10) starts.push(i + 1);
+      return starts;
+    };
+    const pointOf = (offset, starts) => {
+      let lo = 0;
+      let hi = starts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (starts[mid] <= offset) lo = mid; else hi = mid - 1;
+      }
+      return { line: lo, col: offset - starts[lo] };
+    };
+    const lineStart = (line) => lineStartsOf(code.value)[Math.max(0, line)] || 0;
+    const offsetOfLineCol = (line, col) => lineStart(line) + Math.max(0, col);
+
+    const renderGutter = () => {
+      const total = code.value.split('\n').length;
+      const badLines = new Set();
+      for (const item of diags.get(activePath) || []) if (item.line) badLines.add(item.line - 1);
+      const caret = pointOf(code.selectionStart, lineStartsOf(code.value)).line;
+      let html = '';
+      for (let i = 0; i < total; i += 1) {
+        html += `<div class="cc-ln${badLines.has(i) ? ' err' : ''}${i === caret ? ' cur' : ''}" data-line="${i}">${i + 1}</div>`;
+      }
+      gutter.innerHTML = html;
+      gutter.scrollTop = code.scrollTop;
     };
 
-    const updatePos = () => {
-      const upto = code.value.slice(0, code.selectionStart);
-      const lines = upto.split('\n');
-      host.querySelector('#st-pos').textContent = `行 ${lines.length}，列 ${lines[lines.length - 1].length + 1}`;
-    };
-
-    const paint = () => {
+    /* ---------- 语法高亮 + 装饰 ---------- */
+    const paintHighlight = () => {
       const language = languageFor(activePath);
       const source = code.value;
       let html;
-      try {
-        html = window.hljs && language !== 'plaintext' && window.hljs.getLanguage(language)
-          ? window.hljs.highlight(source, { language }).value
-          : esc(source);
-      } catch {
-        html = esc(source);
+      if (source.length > MAX_HL) html = esc(source);
+      else {
+        try {
+          html = window.hljs && language !== 'plaintext' && window.hljs.getLanguage(language)
+            ? window.hljs.highlight(source, { language }).value
+            : esc(source);
+        } catch { html = esc(source); }
       }
       hlCode.innerHTML = `${html}\n`;
       hl.scrollTop = code.scrollTop;
       hl.scrollLeft = code.scrollLeft;
     };
 
-    const markDirty = () => {
-      const tab = tabs.find((item) => item.path === activePath);
-      if (!tab) return;
-      tab.content = code.value;
-      if (!tab.dirty) {
-        tab.dirty = true;
-        renderTabs();
+    const paintDeco = () => {
+      if (!activePath) { deco.innerHTML = ''; caretLayer.innerHTML = ''; return; }
+      const value = code.value;
+      const seen = new Set();
+      cursors = cursors.filter((cur) => {
+        cur.anchor = Math.max(0, Math.min(value.length, cur.anchor));
+        cur.head = Math.max(0, Math.min(value.length, cur.head));
+        const key = `${Math.min(cur.anchor, cur.head)}:${Math.max(cur.anchor, cur.head)}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      if (!cursors.length) cursors = [{ anchor: 0, head: 0 }];
+      const starts = lineStartsOf(value);
+      const sx = code.scrollLeft;
+      const sy = code.scrollTop;
+      const w = code.clientWidth;
+      const h = code.clientHeight;
+      const xOf = (col) => PAD_X + col * charW - sx;
+      const yOf = (line) => PAD_Y + line * LINE_H - sy;
+      const pieces = [];
+      const carets = [];
+      const visible = (y) => y > -LINE_H * 2 && y < h + LINE_H * 2;
+
+      const rect = (start, end, cls, extra) => {
+        const a = pointOf(start, starts);
+        const b = pointOf(end, starts);
+        for (let line = a.line; line <= b.line; line += 1) {
+          const y = yOf(line);
+          if (!visible(y)) continue;
+          const c0 = line === a.line ? a.col : 0;
+          const c1 = line === b.line ? b.col : (line < starts.length - 1 ? starts[line + 1] - starts[line] - 1 : value.length - starts[line]);
+          if (c1 <= c0 && cls !== 'cc-caret') continue;
+          const left = xOf(c0);
+          const width = Math.max(2, (c1 - c0) * charW);
+          if (left > w || left + width < 0) continue;
+          pieces.push(`<div class="${cls}" style="left:${left}px;top:${y}px;width:${width}px;height:${LINE_H}px${extra || ''}"></div>`);
+        }
+      };
+
+      searchMatches.forEach((match, index) => {
+        rect(match.start, match.end, index === searchIndex ? 'cc-hit on' : 'cc-hit');
+      });
+      for (let i = 1; i < cursors.length; i += 1) {
+        const cur = cursors[i];
+        if (cur.anchor !== cur.head) rect(Math.min(cur.anchor, cur.head), Math.max(cur.anchor, cur.head), 'cc-sel');
       }
+      pieces.push(...carets);
+      deco.innerHTML = pieces.join('');
+
+      const caretHtml = [];
+      for (let i = 1; i < cursors.length; i += 1) {
+        const cur = cursors[i];
+        const p = pointOf(cur.head, starts);
+        const y = yOf(p.line);
+        if (!visible(y)) continue;
+        const digits = String(i + 1);
+        caretHtml.push(`<div class="cc-caret" style="left:${xOf(p.col)}px;top:${y}px"></div><div class="cc-caret-tag" style="left:${xOf(p.col) + 3}px;top:${y - 13}px">${digits}</div>`);
+      }
+      caretLayer.innerHTML = caretHtml.join('');
+
+      const selLen = Math.abs(code.selectionEnd - code.selectionStart);
+      $('#st-sel').hidden = !selLen;
+      if (selLen) $('#st-sel').textContent = `已选 ${selLen}`;
+      $('#st-cur').hidden = cursors.length < 2;
+      if (cursors.length > 1) $('#st-cur').textContent = `${cursors.length} 个光标`;
     };
 
-    host.addEventListener('input', (event) => {
-      if (event.target === code) {
-        markDirty();
-        paint();
-        updatePos();
+    /* ---------- 状态栏 ---------- */
+    const setLanguage = () => {
+      $('#st-lang').textContent = LABELS[languageFor(activePath)] || '纯文本';
+      $('#st-file').textContent = activePath ? baseName(activePath) : '未打开文件';
+    };
+
+    const updatePos = () => {
+      const starts = lineStartsOf(code.value);
+      const p = pointOf(code.selectionStart, starts);
+      $('#st-pos').textContent = `行 ${p.line + 1}，列 ${p.col + 1}`;
+      cursors[0] = { anchor: code.selectionStart, head: code.selectionEnd };
+    };
+
+    const refreshDiagStatus = () => {
+      const list = diags.get(activePath) || [];
+      const errs = list.filter((d) => d.severity === 'error').length;
+      const warns = list.length - errs;
+      const el = $('#st-diag');
+      el.hidden = !list.length;
+      if (list.length) el.textContent = `⨯ ${errs} ⚠ ${warns}`;
+      $('#cc-problems-badge').hidden = !list.length;
+    };
+
+    /* ---------- 历史（多光标编辑需要自定义撤销栈） ---------- */
+    let lastPush = 0;
+    const pushHistory = (force) => {
+      const now = Date.now();
+      if (!force && now - lastPush < 450 && history.length) { lastPush = now; return; }
+      lastPush = now;
+      history.push({ value: code.value, sel: [code.selectionStart, code.selectionEnd], path: activePath });
+      if (history.length > 200) history.shift();
+      redoStack.length = 0;
+    };
+
+    const restore = (snapshot) => {
+      if (!snapshot) return;
+      code.value = snapshot.value;
+      code.setSelectionRange(snapshot.sel[0], snapshot.sel[1]);
+      cursors = [{ anchor: snapshot.sel[1], head: snapshot.sel[1] }];
+      initialValue = snapshot.value;
+      markDirty();
+      fullRepaint();
+    };
+
+    const undo = () => {
+      if (!history.length) return;
+      redoStack.push({ value: code.value, sel: [code.selectionStart, code.selectionEnd], path: activePath });
+      restore(history.pop());
+    };
+    const redo = () => {
+      if (!redoStack.length) return;
+      history.push({ value: code.value, sel: [code.selectionStart, code.selectionEnd], path: activePath });
+      restore(redoStack.pop());
+    };
+
+    /* ---------- 多光标批量编辑 ---------- */
+    const applyMultiEdit = (edits) => {
+      const base = code.value;
+      const ordered0 = edits.slice().sort((a, b) => a.start - b.start || a.end - b.end);
+      const sorted = [];
+      for (const edit of ordered0) {
+        if (sorted.length && edit.start < sorted[sorted.length - 1].end) continue;
+        sorted.push(edit);
       }
+      let out = '';
+      let pos = 0;
+      let shift = 0;
+      const placed = [];
+      for (const edit of sorted) {
+        out += base.slice(pos, edit.start) + edit.text;
+        pos = edit.end;
+        const head = edit.start + edit.text.length + shift;
+        shift += edit.text.length - (edit.end - edit.start);
+        placed.push({ head, primary: !!edit.primary });
+      }
+      out += base.slice(pos);
+      code.value = out;
+      initialValue = out;
+      const primaryIndex = Math.max(0, placed.findIndex((item) => item.primary));
+      const ordered = [placed[primaryIndex], ...placed.filter((_, index) => index !== primaryIndex)];
+      cursors = ordered.map((item) => ({ anchor: item.head, head: item.head }));
+      const primary = cursors[0] ? cursors[0].head : out.length;
+      code.setSelectionRange(primary, primary);
+      markDirty();
+      fullRepaint();
+    };
+
+    const insertAtCursors = (text) => {
+      const edits = cursors.map((cur) => ({
+        start: Math.min(cur.anchor, cur.head),
+        end: Math.max(cur.anchor, cur.head),
+        text,
+      }));
+      applyMultiEdit(edits);
+    };
+
+    const deleteAtCursors = (backward) => {
+      const value = code.value;
+      const edits = cursors.map((cur) => {
+        const a = Math.min(cur.anchor, cur.head);
+        const b = Math.max(cur.anchor, cur.head);
+        if (a !== b) return { start: a, end: b, text: '' };
+        if (backward) {
+          const start = a > 0 ? a - 1 : 0;
+          return { start, end: a, text: '' };
+        }
+        const end = Math.min(value.length, b + 1);
+        return { start: b, end, text: '' };
+      }).filter((e) => e.start !== e.end);
+      if (!edits.length) return;
+      applyMultiEdit(edits);
+    };
+
+    const fullRepaint = () => {
+      paintHighlight();
+      renderGutter();
+      paintDeco();
+      updatePos();
+      refreshDiagStatus();
+      scheduleOutline();
+    };
+
+    /* ---------- 变更检测（原生 input 同步到多光标模型） ---------- */
+    const diffEdit = (before, after) => {
+      let start = 0;
+      const max = Math.min(before.length, after.length);
+      while (start < max && before.charCodeAt(start) === after.charCodeAt(start)) start += 1;
+      let endBefore = before.length;
+      let endAfter = after.length;
+      while (endBefore > start && endAfter > start && before.charCodeAt(endBefore - 1) === after.charCodeAt(endAfter - 1)) {
+        endBefore -= 1;
+        endAfter -= 1;
+      }
+      return { start, end: endBefore, text: after.slice(start, endAfter) };
+    };
+
+    code.addEventListener('beforeinput', () => { pushHistory(false); });
+
+    code.addEventListener('input', () => {
+      const edit = diffEdit(initialValue, code.value);
+      let others = cursors.slice(1);
+      if (others.length && (edit.end - edit.start > 64 || edit.text.indexOf(String.fromCharCode(10)) >= 0)) {
+        cursors = [{ anchor: code.selectionStart, head: code.selectionEnd }];
+        others = [];
+      }
+      if (others.length && (edit.start !== edit.end || edit.text)) {
+        const removed = edit.end - edit.start;
+        const edits = [{ start: edit.start, end: edit.end, text: edit.text, primary: true }];
+        for (const cur of others) {
+          const a = Math.min(cur.anchor, cur.head);
+          const b = Math.max(cur.anchor, cur.head);
+          if (a !== b) edits.push({ start: a, end: b, text: edit.text });
+          else if (removed > 0) edits.push({ start: Math.max(0, a - removed), end: a, text: edit.text });
+          else edits.push({ start: a, end: a, text: edit.text });
+        }
+        code.value = initialValue;
+        applyMultiEdit(edits);
+        return;
+      }
+      initialValue = code.value;
+      markDirty();
+      fullRepaint();
+      updateFindMatches(true);
     });
+
     code.addEventListener('scroll', () => {
       hl.scrollTop = code.scrollTop;
       hl.scrollLeft = code.scrollLeft;
+      gutter.scrollTop = code.scrollTop;
+      paintDeco();
     });
-    code.addEventListener('click', updatePos);
-    code.addEventListener('keyup', updatePos);
+    code.addEventListener('click', (event) => {
+      if (!event.altKey) cursors = [{ anchor: code.selectionStart, head: code.selectionEnd }];
+      else addCursorAtOffset(code.selectionStart);
+      updatePos();
+      paintDeco();
+      renderGutter();
+    });
+    code.addEventListener('select', () => { updatePos(); paintDeco(); });
+    code.addEventListener('keyup', () => { updatePos(); paintDeco(); renderGutter(); });
+
+    const addCursorAtOffset = (offset) => {
+      if (cursors.some((cur) => Math.min(cur.anchor, cur.head) === offset)) return;
+      cursors.push({ anchor: offset, head: offset });
+      paintDeco();
+    };
+
+    const wordRangeAt = (offset) => {
+      const value = code.value;
+      const isWord = (ch) => /[A-Za-z0-9_$]/.test(ch || '');
+      let a = offset;
+      let b = offset;
+      while (a > 0 && isWord(value[a - 1])) a -= 1;
+      while (b < value.length && isWord(value[b])) b += 1;
+      return a === b ? null : { start: a, end: b };
+    };
+
+    const addNextOccurrence = () => {
+      let range = null;
+      if (code.selectionStart !== code.selectionEnd) range = { start: code.selectionStart, end: code.selectionEnd };
+      else range = wordRangeAt(code.selectionStart);
+      if (!range) return;
+      const needle = code.value.slice(range.start, range.end);
+      if (!needle) return;
+      if (cursors.length === 1 && (cursors[0].anchor !== cursors[0].head || range.start !== cursors[0].anchor)) {
+        cursors = [{ anchor: range.start, head: range.end }];
+      }
+      const from = Math.max(...cursors.map((cur) => Math.max(cur.anchor, cur.head)));
+      let found = code.value.indexOf(needle, from);
+      if (found < 0) return;
+      const exists = cursors.some((cur) => Math.min(cur.anchor, cur.head) === found);
+      if (exists) return;
+      cursors = [{ anchor: found, head: found + needle.length }, ...cursors];
+      code.setSelectionRange(found, found + needle.length);
+      initialValue = code.value;
+      paintDeco();
+      updatePos();
+      renderGutter();
+    };
+
+    /* ---------- 键处理：自动缩进 / 括号配对 / 行操作 ---------- */
+    const COMMENT = { javascript: '//', typescript: '//', c: '//', cpp: '//', csharp: '//', java: '//', go: '//', rust: '//', python: '#', bash: '#', powershell: '#', yaml: '#', sql: '--', ini: ';' };
+
+    const currentIndent = () => {
+      const starts = lineStartsOf(code.value);
+      const p = pointOf(code.selectionStart, starts);
+      const lineText = code.value.slice(starts[p.line], code.selectionStart);
+      return (lineText.match(/^[ \t]*/) || [''])[0];
+    };
+
     code.addEventListener('keydown', (event) => {
+      const mod = event.ctrlKey || event.metaKey;
+      const lower = event.key.toLowerCase();
+
+      if (mod && lower === 'z' && !event.shiftKey) { event.preventDefault(); undo(); return; }
+      if ((mod && lower === 'y') || (mod && event.shiftKey && lower === 'z')) { event.preventDefault(); redo(); return; }
+      if (mod && lower === 'd') { event.preventDefault(); addNextOccurrence(); return; }
+      if (mod && lower === 'f') { event.preventDefault(); openFind(false); return; }
+      if (mod && lower === 'h') { event.preventDefault(); openFind(true); return; }
+      if (mod && lower === '/') { event.preventDefault(); toggleComment(); return; }
+      if (mod && event.shiftKey && lower === 'k') { event.preventDefault(); deleteLines(); return; }
+      if (mod && lower === 'g') { event.preventDefault(); gotoLine(); return; }
+
+      if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+        event.preventDefault();
+        duplicateLines();
+        return;
+      }
+      if (event.altKey && !mod && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+        event.preventDefault();
+        moveLines(event.key === 'ArrowUp' ? -1 : 1);
+        return;
+      }
+      if (event.key === 'Escape' && cursors.length > 1) {
+        cursors = [{ anchor: code.selectionStart, head: code.selectionEnd }];
+        paintDeco();
+        return;
+      }
+
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        pushHistory(true);
+        const indent = currentIndent();
+        const before = code.value.slice(0, code.selectionStart);
+        const opensBlock = /[{([]\s*$/.test(before);
+        const step = '  ';
+        const extra = opensBlock ? step : '';
+        if (cursors.length > 1) { insertAtCursors(`\n${indent}${extra}`); return; }
+        const insert = `\n${indent}${extra}`;
+        const start = code.selectionStart;
+        code.setRangeText(insert, start, code.selectionEnd, 'end');
+        initialValue = code.value;
+        markDirty();
+        fullRepaint();
+        return;
+      }
+
       if (event.key === 'Tab') {
         event.preventDefault();
-        const start = code.selectionStart;
-        code.setRangeText('  ', start, code.selectionEnd, 'end');
-        markDirty(); paint();
+        pushHistory(true);
+        const multiLine = code.value.slice(code.selectionStart, code.selectionEnd).includes('\n');
+        if (multiLine) { indentSelection(event.shiftKey ? -1 : 1); return; }
+        if (event.shiftKey) { outdentLine(); return; }
+        if (cursors.length > 1) { insertAtCursors('  '); return; }
+        code.setRangeText('  ', code.selectionStart, code.selectionEnd, 'end');
+        initialValue = code.value;
+        markDirty();
+        fullRepaint();
+        return;
+      }
+
+      if (event.key === 'Backspace' && cursors.length > 1) {
+        event.preventDefault();
+        pushHistory(true);
+        deleteAtCursors(true);
+        return;
+      }
+      if (event.key === 'Delete' && cursors.length > 1) {
+        event.preventDefault();
+        pushHistory(true);
+        deleteAtCursors(false);
+        return;
+      }
+
+      const pairs = { '(': ')', '[': ']', '{': '}', '"': '"', "'": "'", '`': '`' };
+      if (pairs[event.key] && !mod) {
+        const a = code.selectionStart;
+        const b = code.selectionEnd;
+        if (a === b) {
+          const nextChar = code.value[a];
+          if (nextChar === pairs[event.key]) {
+            event.preventDefault();
+            code.setSelectionRange(a + 1, a + 1);
+            initialValue = code.value;
+            fullRepaint();
+            return;
+          }
+          event.preventDefault();
+          pushHistory(true);
+          const sel = code.value.slice(a, b);
+          if (cursors.length > 1) { insertAtCursors(event.key + sel + pairs[event.key]); return; }
+          code.setRangeText(`${event.key}${sel}${pairs[event.key]}`, a, b, 'end');
+          code.setSelectionRange(a + 1, a + 1 + sel.length);
+          initialValue = code.value;
+          markDirty();
+          fullRepaint();
+          return;
+        }
+      }
+
+      if (event.key.length === 1 && !mod && !event.altKey && cursors.length > 1) {
+        event.preventDefault();
+        pushHistory(true);
+        insertAtCursors(event.key);
+        return;
       }
     });
 
-    /* ---------------------------------------------------------- 标签页 */
+    const indentSelection = (dir) => {
+      const starts = lineStartsOf(code.value);
+      const a = pointOf(code.selectionStart, starts).line;
+      const b = pointOf(code.selectionEnd, starts).line;
+      const lines = code.value.split('\n');
+      for (let i = a; i <= b; i += 1) {
+        if (dir > 0) lines[i] = `  ${lines[i]}`;
+        else lines[i] = lines[i].replace(/^ {1,2}|^\t/, '');
+      }
+      code.value = lines.join('\n');
+      initialValue = code.value;
+      code.setSelectionRange(starts[a], starts[a] + lines.slice(a, b + 1).join('\n').length);
+      markDirty();
+      fullRepaint();
+    };
 
+    const outdentLine = () => {
+      const starts = lineStartsOf(code.value);
+      const line = pointOf(code.selectionStart, starts).line;
+      const from = starts[line];
+      const text = code.value.slice(from, from + 2);
+      const remove = text.startsWith('  ') ? 2 : (text.startsWith('\t') || text.startsWith(' ') ? 1 : 0);
+      if (!remove) return;
+      code.setRangeText('', from, from + remove, 'end');
+      initialValue = code.value;
+      markDirty();
+      fullRepaint();
+    };
+
+    const toggleComment = () => {
+      const token = COMMENT[languageFor(activePath)] || '//';
+      const starts = lineStartsOf(code.value);
+      const a = pointOf(code.selectionStart, starts).line;
+      const b = pointOf(code.selectionEnd, starts).line;
+      const lines = code.value.split('\n');
+      const allCommented = lines.slice(a, b + 1).every((line) => !line.trim() || line.trimStart().startsWith(token));
+      for (let i = a; i <= b; i += 1) {
+        if (!lines[i].trim()) continue;
+        if (allCommented) lines[i] = lines[i].replace(new RegExp(`(\\s*)${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s?`), '$1');
+        else {
+          const indent = (lines[i].match(/^[ \t]*/) || [''])[0];
+          lines[i] = `${indent}${token} ${lines[i].slice(indent.length)}`;
+        }
+      }
+      pushHistory(true);
+      code.value = lines.join('\n');
+      initialValue = code.value;
+      code.setSelectionRange(starts[a], starts[a] + lines.slice(a, b + 1).join('\n').length);
+      markDirty();
+      fullRepaint();
+    };
+
+    const deleteLines = () => {
+      const starts = lineStartsOf(code.value);
+      const a = pointOf(code.selectionStart, starts).line;
+      const b = pointOf(code.selectionEnd, starts).line;
+      const lines = code.value.split('\n');
+      pushHistory(true);
+      lines.splice(a, b - a + 1);
+      code.value = lines.join('\n');
+      initialValue = code.value;
+      const caret = Math.min(starts[a] || 0, code.value.length);
+      code.setSelectionRange(caret, caret);
+      markDirty();
+      fullRepaint();
+    };
+
+    const moveLines = (dir) => {
+      const starts = lineStartsOf(code.value);
+      const a = pointOf(code.selectionStart, starts).line;
+      const b = pointOf(code.selectionEnd, starts).line;
+      const lines = code.value.split('\n');
+      const target = dir < 0 ? a - 1 : b + 1;
+      if (target < 0 || target >= lines.length) return;
+      pushHistory(true);
+      const block = lines.splice(a, b - a + 1);
+      lines.splice(dir < 0 ? a - 1 : a + 1, 0, ...block);
+      code.value = lines.join('\n');
+      initialValue = code.value;
+      const newStarts = lineStartsOf(code.value);
+      const shift = dir < 0 ? a - 1 : a + 1;
+      code.setSelectionRange(newStarts[shift], newStarts[shift] + block.join('\n').length);
+      markDirty();
+      fullRepaint();
+    };
+
+    const duplicateLines = () => {
+      const starts = lineStartsOf(code.value);
+      const a = pointOf(code.selectionStart, starts).line;
+      const b = pointOf(code.selectionEnd, starts).line;
+      const lines = code.value.split('\n');
+      const block = lines.slice(a, b + 1);
+      pushHistory(true);
+      lines.splice(b + 1, 0, ...block);
+      code.value = lines.join('\n');
+      initialValue = code.value;
+      const newStarts = lineStartsOf(code.value);
+      code.setSelectionRange(newStarts[b + 1], newStarts[b + 1] + block.join('\n').length);
+      markDirty();
+      fullRepaint();
+    };
+
+    const gotoLine = () => {
+      const raw = window.prompt('跳转到行（可写 行:列）', String(pointOf(code.selectionStart, lineStartsOf(code.value)).line + 1));
+      if (!raw) return;
+      const [lineText, colText] = raw.split(':');
+      const line = Math.max(1, Number(lineText) || 1) - 1;
+      const col = Math.max(0, (Number(colText) || 1) - 1);
+      const offset = offsetOfLineCol(line, col);
+      code.focus();
+      code.setSelectionRange(offset, offset);
+      const target = offsetOfLineCol(line, 0);
+      code.scrollTop = Math.max(0, (line * LINE_H) - code.clientHeight / 2);
+      updatePos();
+      paintDeco();
+      renderGutter();
+      void target;
+    };
+
+    /* ---------- 查找 / 替换 ---------- */
+    const buildMatcher = (query) => {
+      if (!query) return null;
+      try {
+        if (searchCfg.regex) return new RegExp(query, searchCfg.case ? 'g' : 'gi');
+        const body = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(body, searchCfg.case ? 'g' : 'gi');
+      } catch { return null; }
+    };
+
+    let findDirty = false;
+    const updateFindMatches = (keepIndex) => {
+      const query = findQ.value;
+      const matcher = buildMatcher(query);
+      searchMatches = [];
+      if (matcher) {
+        const value = code.value;
+        let guard = 0;
+        let m = matcher.exec(value);
+        while (m && guard < 20000) {
+          if (m[0].length === 0) { matcher.lastIndex += 1; m = matcher.exec(value); guard += 1; continue; }
+          searchMatches.push({ start: m.index, end: m.index + m[0].length });
+          m = matcher.exec(value);
+          guard += 1;
+        }
+      }
+      if (!keepIndex) searchIndex = 0;
+      searchIndex = Math.min(searchIndex, Math.max(0, searchMatches.length - 1));
+      findCount.textContent = `${searchMatches.length ? searchIndex + 1 : 0}/${searchMatches.length}`;
+      findDirty = false;
+      paintDeco();
+    };
+
+    const searchStep = (dir) => {
+      if (!searchMatches.length) return;
+      searchIndex = (searchIndex + dir + searchMatches.length) % searchMatches.length;
+      const match = searchMatches[searchIndex];
+      code.focus();
+      code.setSelectionRange(match.start, match.end);
+      const line = pointOf(match.start, lineStartsOf(code.value)).line;
+      if (line * LINE_H < code.scrollTop || line * LINE_H > code.scrollTop + code.clientHeight - LINE_H * 2) {
+        code.scrollTop = Math.max(0, line * LINE_H - code.clientHeight / 2);
+      }
+      findCount.textContent = `${searchIndex + 1}/${searchMatches.length}`;
+      updatePos();
+      paintDeco();
+      renderGutter();
+      hl.scrollTop = code.scrollTop;
+      hl.scrollLeft = code.scrollLeft;
+      gutter.scrollTop = code.scrollTop;
+    };
+
+    const openFind = (withReplace) => {
+      findBar.hidden = false;
+      findR.style.display = withReplace ? '' : 'none';
+      $('#find-one').style.display = withReplace ? '' : 'none';
+      $('#find-all').style.display = withReplace ? '' : 'none';
+      const sel = code.value.slice(code.selectionStart, code.selectionEnd);
+      if (sel && !sel.includes('\n')) findQ.value = sel;
+      findQ.focus();
+      findQ.select();
+      updateFindMatches(false);
+      if (searchMatches.length) searchStep(0);
+    };
+    const closeFind = () => { findBar.hidden = true; searchMatches = []; paintDeco(); code.focus(); };
+
+    findQ.addEventListener('input', () => { updateFindMatches(false); if (searchMatches.length) searchStep(0); });
+    findQ.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); searchStep(event.shiftKey ? -1 : 1); }
+      if (event.key === 'Escape') { event.preventDefault(); closeFind(); }
+    });
+    findR.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); replaceOne(); }
+      if (event.key === 'Escape') { event.preventDefault(); closeFind(); }
+    });
+    $('#find-prev').addEventListener('click', () => searchStep(-1));
+    $('#find-next').addEventListener('click', () => searchStep(1));
+    $('#find-close').addEventListener('click', closeFind);
+    $('#find-case').addEventListener('click', (event) => {
+      searchCfg.case = !searchCfg.case;
+      event.currentTarget.classList.toggle('on', searchCfg.case);
+      updateFindMatches(false);
+    });
+    $('#find-regex').addEventListener('click', (event) => {
+      searchCfg.regex = !searchCfg.regex;
+      event.currentTarget.classList.toggle('on', searchCfg.regex);
+      updateFindMatches(false);
+    });
+
+    const replaceOne = () => {
+      if (!searchMatches.length) return;
+      const match = searchMatches[searchIndex];
+      pushHistory(true);
+      const replacement = findR.value;
+      code.setRangeText(replacement, match.start, match.end, 'select');
+      initialValue = code.value;
+      markDirty();
+      fullRepaint();
+      updateFindMatches(true);
+      searchStep(0);
+    };
+
+    const replaceAll = () => {
+      if (!searchMatches.length) return;
+      pushHistory(true);
+      const value = code.value;
+      let out = '';
+      let pos = 0;
+      for (const match of searchMatches) {
+        out += value.slice(pos, match.start) + findR.value;
+        pos = match.end;
+      }
+      out += value.slice(pos);
+      code.value = out;
+      initialValue = out;
+      code.setSelectionRange(0, 0);
+      markDirty();
+      fullRepaint();
+      updateFindMatches(false);
+      toast(`已替换 ${searchMatches.length} 处`);
+    };
+
+    $('#find-one').addEventListener('click', replaceOne);
+    $('#find-all').addEventListener('click', replaceAll);
+
+    /* 全局 Ctrl+F 也能唤起（宿主捕获） */
+    host.addEventListener('keydown', (event) => {
+      const mod = event.ctrlKey || event.metaKey;
+      if (!mod) return;
+      const lower = event.key.toLowerCase();
+      if (lower === 's' && event.shiftKey) { event.preventDefault(); save(true); return; }
+      if (lower === 's') { event.preventDefault(); save(false); return; }
+      if (lower === 'p' && event.shiftKey) { event.preventDefault(); quickOpen(); return; }
+      if (lower === 'p') { event.preventDefault(); quickFiles(); return; }
+      if (lower === 'f') { event.preventDefault(); openFind(false); return; }
+      if (lower === 'w') { event.preventDefault(); if (activePath) closeTab(activePath); }
+    });
+
+    /* ---------- 标签页 / 面包屑 ---------- */
     const renderTabs = () => {
-      tabsEl.innerHTML = tabs.map((tab) => `<div class="tab ${tab.path === activePath ? 'active' : ''}" data-path="${esc(tab.path)}">
+      tabsEl.innerHTML = tabs.map((tab) => `<div class="tab ${tab.path === activePath ? 'active' : ''}" data-path="${escAttr(tab.path)}">
         <span class="tab-name">${esc(tab.name)}${tab.dirty ? '<i class="dot"></i>' : ''}</span>
-        <button class="tab-close" data-close="${esc(tab.path)}">×</button>
+        <button class="tab-close" data-close="${escAttr(tab.path)}">×</button>
       </div>`).join('');
       tabsEl.querySelectorAll('.tab').forEach((node) => {
         node.addEventListener('click', (event) => {
@@ -170,7 +891,16 @@
     const renderCrumbs = () => {
       if (!activePath) { crumbsEl.innerHTML = ''; return; }
       const parts = activePath.replace(/\\/g, '/').split('/');
-      crumbsEl.innerHTML = parts.map((part, index) => `<span class="${index === parts.length - 1 ? 'last' : ''}">${esc(part)}</span>`).join('<span class="sep">›</span>');
+      const symbol = symbolAtLine(pointOf(code.selectionStart, lineStartsOf(code.value)).line);
+      const html = parts.map((part, index) => `<span class="${index === parts.length - 1 ? 'last' : ''}">${esc(part)}</span>`).join('<span class="sep">›</span>');
+      crumbsEl.innerHTML = symbol ? `${html}<span class="sep">›</span><span class="cc-sym">${esc(symbol.name)}</span>` : html;
+    };
+
+    const markDirty = () => {
+      const tab = tabs.find((item) => item.path === activePath);
+      if (!tab) return;
+      tab.content = code.value;
+      if (!tab.dirty) { tab.dirty = true; renderTabs(); }
     };
 
     const activate = (filePath) => {
@@ -178,12 +908,17 @@
       if (!tab) return;
       activePath = filePath;
       code.value = tab.content;
+      initialValue = tab.content;
+      cursors = [{ anchor: 0, head: 0 }];
+      code.setSelectionRange(0, 0);
       welcome.hidden = true;
+      history.length = 0;
+      redoStack.length = 0;
       renderTabs();
-      renderCrumbs();
       setLanguage();
-      updatePos();
-      paint();
+      fullRepaint();
+      renderCrumbs();
+      if (treeState.view === 'outline') showOutline();
       code.focus();
     };
 
@@ -191,21 +926,25 @@
       const index = tabs.findIndex((item) => item.path === filePath);
       if (index < 0) return;
       tabs.splice(index, 1);
+      diags.delete(filePath);
       if (activePath === filePath) {
         const next = tabs[index] || tabs[index - 1];
         if (next) activate(next.path);
         else {
           activePath = null;
           code.value = '';
+          initialValue = '';
           welcome.hidden = false;
           tabsEl.innerHTML = '';
           crumbsEl.innerHTML = '';
           hlCode.innerHTML = '';
+          gutter.innerHTML = '';
+          deco.innerHTML = '';
+          caretLayer.innerHTML = '';
           setLanguage();
+          refreshDiagStatus();
         }
-      } else {
-        renderTabs();
-      }
+      } else renderTabs();
     };
 
     const openFile = async (filePath) => {
@@ -213,203 +952,362 @@
       if (existing) { activate(filePath); return; }
       try {
         const content = await window.studio.readText(filePath);
-        tabs.push({ path: filePath, name: filePath.split(/[\\/]/).pop(), content, dirty: false });
+        tabs.push({ path: filePath, name: baseName(filePath), content, dirty: false });
         activate(filePath);
       } catch (error) {
-        alert(`无法打开：${error.message || error}`);
+        toast(`无法打开：${error.message || error}`, 'bad');
       }
     };
 
-    /* ---------------------------------------------------------- 资源管理器 */
-
+    /* ---------- 资源管理器 ---------- */
     const renderTree = (items, depth = 0) => items.map((item) => {
       const pad = 8 + depth * 12;
       if (item.dir) {
-        return `<div class="tree-row dir" style="padding-left:${pad}px">${iconFor(item)} ${esc(item.name)}</div>${renderTree(item.children || [], depth + 1)}`;
+        const collapsed = treeState.collapsed.has(item.path);
+        const head = `<div class="tree-row dir" data-dir="${escAttr(item.path)}" style="padding-left:${pad}px">${collapsed ? '▸' : '▾'} ${esc(item.name)}</div>`;
+        return collapsed ? head : head + renderTree(item.children || [], depth + 1);
       }
-      return `<div class="tree-row" style="padding-left:${pad}px" data-path="${esc(item.path)}">${iconFor(item)} ${esc(item.name)}</div>`;
+      return `<div class="tree-row" style="padding-left:${pad}px" data-path="${escAttr(item.path)}">${iconFor(item)} ${esc(item.name)}</div>`;
     }).join('');
 
+    let treeCache = [];
     const showExplorer = async (root) => {
+      treeState.view = 'explorer';
       folderRoot = root || folderRoot;
       sideTitle.textContent = '资源管理器';
       if (!folderRoot) { sideBody.innerHTML = '<div class="side-empty">尚未打开文件夹</div>'; return; }
-      const items = await window.studio.listTree(folderRoot, 4);
-      sideBody.innerHTML = `<div class="side-root">${esc(folderRoot.split(/[\\/]/).pop())}</div>${renderTree(items)}`;
+      if (root || !treeCache.length) treeCache = await window.studio.listTree(folderRoot, 5);
+      sideBody.innerHTML = `<div class="side-root">${esc(baseName(folderRoot))}</div>${renderTree(treeCache)}`;
       sideBody.querySelectorAll('[data-path]').forEach((node) => node.addEventListener('click', () => openFile(node.dataset.path)));
+      sideBody.querySelectorAll('[data-dir]').forEach((node) => node.addEventListener('click', () => {
+        const dir = node.dataset.dir;
+        if (treeState.collapsed.has(dir)) treeState.collapsed.delete(dir);
+        else treeState.collapsed.add(dir);
+        showExplorer();
+      }));
     };
 
-    host.querySelector('#open-folder').addEventListener('click', async () => {
+    $('#open-folder').addEventListener('click', async () => {
       const root = await window.studio.openDirectory();
-      if (root) showExplorer(root);
+      if (root) { treeCache = []; treeState.collapsed.clear(); showExplorer(root); }
     });
-    host.querySelector('#open-file').addEventListener('click', async () => {
+    $('#open-file').addEventListener('click', async () => {
       const filePath = await window.studio.openFile({ filters: [{ name: '文本与代码', extensions: ['txt', 'md', 'json', 'js', 'mjs', 'cjs', 'ts', 'c', 'h', 'cpp', 'hpp', 'cs', 'java', 'py', 'rs', 'fs', 'go', 'html', 'css', 'yml', 'yaml', 'sh', 'ps1', 'sql', 'iss'] }] });
       if (filePath) openFile(filePath);
     });
 
-    /* ---------------------------------------------------------- 活动栏视图 */
+    /* ---------- 符号解析（大纲 / 面包屑） ---------- */
+    const SYMBOL_RULES = {
+      javascript: [
+        [/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/, 'fn'],
+        [/^\s*(?:export\s+)?class\s+([A-Za-z_$][\w$]*)/, 'cls'],
+        [/^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\(|function|[A-Za-z_$][\w$]*\s*=>)/, 'fn'],
+        [/^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)/, 'var'],
+        [/^\s{2,}([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{/, 'method'],
+      ],
+      typescript: [
+        [/^\s*(?:export\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/, 'cls'],
+        [/^\s*(?:export\s+)?interface\s+([A-Za-z_$][\w$]*)/, 'iface'],
+        [/^\s*(?:export\s+)?(?:async\s+)?function\s*([A-Za-z_$][\w$]*)/, 'fn'],
+        [/^\s*(?:export\s+)?type\s+([A-Za-z_$][\w$]*)/, 'type'],
+      ],
+      python: [[/^\s*class\s+(\w+)/, 'cls'], [/^\s*(?:async\s+)?def\s+(\w+)/, 'fn']],
+      c: [[/^\s*(?:static\s+|inline\s+|extern\s+)*[A-Za-z_][\w\s\*]*?\b(\w+)\s*\([^;]*\)\s*\{/, 'fn'], [/^\s*#define\s+(\w+)/, 'macro'], [/^\s*(?:typedef\s+)?struct\s+(\w+)/, 'struct']],
+      cpp: [[/^\s*(?:class|struct)\s+(\w+)/, 'cls'], [/^\s*(?:static\s+|inline\s+)*[A-Za-z_][\w:<>,\s\*&]*?\b(\w+)\s*\([^;]*\)\s*(?:const\s*)?\{/, 'fn'], [/^\s*namespace\s+(\w+)/, 'ns']],
+      csharp: [[/^\s*(?:public|internal|private)?\s*(?:static\s+)?(?:class|struct|interface)\s+(\w+)/, 'cls'], [/^\s*(?:public|internal|private|protected)?\s*(?:static\s+)?(?:async\s+)?[\w<>\[\]]+\s+(\w+)\s*\(/, 'fn']],
+      java: [[/^\s*(?:public|protected|private)?\s*(?:static\s+)?(?:final\s+)?class\s+(\w+)/, 'cls'], [/^\s*(?:public|protected|private)?\s*(?:static\s+)?[\w<>\[\]]+\s+(\w+)\s*\(/, 'fn']],
+      go: [[/^\s*func\s+(?:\([^)]*\)\s*)?(\w+)/, 'fn'], [/^\s*type\s+(\w+)\s+struct/, 'struct']],
+      rust: [[/^\s*(?:pub\s+)?fn\s+(\w+)/, 'fn'], [/^\s*(?:pub\s+)?struct\s+(\w+)/, 'struct'], [/^\s*(?:pub\s+)?impl\s+(\w+)/, 'impl']],
+      markdown: [[/^(#{1,6})\s+(.+)$/, 'md']],
+      css: [[/^([.#][\w-]+[^{,]*)\{/, 'rule']],
+    };
 
-    host.querySelectorAll('.act[data-view]').forEach((button) => {
-      button.addEventListener('click', () => {
-        host.querySelectorAll('.act').forEach((node) => node.classList.remove('active'));
-        button.classList.add('active');
-        const view = button.dataset.view;
-        if (view === 'explorer') { showExplorer(); return; }
-        if (view === 'search') {
-          sideTitle.textContent = '搜索';
-          sideBody.innerHTML = `<input id="search-input" placeholder="在已打开文件中搜索" style="width:100%"><div id="search-result" class="side-empty">输入关键字</div>`;
-          const input = sideBody.querySelector('#search-input');
-          input.addEventListener('input', () => {
-            const query = input.value.trim();
-            const result = sideBody.querySelector('#search-result');
-            if (!query) { result.textContent = '输入关键字'; return; }
-            const hits = [];
-            for (const tab of tabs) {
-              tab.content.split('\n').forEach((line, index) => {
-                if (line.includes(query)) hits.push(`${tab.name}:${index + 1} · ${line.trim().slice(0, 60)}`);
-              });
-            }
-            result.className = hits.length ? '' : 'side-empty';
-            result.innerHTML = hits.slice(0, 60).map((hit) => `<div class="tree-row">${esc(hit)}</div>`).join('') || '没有匹配';
-          });
-          return;
+    const symbolsOf = () => {
+      const language = languageFor(activePath);
+      const rules = SYMBOL_RULES[language] || (language === 'xml' ? [] : []);
+      const out = [];
+      code.value.split('\n').forEach((line, index) => {
+        for (const [re, kind] of rules) {
+          const m = line.match(re);
+          if (!m) continue;
+          const name = kind === 'md' ? (m[2] || '').trim() : m[1];
+          if (!name || name.length > 80) continue;
+          out.push({ name, kind, line: index, level: kind === 'md' ? (m[1] || '').length : 0 });
+          break;
         }
-        if (view === 'scm') {
-          sideTitle.textContent = '源代码管理';
-          sideBody.innerHTML = '<div class="side-empty">本地工作区没有启用 Git；提交与历史在站点仓库页查看。</div>';
-          return;
-        }
-        if (view === 'ext') {
-          sideTitle.textContent = '扩展';
-          sideBody.innerHTML = '<div class="side-empty">语言支持包随安装器分发。</div>';
-          return;
-        }
-        sideTitle.textContent = '设置';
-        sideBody.innerHTML = `<div class="stack" style="padding:8px">
-          <label class="row"><input type="checkbox" id="set-wrap"> 自动换行</label>
-          <label class="row"><input type="checkbox" id="set-wrap2" checked> 显示缩略图</label>
-        </div>`;
-        sideBody.querySelector('#set-wrap').addEventListener('change', (event) => {
-          code.wrap = event.target.checked ? 'soft' : 'off';
-        });
       });
+      return out;
+    };
+
+    const symbolAtLine = (line) => {
+      const symbols = symbolsOf();
+      let best = null;
+      for (const symbol of symbols) if (symbol.line <= line) best = symbol;
+      return best;
+    };
+
+    let outlineTimer = null;
+    const scheduleOutline = () => {
+      if (treeState.view !== 'outline') return;
+      clearTimeout(outlineTimer);
+      outlineTimer = setTimeout(showOutline, 220);
+    };
+
+    const showOutline = () => {
+      treeState.view = 'outline';
+      sideTitle.textContent = '大纲';
+      if (!activePath) { sideBody.innerHTML = '<div class="side-empty">没有打开的文件</div>'; return; }
+      const symbols = symbolsOf();
+      sideBody.innerHTML = symbols.length
+        ? symbols.map((symbol) => `<div class="tree-row cc-outline" data-line="${symbol.line}" style="padding-left:${8 + (symbol.level ? (symbol.level - 1) * 12 : 0)}px">
+            <span class="cc-kind">${symbol.kind === 'fn' ? 'ƒ' : symbol.kind === 'cls' ? 'C' : symbol.kind === 'var' ? 'v' : symbol.kind === 'md' ? '§' : '◦'}</span>${esc(symbol.name)}
+          </div>`).join('')
+        : '<div class="side-empty">未解析到符号</div>';
+      sideBody.querySelectorAll('[data-line]').forEach((node) => node.addEventListener('click', () => {
+        const offset = offsetOfLineCol(Number(node.dataset.line), 0);
+        code.focus();
+        code.setSelectionRange(offset, offset);
+        code.scrollTop = Math.max(0, Number(node.dataset.line) * LINE_H - code.clientHeight / 2);
+        hl.scrollTop = code.scrollTop;
+        gutter.scrollTop = code.scrollTop;
+        updatePos();
+        paintDeco();
+        renderGutter();
+        renderCrumbs();
+      }));
+    };
+
+    /* ---------- 进程工具 ---------- */
+    const capture = new Map();
+
+    SINKS.add((kind, payload) => {
+      if (kind === 'out') {
+        const entry = capture.get(payload.id);
+        if (entry) entry.text += payload.text;
+        if (payload.id === liveId) appendPanel(payload.text);
+        return;
+      }
+      const entry = capture.get(payload.id);
+      if (entry) { entry.resolve({ code: payload.code, out: entry.text }); capture.delete(payload.id); }
+      if (payload.id === liveId) { appendPanel(`\n[退出码 ${payload.code}]\n`); liveId = null; }
     });
 
-    /* ---------------------------------------------------------- 命令面板 */
-
-    const palette = document.createElement('div');
-    palette.className = 'palette';
-    palette.hidden = true;
-    palette.innerHTML = `<input id="pal-input" placeholder="输入命令…"><div class="pal-list" id="pal-list"></div>`;
-    host.appendChild(palette);
-
-    const COMMANDS = [
-      { id: 'open-folder', label: '打开文件夹', run: () => host.querySelector('#open-folder').click() },
-      { id: 'open-file', label: '打开文件', run: () => host.querySelector('#open-file').click() },
-      { id: 'save', label: '保存文件', run: () => save(false) },
-      { id: 'save-as', label: '另存为', run: () => save(true) },
-      { id: 'close-tab', label: '关闭当前标签页', run: () => activePath && closeTab(activePath) },
-      { id: 'save-project', label: '保存项目 (.is-ccp)', run: () => saveProject() },
-      { id: 'theme', label: '切换主题', run: () => document.getElementById('theme').click() },
-      { id: 'back', label: '返回组件列表', run: () => document.getElementById('back').click() },
-    ];
-
-    const quickOpen = () => {
-      palette.hidden = false;
-      const input = palette.querySelector('#pal-input');
-      const list = palette.querySelector('#pal-list');
-      const render = (items, mode) => {
-        list.innerHTML = items.map((item, index) => `<div class="pal-item ${index === 0 ? 'active' : ''}" data-index="${index}">${esc(item.label)}</div>`).join('') || '<div class="side-empty">没有匹配</div>';
-        list.dataset.mode = mode;
-        list._items = items;
-      };
-      const refresh = () => {
-        const query = input.value.trim().toLowerCase();
-        if (input.dataset.mode === 'files') {
-          render(tabs.filter((tab) => tab.path.toLowerCase().includes(query)).map((tab) => ({ label: tab.path, run: () => activate(tab.path) })), 'files');
-        } else {
-          render(COMMANDS.filter((command) => command.label.includes(input.value.trim())), 'commands');
-        }
-      };
-      input.dataset.mode = 'commands';
-      input.value = '';
-      input.placeholder = '输入命令…（> 前缀可切换）';
-      refresh();
-      input.focus();
-      input.oninput = refresh;
-      input.onkeydown = (event) => {
-        if (event.key === 'Escape') { palette.hidden = true; return; }
-        if (event.key === 'Enter') {
-          const first = (list._items || [])[0];
-          palette.hidden = true;
-          if (first) first.run();
-        }
-      };
-      list.onclick = (event) => {
-        const node = event.target.closest('.pal-item');
-        if (!node) return;
-        const item = (list._items || [])[Number(node.dataset.index)];
-        palette.hidden = true;
-        if (item) item.run();
-      };
+    const runCapture = async (command, cwd) => {
+      const result = await window.studio.runProcess({ command, cwd: cwd || folderRoot || undefined });
+      if (!result || !result.ok) return { code: -1, out: String((result && result.message) || '无法启动进程') };
+      let out = ORPHANS.get(result.id) || '';
+      ORPHANS.delete(result.id);
+      return new Promise((resolve) => {
+        capture.set(result.id, { text: out, resolve });
+        setTimeout(() => {
+          if (!capture.has(result.id)) return;
+          capture.delete(result.id);
+          resolve({ code: -2, out: '超时' });
+        }, 40000);
+      });
     };
 
-    const quickFiles = () => {
-      palette.hidden = false;
-      const input = palette.querySelector('#pal-input');
-      const list = palette.querySelector('#pal-list');
-      input.dataset.mode = 'files';
-      input.value = '';
-      input.placeholder = '快速打开文件…';
-      const render = () => {
-        const query = input.value.trim().toLowerCase();
-        const items = tabs.filter((tab) => tab.path.toLowerCase().includes(query));
-        list.innerHTML = items.map((tab, index) => `<div class="pal-item ${index === 0 ? 'active' : ''}" data-index="${index}">${esc(tab.path)}</div>`).join('') || '<div class="side-empty">没有匹配</div>';
-        list._items = items.map((tab) => ({ label: tab.path, run: () => activate(tab.path) }));
-      };
-      render();
-      input.focus();
-      input.oninput = render;
-      input.onkeydown = (event) => {
-        if (event.key === 'Escape') { palette.hidden = true; return; }
-        if (event.key === 'Enter') {
-          const first = (list._items || [])[0];
-          palette.hidden = true;
-          if (first) first.run();
+    /* ---------- 真实诊断 ---------- */
+    const TOOL_HINT = { gcc: '未找到 gcc，可安装 MSYS2/MinGW 后在终端执行 gcc --version 验证。', python: '未找到 python 命令。' };
+
+    const parseDiag = (filePath, ext, codeValue, out) => {
+      const list = [];
+      const clean = out.replace(/\r/g, '');
+      if (['js', 'mjs', 'cjs'].includes(ext)) {
+        const lines = clean.split('\n');
+        for (let i = 0; i < lines.length; i += 1) {
+          const m = lines[i].match(/^(.*?):(\d+)$/);
+          if (m && lines[i].includes(baseName(filePath))) {
+            const line = Number(m[2]);
+            let col = 1;
+            if (lines[i + 2] && /^\s*\^/.test(lines[i + 2])) col = lines[i + 2].indexOf('^') + 1;
+            const msgLine = lines.find((l) => /^[A-Za-z]*Error:|^SyntaxError/.test(l.trim()));
+            list.push({ line, col, severity: 'error', message: (msgLine || '语法错误').trim(), source: 'node --check' });
+            break;
+          }
+          const direct = lines[i].match(/(?:SyntaxError|ReferenceError|TypeError):\s*(.+)/);
+          if (direct && !list.length) list.push({ line: 1, col: 1, severity: 'error', message: direct[1].trim(), source: 'node' });
         }
-      };
-      list.onclick = (event) => {
-        const node = event.target.closest('.pal-item');
-        if (!node) return;
-        const item = (list._items || [])[Number(node.dataset.index)];
-        palette.hidden = true;
-        if (item) item.run();
-      };
+      } else if (ext === 'py') {
+        const fileHit = clean.match(/File "(.+?)", line (\d+)/);
+        const msg = clean.split('\n').find((l) => /^[A-Za-z]+Error:/.test(l.trim()));
+        if (fileHit) list.push({ line: Number(fileHit[2]), col: 1, severity: 'error', message: (msg || '语法错误').trim(), source: 'py_compile' });
+      } else if (['c', 'cpp', 'cc', 'h', 'hpp'].includes(ext)) {
+        clean.split('\n').forEach((line) => {
+          const m = line.match(/^(.*?):(\d+):(\d+):\s*(error|warning|fatal error):\s*(.+)$/);
+          if (m) list.push({ line: Number(m[2]), col: Number(m[3]), severity: m[4] === 'warning' ? 'warning' : 'error', message: `${m[5].trim()}`, source: 'gcc' });
+        });
+      }
+      if (!list.length && /not recognized|不是内部或外部命令|command not found/i.test(clean)) {
+        const tool = ['py'].includes(ext) ? 'python' : 'gcc';
+        list.push({ line: 0, col: 0, severity: 'info', message: TOOL_HINT[tool] || '编译器不可用', source: 'tool' });
+      }
+      if (!list.length && codeValue.trim() && !/(error|Traceback|not recognized)/i.test(clean)) {
+        list.push({ line: 0, col: 0, severity: 'ok', message: '语法检查通过', source: 'compiler' });
+      }
+      return list;
     };
 
-    /* ---------------------------------------------------------- 保存 */
+    const runDiagnostics = async (silent) => {
+      if (!activePath) return;
+      const ext = extOf(activePath);
+      const tab = tabs.find((item) => item.path === activePath);
+      const onDisk = !tab || !tab.dirty;
+      if (!onDisk) {
+        diags.set(activePath, [{ line: 0, col: 0, severity: 'info', message: '有未保存修改：先保存后诊断（Ctrl+S）', source: 'codecraft' }]);
+        renderProblems();
+        refreshDiagStatus();
+        renderGutter();
+        return;
+      }
+      const quoted = activePath.includes(' ') ? `"${activePath}"` : activePath;
+      let command = '';
+      if (['js', 'mjs', 'cjs'].includes(ext)) command = `node --check ${quoted}`;
+      else if (ext === 'py') command = `python -m py_compile ${quoted}`;
+      else if (['c', 'cpp', 'cc', 'h', 'hpp'].includes(ext)) command = `gcc -fsyntax-only ${quoted}`;
+      else if (ext === 'json') {
+        try {
+          JSON.parse(code.value);
+          diags.set(activePath, [{ line: 0, col: 0, severity: 'ok', message: 'JSON 解析通过', source: 'json' }]);
+        } catch (error) {
+          const m = String(error.message).match(/position (\d+)/);
+          const pos = m ? Number(m[1]) : 0;
+          const point = pointOf(pos, lineStartsOf(code.value));
+          diags.set(activePath, [{ line: point.line + 1, col: point.col + 1, severity: 'error', message: String(error.message).slice(0, 200), source: 'json' }]);
+        }
+        renderProblems();
+        refreshDiagStatus();
+        renderGutter();
+        return;
+      } else {
+        diags.set(activePath, [{ line: 0, col: 0, severity: 'info', message: `${LABELS[languageFor(activePath)] || '该类型'} 无编译器诊断通道`, source: 'codecraft' }]);
+        renderProblems();
+        refreshDiagStatus();
+        return;
+      }
+      if (!silent) setPanel('problems');
+      appendPanel(`\n$ ${command}\n`);
+      const result = await runCapture(command);
+      const list = parseDiag(activePath, ext, code.value, result.out);
+      diags.set(activePath, list);
+      appendPanel(result.out.trim() ? `${result.out.trim()}\n` : '');
+      renderProblems();
+      refreshDiagStatus();
+      renderGutter();
+      paintDeco();
+    };
 
+    const renderProblems = () => {
+      const list = diags.get(activePath) || [];
+      if (!list.length) { panelProblems.innerHTML = '<div class="side-empty">没有问题。运行「诊断」可调用真实编译器检查当前文件。</div>'; return; }
+      panelProblems.innerHTML = list.map((item, index) => `<div class="cc-problem ${item.severity}" data-index="${index}">
+        <span class="cc-sev">${item.severity === 'error' ? '⨯' : item.severity === 'warning' ? '⚠' : item.severity === 'ok' ? '✓' : 'ℹ'}</span>
+        <span class="cc-msg">${esc(item.message)}</span>
+        <span class="cc-where">${item.line ? `${baseName(activePath)}:${item.line}:${item.col || 1}` : ''} · ${esc(item.source)}</span>
+      </div>`).join('');
+      panelProblems.querySelectorAll('[data-index]').forEach((node) => node.addEventListener('click', () => {
+        const item = list[Number(node.dataset.index)];
+        if (!item || !item.line) return;
+        const offset = offsetOfLineCol(item.line - 1, (item.col || 1) - 1);
+        code.focus();
+        code.setSelectionRange(offset, offset);
+        code.scrollTop = Math.max(0, (item.line - 1) * LINE_H - code.clientHeight / 2);
+        hl.scrollTop = code.scrollTop;
+        gutter.scrollTop = code.scrollTop;
+        updatePos();
+        paintDeco();
+        renderGutter();
+      }));
+    };
+
+    /* ---------- 底部面板 / 终端 ---------- */
+    const panelBuffers = { terminal: '', output: '' };
+    let activeBuffer = 'terminal';
+
+    const appendPanel = (text) => {
+      panelBuffers[activeBuffer] += text;
+      if (panelMode !== 'problems') {
+        panelPre.textContent = panelBuffers[activeBuffer];
+        panelPre.scrollTop = panelPre.scrollHeight;
+      }
+    };
+
+    const setPanel = (mode) => {
+      panelMode = mode;
+      host.querySelectorAll('.cc-panel-tabs [data-panel]').forEach((node) => node.classList.toggle('active', node.dataset.panel === mode));
+      panelPre.hidden = mode === 'problems';
+      panelProblems.hidden = mode !== 'problems';
+      if (mode === 'problems') renderProblems();
+      else {
+        activeBuffer = mode === 'output' ? 'output' : 'terminal';
+        panelPre.textContent = panelBuffers[activeBuffer];
+        panelPre.scrollTop = panelPre.scrollHeight;
+      }
+    };
+
+    host.querySelectorAll('.cc-panel-tabs [data-panel]').forEach((node) => node.addEventListener('click', () => setPanel(node.dataset.panel)));
+
+    const runCommand = async (command, live) => {
+      if (!command.trim()) return;
+      appendPanel(`\n$ ${command}\n`);
+      const result = await window.studio.runProcess({ command, cwd: folderRoot || undefined });
+      if (result && result.ok) {
+        if (live) liveId = result.id;
+        else {
+          const entry = { text: ORPHANS.get(result.id) || '', resolve: null };
+          ORPHANS.delete(result.id);
+          capture.set(result.id, entry);
+        }
+      } else appendPanel(`${(result && result.message) || '无法启动进程'}\n`);
+    };
+
+    processInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      const command = processInput.value;
+      processInput.value = '';
+      appendPanel(`${command}\n`);
+      runCommand(command, true);
+    });
+
+    $('#cc-run').addEventListener('click', async () => {
+      if (!activePath) { toast('先打开一个文件', 'bad'); return; }
+      const tab = tabs.find((item) => item.path === activePath);
+      if (tab && tab.dirty) await save(false);
+      const ext = extOf(activePath);
+      const quoted = activePath.includes(' ') ? `"${activePath}"` : activePath;
+      let command = '';
+      if (['js', 'mjs', 'cjs'].includes(ext)) command = `node ${quoted}`;
+      else if (ext === 'py') command = `python ${quoted}`;
+      else if (['c', 'cpp', 'cc'].includes(ext)) command = `gcc ${quoted} -o "${activePath}.out.exe" && "${activePath}.out.exe"`;
+      else if (ext === 'html') command = `start "" "${quoted}"`;
+      else if (ext === 'ps1') command = `powershell -ExecutionPolicy Bypass -File ${quoted}`;
+      else command = `type ${quoted}`;
+      setPanel('output');
+      await runCommand(command, true);
+    });
+
+    $('#cc-check').addEventListener('click', () => runDiagnostics(false));
+
+    /* ---------- 保存 ---------- */
     const save = async (asNew) => {
       if (!activePath) { toast('没有打开的文件', 'bad'); return; }
       let target = activePath;
       if (asNew) {
-        target = await window.studio.saveFile({ defaultPath: activePath.split(/[\\/]/).pop() });
+        target = await window.studio.saveFile({ defaultPath: baseName(activePath) });
         if (!target) return;
       }
       await window.studio.writeText(target, code.value);
       const tab = tabs.find((item) => item.path === activePath);
       if (tab) {
-        if (asNew) {
-          tab.path = target;
-          tab.name = target.split(/[\\/]/).pop();
-          activePath = target;
-        }
+        if (asNew) { tab.path = target; tab.name = baseName(target); activePath = target; }
         tab.content = code.value;
         tab.dirty = false;
       }
       renderTabs(); renderCrumbs(); setLanguage();
+      if (folderRoot) treeCache = await window.studio.listTree(folderRoot, 5);
       toast('已保存');
+      runDiagnostics(true);
     };
 
     const saveProject = async () => {
@@ -419,7 +1317,8 @@
         savedAt: new Date().toISOString(),
         root: folderRoot,
         active: activePath,
-        files: tabs.map((tab) => ({ path: tab.path, content: tab.content })),
+        cursors,
+        files: tabs.map((tab) => ({ path: tab.path, content: tab.content, dirty: tab.dirty })),
       };
       const filePath = await window.studio.saveFile({ defaultPath: 'project.is-ccp', filters: [{ name: 'CodeCraft 项目', extensions: ['is-ccp', 'is-ccpx'] }] });
       if (!filePath) return;
@@ -427,93 +1326,222 @@
       toast('项目已保存');
     };
 
-    /* ---------------------------------------------------------- 快捷键 */
+    /* ---------- 命令面板 ---------- */
+    const palette = document.createElement('div');
+    palette.className = 'palette';
+    palette.hidden = true;
+    palette.innerHTML = '<input id="pal-input" placeholder="输入命令…"><div class="pal-list" id="pal-list"></div>';
+    host.appendChild(palette);
+    const palInput = palette.querySelector('#pal-input');
+    const palList = palette.querySelector('#pal-list');
+    let palItems = [];
+    let palActive = 0;
 
-    host.tabIndex = 0;
-    host.addEventListener('keydown', (event) => {
-      const mod = event.ctrlKey || event.metaKey;
-      if (!mod) return;
-      if (event.key.toLowerCase() === 's' && event.shiftKey) { event.preventDefault(); save(true); return; }
-      if (event.key.toLowerCase() === 's') { event.preventDefault(); save(false); return; }
-      if (event.key.toLowerCase() === 'p' && event.shiftKey) { event.preventDefault(); quickOpen(); return; }
-      if (event.key.toLowerCase() === 'p') { event.preventDefault(); quickFiles(); return; }
-      if (event.key.toLowerCase() === 'w') { event.preventDefault(); if (activePath) closeTab(activePath); }
-    });
+    const COMMANDS = [
+      { label: '打开文件夹', run: () => $('#open-folder').click() },
+      { label: '打开文件', run: () => $('#open-file').click() },
+      { label: '保存文件', run: () => save(false) },
+      { label: '另存为', run: () => save(true) },
+      { label: '关闭当前标签页', run: () => activePath && closeTab(activePath) },
+      { label: '保存项目 (.is-ccp)', run: () => saveProject() },
+      { label: '查找', run: () => openFind(false) },
+      { label: '替换', run: () => openFind(true) },
+      { label: '跳转到行', run: () => gotoLine() },
+      { label: '切换注释', run: () => toggleComment() },
+      { label: '删除行', run: () => deleteLines() },
+      { label: '复制行', run: () => duplicateLines() },
+      { label: '运行当前文件', run: () => $('#cc-run').click() },
+      { label: '诊断当前文件', run: () => runDiagnostics(false) },
+      { label: '查看问题面板', run: () => setPanel('problems') },
+      { label: '大纲', run: () => showOutline() },
+      { label: '源代码管理状态', run: () => showScm() },
+      { label: '格式化（去行尾空格）', run: () => trimTrailing() },
+      { label: '切换主题', run: () => document.getElementById('theme').click() },
+      { label: '返回组件列表', run: () => document.getElementById('back').click() },
+    ];
 
-    /* ---------------------------------------------------------- 真实终端 */
-
-    const terminal = host.querySelector('#cc-terminal');
-    const cmdInput = host.querySelector('#cc-cmd');
-    let runningId = null;
-    let unread = [];
-
-    const appendTerminal = (text) => {
-      terminal.textContent += text;
-      terminal.scrollTop = terminal.scrollHeight;
+    const trimTrailing = () => {
+      pushHistory(true);
+      const next = code.value.split('\n').map((line) => line.replace(/[ \t]+$/, '')).join('\n');
+      code.value = next;
+      initialValue = next;
+      markDirty();
+      fullRepaint();
+      toast('已去除行尾空白');
     };
 
-    window.studio.onProcessOutput((payload) => {
-      if (!runningId || payload.id !== runningId) return;
-      appendTerminal(payload.text.split(String.fromCharCode(13, 10)).join(String.fromCharCode(10)));
-    });
-    window.studio.onProcessExit((payload) => {
-      if (!runningId || payload.id !== runningId) return;
-      appendTerminal(`${String.fromCharCode(10)}[退出码 ${payload.code}]${String.fromCharCode(10)}`);
-      runningId = null;
-    });
-
-    const runCommand = async (command) => {
-      if (!command.trim()) return;
-      appendTerminal(`${String.fromCharCode(10)}$ ${command}${String.fromCharCode(10)}`);
-      const result = await window.studio.runProcess({ command, cwd: folderRoot || undefined });
-      if (result && result.ok) runningId = result.id;
-      else appendTerminal(`${(result && result.message) || '无法启动进程'}
-`);
+    const renderPalette = () => {
+      palList.innerHTML = palItems.map((item, index) => `<div class="pal-item ${index === palActive ? 'active' : ''}" data-index="${index}">${esc(item.label)}${item.hint ? `<span class="pal-hint">${esc(item.hint)}</span>` : ''}</div>`).join('') || '<div class="side-empty">没有匹配</div>';
     };
 
-    cmdInput.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter') return;
+    const openPalette = (mode) => {
+      palette.hidden = false;
+      palInput.value = '';
+      palInput.placeholder = mode === 'files' ? '快速打开文件…' : '输入命令…';
+      const refresh = () => {
+        const query = palInput.value.trim().toLowerCase();
+        if (mode === 'files') {
+          palItems = tabs.filter((tab) => tab.path.toLowerCase().includes(query)).map((tab) => ({ label: baseName(tab.path), hint: tab.path, run: () => activate(tab.path) }));
+        } else {
+          palItems = COMMANDS.filter((command) => command.label.includes(query) || !query).map((command) => ({ label: command.label, run: command.run }));
+        }
+        palActive = 0;
+        renderPalette();
+      };
+      palInput.oninput = refresh;
+      palInput.onkeydown = (event) => {
+        if (event.key === 'Escape') { palette.hidden = true; return; }
+        if (event.key === 'ArrowDown') { event.preventDefault(); palActive = Math.min(palItems.length - 1, palActive + 1); renderPalette(); return; }
+        if (event.key === 'ArrowUp') { event.preventDefault(); palActive = Math.max(0, palActive - 1); renderPalette(); return; }
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          const item = palItems[palActive];
+          palette.hidden = true;
+          if (item) item.run();
+        }
+      };
+      palList.onclick = (event) => {
+        const node = event.target.closest('.pal-item');
+        if (!node) return;
+        const item = palItems[Number(node.dataset.index)];
+        palette.hidden = true;
+        if (item) item.run();
+      };
+      refresh();
+      palInput.focus();
+    };
+
+    const quickOpen = () => openPalette('commands');
+    const quickFiles = () => openPalette('files');
+
+    /* ---------- 活动栏视图 ---------- */
+    host.querySelectorAll('.act[data-view]').forEach((button) => {
+      button.addEventListener('click', () => {
+        host.querySelectorAll('.act').forEach((node) => node.classList.remove('active'));
+        button.classList.add('active');
+        const view = button.dataset.view;
+        treeState.view = view;
+        if (view === 'explorer') { showExplorer(); return; }
+        if (view === 'outline') { showOutline(); return; }
+        if (view === 'search') { showSearch(); return; }
+        if (view === 'scm') { showScm(); return; }
+        if (view === 'ext') { showExtensions(); return; }
+        sideTitle.textContent = '设置';
+        sideBody.innerHTML = `<div class="stack" style="padding:8px;gap:8px">
+          <label class="row"><input type="checkbox" id="set-wrap"> 自动换行</label>
+          <label class="row"><input type="checkbox" id="set-gutter" checked> 显示行号</label>
+          <label class="row"><input type="checkbox" id="set-diag" checked> 保存时诊断</label>
+          <label class="row">缩进 <select id="set-indent"><option>2</option><option>4</option><option>8</option></select></label>
+        </div>`;
+        sideBody.querySelector('#set-wrap').addEventListener('change', (event) => {
+          code.wrap = event.target.checked ? 'soft' : 'off';
+          paintDeco();
+        });
+        sideBody.querySelector('#set-gutter').addEventListener('change', (event) => {
+          gutter.style.display = event.target.checked ? '' : 'none';
+          paintDeco();
+        });
+      });
+    });
+
+    const showSearch = () => {
+      treeState.view = 'search';
+      sideTitle.textContent = '搜索';
+      sideBody.innerHTML = `<input id="search-input" placeholder="搜索已打开文件（回车高亮全部）" style="width:100%">
+        <div id="search-result" class="side-empty">输入关键字</div>`;
+      const input = sideBody.querySelector('#search-input');
+      const result = sideBody.querySelector('#search-result');
+      const run = () => {
+        const query = input.value.trim();
+        if (!query) { result.className = 'side-empty'; result.textContent = '输入关键字'; return; }
+        const hits = [];
+        for (const tab of tabs) {
+          tab.content.split('\n').forEach((line, index) => {
+            if (line.toLowerCase().includes(query.toLowerCase())) hits.push({ tab, index, line });
+          });
+        }
+        result.className = hits.length ? '' : 'side-empty';
+        result.innerHTML = hits.slice(0, 200).map((hit, i) => `<div class="tree-row cc-hit-row" data-hit="${i}">${esc(hit.tab.name)}:${hit.index + 1}<div class="cc-hit-text">${esc(hit.line.trim().slice(0, 70))}</div></div>`).join('') || '没有匹配';
+        result.querySelectorAll('[data-hit]').forEach((node) => node.addEventListener('click', async () => {
+          const hit = hits[Number(node.dataset.hit)];
+          await openFile(hit.tab.path);
+          const offset = offsetOfLineCol(hit.index, Math.max(0, hit.line.toLowerCase().indexOf(query.toLowerCase())));
+          code.focus();
+          code.setSelectionRange(offset, offset + query.length);
+          code.scrollTop = Math.max(0, hit.index * LINE_H - code.clientHeight / 2);
+          hl.scrollTop = code.scrollTop;
+          gutter.scrollTop = code.scrollTop;
+          updatePos();
+          paintDeco();
+          renderGutter();
+        }));
+      };
+      input.addEventListener('input', run);
+      input.focus();
+    };
+
+    const showScm = async () => {
+      treeState.view = 'scm';
+      sideTitle.textContent = '源代码管理';
+      if (!folderRoot) { sideBody.innerHTML = '<div class="side-empty">先打开一个文件夹</div>'; return; }
+      sideBody.innerHTML = '<div class="side-empty">读取 git 状态…</div>';
+      const status = await runCapture('git status --porcelain=v1', folderRoot);
+      if (status.code !== 0) {
+        sideBody.innerHTML = `<div class="side-empty">${esc((status.out || 'git 不可用').trim().split('\n')[0])}<br>该目录可能不是 Git 仓库。</div>`;
+        return;
+      }
+      const rows = status.out.replace(/\r/g, '').split('\n').filter(Boolean).map((line) => ({ code: line.slice(0, 2), path: line.slice(3).trim() }));
+      const log = await runCapture('git log --oneline -6', folderRoot);
+      sideBody.innerHTML = `
+        <div class="cc-scm-group">更改 (${rows.length})</div>
+        ${rows.length ? rows.map((row, index) => `<div class="tree-row cc-scm-row" data-idx="${index}"><span class="cc-scm-code">${esc(row.code.trim() || 'M')}</span>${esc(baseName(row.path))}</div>`).join('') : '<div class="side-empty">工作区干净</div>'}
+        <div class="cc-scm-group">最近提交</div>
+        <div class="cc-scm-log">${esc((log.out || '').trim())}</div>
+        <div class="cc-scm-commit">
+          <input id="scm-msg" placeholder="提交信息">
+          <button id="scm-commit">提交全部</button>
+        </div>`;
+      sideBody.querySelectorAll('[data-idx]').forEach((node) => node.addEventListener('click', () => {
+        const row = rows[Number(node.dataset.idx)];
+        const full = `${folderRoot}\\${row.path.replace(/\//g, '\\')}`;
+        openFile(full);
+      }));
+      sideBody.querySelector('#scm-commit').addEventListener('click', async () => {
+        const msg = sideBody.querySelector('#scm-msg').value.trim();
+        if (!msg) { toast('先写提交信息', 'bad'); return; }
+        const safe = msg.replace(/"/g, "'");
+        const result = await runCapture(`git add -A && git commit -m "${safe}"`, folderRoot);
+        toast(result.code === 0 ? '已提交' : '提交失败', result.code === 0 ? '' : 'bad');
+        showScm();
+      });
+    };
+
+    const showExtensions = () => {
+      treeState.view = 'ext';
+      sideTitle.textContent = '语言';
+      const langs = Object.keys(LABELS).sort();
+      sideBody.innerHTML = langs.map((lang) => `<div class="tree-row"><span class="cc-kind">◫</span>${esc(LABELS[lang])}</div>`).join('');
+    };
+
+    /* ---------- 拖放打开 ---------- */
+    host.addEventListener('dragover', (event) => event.preventDefault());
+    host.addEventListener('drop', async (event) => {
       event.preventDefault();
-      const command = cmdInput.value;
-      cmdInput.value = '';
-      runCommand(command);
+      const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+      if (file && file.path) openFile(file.path);
     });
 
-    host.querySelectorAll('.cc-panel-tabs [data-panel]').forEach((node) => node.addEventListener('click', () => {
-      host.querySelectorAll('.cc-panel-tabs [data-panel]').forEach((item) => item.classList.remove('active'));
-      node.classList.add('active');
-      const panel = node.dataset.panel;
-      let text = '';
-      if (panel === 'terminal') text = terminal.textContent;
-      else if (panel === 'output') text = unread.join('');
-      else text = '问题面板：运行「运行当前文件」后会显示真实语法/编译结果。';
-      terminal.textContent = text;
-    }));
-
-    host.querySelector('#cc-run').addEventListener('click', async () => {
-      const target = activePath;
-      if (!target) { toast('先打开一个文件', 'bad'); return; }
-      const ext = target.split('.').pop().toLowerCase();
-      const quoted = target.includes(' ') ? `"${target}"` : target;
-      let command = '';
-      if (['js', 'mjs', 'cjs'].includes(ext)) command = `node ${quoted}`;
-      else if (ext === 'py') command = `python ${quoted}`;
-      else if (['c', 'cpp', 'cc'].includes(ext)) command = `gcc ${quoted} -o "${target}.out.exe" && "${target}.out.exe"`;
-      else if (ext === 'html') command = `start "" "${target}"`;
-      else command = `type "${target}"`;
-      host.querySelectorAll('.cc-panel-tabs [data-panel]').forEach((item) => item.classList.toggle('active', item.dataset.panel === 'output'));
-      terminal.textContent = '';
-      unread = [];
-      const original = appendTerminal;
-      const capture = (text) => { terminal.textContent += text; unread.push(text); terminal.scrollTop = terminal.scrollHeight; };
-      window.__ccCapture = capture;
-      await runCommand(command);
-    });
-
+    /* ---------- 启动 ---------- */
     setLanguage();
-    paint();
+    renderGutter();
+    fullRepaint();
+    setPanel('terminal');
+    renderProblems();
     showExplorer();
-  };
+    if (window.studio && window.studio.onOpenPath) {
+      window.studio.onOpenPath((filePath) => { if (filePath) openFile(filePath); });
+    }
+  }
 
   window.mountCodeCraft = function mountCodeCraft(host) {
     mountEditor(host);
