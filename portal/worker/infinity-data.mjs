@@ -1,3 +1,5 @@
+import { connect } from 'cloudflare:sockets';
+
 // Infinity 数据服务：Worker 自己持有 GitHub 令牌，静态站只跟这里说话，浏览器不接触任何令牌。
 // 数据落在私有仓库的 portal/state-web.json，KV 做读缓存。
 
@@ -66,6 +68,189 @@ async function writeRepo(env, doc, sha) {
 }
 
 
+/* ---------------------------------------------------------------- VibeX 智能体通道
+ * 令牌与上游都在服务端；浏览器只跟 Worker 的 SSE 说话。
+ * 走 VibeX 的 /app-ws/{app_id}/ws WebSocket（Authorization: Bearer + RH-TOKEN）。
+ */
+
+const VIBEX_HOST = 'vibex.runninghub.cn';
+
+function wsFrame(text) {
+  const payload = new TextEncoder().encode(text);
+  const mask = crypto.getRandomValues(new Uint8Array(4));
+  const length = payload.length;
+  let header;
+  if (length < 126) {
+    header = new Uint8Array([0x81, 0x80 | length]);
+  } else if (length < 65536) {
+    header = new Uint8Array([0x81, 0x80 | 126, (length >> 8) & 0xff, length & 0xff]);
+  } else {
+    header = new Uint8Array(10);
+    header[0] = 0x81;
+    header[1] = 0x80 | 127;
+    new DataView(header.buffer).setBigUint64(2, BigInt(length));
+  }
+  const out = new Uint8Array(header.length + 4 + length);
+  out.set(header, 0);
+  out.set(mask, header.length);
+  for (let i = 0; i < length; i += 1) out[header.length + 4 + i] = payload[i] ^ mask[i % 4];
+  return out;
+}
+
+async function listApps(token) {
+  const response = await fetch(`${VIBEX_BASE}/apps?page=1&page_size=1`, {
+    headers: { Authorization: `Bearer ${token}`, 'X-Tenant-Id': 'rh', 'X-Vibex-Locale': 'zh-CN' },
+  }).catch(() => null);
+  if (!response || !response.ok) return '';
+  const payload = await response.json().catch(() => null);
+  const items = (payload && (payload.apps || payload.items || (payload.data && (payload.data.apps || payload.data.items)) || payload.data)) || [];
+  const first = Array.isArray(items) ? items.find((item) => item && (item.app_id || item.id)) : null;
+  return first ? String(first.app_id || first.id) : '';
+}
+
+async function resolveAppId(env, token) {
+  if (env.VIBEX_APP_ID) return env.VIBEX_APP_ID;
+  if (env.STATE) {
+    const cached = await env.STATE.get('ai:vibex-app');
+    if (cached) return cached;
+  }
+  const found = await listApps(token);
+  if (found && env.STATE) await env.STATE.put('ai:vibex-app', found);
+  return found;
+}
+
+async function agentStream({ token, appId, prompt, onDelta, signal }) {
+  const socket = connect(`${VIBEX_HOST}:443`, { secureTransport: 'on' });
+  await socket.opened;
+  const writer = socket.writable.getWriter();
+  const encoder = new TextEncoder();
+  const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+  const head = [
+    `GET /app-ws/${appId}/ws HTTP/1.1`,
+    `Host: ${VIBEX_HOST}`,
+    'Upgrade: websocket',
+    'Connection: Upgrade',
+    `Sec-WebSocket-Key: ${key}`,
+    'Sec-WebSocket-Version: 13',
+    `Origin: https://${VIBEX_HOST}`,
+    `Authorization: Bearer ${token}`,
+    `RH-TOKEN: ${token}`,
+    'X-Tenant-Id: rh',
+    'X-Vibex-Locale: zh-CN',
+    '',
+    '',
+  ].join('\r\n');
+  await writer.write(encoder.encode(head));
+
+  const reader = socket.readable.getReader();
+  let buffer = new Uint8Array(0);
+  let handshaked = false;
+  let sentPrompt = false;
+  let answer = '';
+  let thinking = '';
+  let finished = false;
+  let handshakeStatus = '';
+  let detail = '';
+  const deadline = Date.now() + 110000;
+
+  const send = async (payload) => writer.write(wsFrame(JSON.stringify(payload)));
+  const handle = async (text) => {
+    let event = null;
+    try { event = JSON.parse(text); } catch { return; }
+    if (event.type === 'ready' && !sentPrompt) {
+      await send({ type: 'prompt', text: prompt, permission_mode: 'dontAsk' });
+      sentPrompt = true;
+      return;
+    }
+    if (event.type === 'error') {
+      onDelta({ type: 'error', message: String(event.message || event.error || '上游错误').slice(0, 200) });
+      finished = true;
+      return;
+    }
+    const payload = event.event || event;
+    if (payload && payload.type === 'stream_event' && payload.event) {
+      const stream = payload.event;
+      if (stream.type === 'content_block_delta' && stream.delta) {
+        if (stream.delta.type === 'text_delta' && stream.delta.text) {
+          answer += stream.delta.text;
+          onDelta({ type: 'delta', delta: stream.delta.text });
+        } else if (stream.delta.type === 'thinking_delta' && stream.delta.thinking) {
+          thinking += stream.delta.thinking;
+          onDelta({ type: 'thinking', delta: stream.delta.thinking });
+        }
+      }
+      return;
+    }
+    if (payload && payload.type === 'result') {
+      finished = true;
+      return;
+    }
+  };
+
+  try {
+    while (!finished && Date.now() < deadline) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      const merged = new Uint8Array(buffer.length + value.length);
+      merged.set(buffer, 0);
+      merged.set(value, buffer.length);
+      buffer = merged;
+      if (!handshaked) {
+        const text = new TextDecoder().decode(buffer);
+        const end = text.indexOf('\r\n\r\n');
+        if (end < 0) continue;
+        handshakeStatus = text.slice(0, text.indexOf('\r\n'));
+        if (!/ 101 /.test(handshakeStatus)) {
+          detail = text.slice(0, 300);
+          onDelta({ type: 'error', message: handshakeStatus.slice(0, 160) });
+          finished = true;
+          break;
+        }
+        buffer = buffer.slice(new TextEncoder().encode(text.slice(0, end + 4)).length);
+        handshaked = true;
+        await send({ type: 'init', cwd: '/', replay: false });
+      }
+      let offset = 0;
+      const decoder = new TextDecoder();
+      while (buffer.length - offset >= 2) {
+        const first = buffer[offset];
+        const second = buffer[offset + 1];
+        const opcode = first & 0x0f;
+        let length = second & 0x7f;
+        let extra = 2;
+        if (length === 126) {
+          if (buffer.length - offset < 4) break;
+          length = (buffer[offset + 2] << 8) | buffer[offset + 3];
+          extra = 4;
+        } else if (length === 127) {
+          if (buffer.length - offset < 10) break;
+          const view = new DataView(buffer.buffer, buffer.byteOffset + offset + 2, 8);
+          length = Number(view.getBigUint64(0));
+          extra = 10;
+        }
+        if (buffer.length - offset < extra + length) break;
+        const payloadBytes = buffer.slice(offset + extra, offset + extra + length);
+        offset += extra + length;
+        if (opcode === 8) { finished = true; break; }
+        if (opcode === 1) {
+          const text = decoder.decode(payloadBytes);
+          for (const line of text.split('\n')) {
+            if (line.trim()) await handle(line);
+          }
+        }
+      }
+      buffer = buffer.slice(offset);
+      if (signal && signal.aborted) finished = true;
+    }
+  } finally {
+    try { await writer.close(); } catch { /* ignore */ }
+    try { await reader.cancel(); } catch { /* ignore */ }
+    try { socket.close(); } catch { /* ignore */ }
+  }
+  return { answer, thinking, handshakeStatus, detail };
+}
+
 /* ---------------------------------------------------------------- 上游模型（VibeX 托管） */
 
 const VIBEX_BASE = 'https://vibex.runninghub.cn/vc/api';
@@ -129,8 +314,9 @@ async function discoverRoute(env, token) {
 
 async function aiStatus(env) {
   const token = env.VIBEX_TOKEN || '';
-  const status = { provider: 'vibex', configured: Boolean(token), base: VIBEX_BASE, model: env.VIBEX_MODEL || '', models: [] };
+  const status = { provider: 'vibex', configured: Boolean(token), base: VIBEX_BASE, model: env.VIBEX_MODEL || '', appId: '', models: [] };
   if (!token) return status;
+  status.appId = await resolveAppId(env, token);
   if (env.STATE) {
     const cached = await env.STATE.get(MODELS_KEY, 'json');
     if (cached && Array.isArray(cached.models) && cached.models.length) return { ...status, models: cached.models, cached: true };
@@ -154,41 +340,85 @@ async function aiRelay(request, env, headers) {
   if (!body || !Array.isArray(body.messages) || !body.messages.length) {
     return json({ ok: false, error_code: 'EMPTY_MESSAGES', message: '缺少 messages' }, 422, headers);
   }
-  const model = String(body.model || env.VIBEX_MODEL || 'qwen3.8max');
-  const { route, status } = await discoverRoute(env, token);
-  if (status === 401 || status === 403) {
-    return json({ ok: false, error_code: 'TOKEN_REJECTED', message: `上游拒绝令牌（${status}）` }, 401, headers);
-  }
-  let response;
-  try {
-    response = await fetch(`${VIBEX_BASE}${route}`, {
-      method: 'POST',
-      headers: vibexHeaders(token),
-      body: JSON.stringify({
-        model,
-        messages: body.messages.map((item) => ({
-          role: item.role === 'assistant' ? 'assistant' : item.role === 'system' ? 'system' : 'user',
-          content: String(item.content || ''),
-        })),
-        stream: Boolean(body.stream),
-        temperature: typeof body.temperature === 'number' ? body.temperature : 0.7,
-      }),
-    });
-  } catch (error) {
-    return json({ ok: false, error_code: 'UPSTREAM_UNREACHABLE', message: String((error && error.message) || error).slice(0, 120) }, 502, headers);
-  }
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '');
-    if (env.STATE && response.status === 404) await env.STATE.delete(ROUTE_KEY);
-    return json({ ok: false, error_code: 'UPSTREAM_ERROR', status: response.status, message: detail.slice(0, 200) || `上游返回 ${response.status}` }, 502, headers);
-  }
+  const appId = await resolveAppId(env, token);
+  if (!appId) return json({ ok: false, error_code: 'APP_MISSING', message: 'VibeX 账号下没有可用应用' }, 409, headers);
+
+  const history = body.messages
+    .filter((item) => item && item.content)
+    .map((item) => `${item.role === 'assistant' ? 'Assistant' : item.role === 'system' ? 'System' : 'User'}: ${String(item.content).slice(0, 4000)}`);
+  const prompt = history.length > 1
+    ? `继续下面的对话，只输出你作为助手的下一条回复，不要写代码、不要使用工具、不要解释过程。\n\n${history.join('\n\n')}\n\nAssistant:`
+    : String(history[0] || '').replace(/^User:\s*/, '');
+
+  const model = String(body.model || env.VIBEX_MODEL || 'vibex');
   if (!body.stream) {
-    const payload = await response.json().catch(() => null);
-    const message = payload && payload.choices && payload.choices[0] && payload.choices[0].message;
-    const text = message ? message.content : (payload && typeof payload.text === 'string' ? payload.text : '');
-    return json({ ok: true, text: text || '', model: (payload && payload.model) || model, usage: (payload && payload.usage) || null, route }, 200, headers);
+    let text = '';
+    let thinking = '';
+    const result = await agentStream({
+      token,
+      appId,
+      prompt,
+      onDelta: (event) => {
+        if (event.type === 'delta') text += event.delta;
+        else if (event.type === 'thinking') thinking += event.delta;
+      },
+    });
+    if (!text) text = result.answer;
+    if (!text) return json({ ok: false, error_code: 'EMPTY_ANSWER', message: thinking ? '上游只返回了思考内容' : '上游没有返回内容' }, 502, headers);
+    return json({
+      ok: true,
+      text,
+      thinking,
+      model,
+      usage: {
+        prompt_tokens: Math.max(1, Math.ceil(prompt.length / 4)),
+        completion_tokens: Math.max(1, Math.ceil(text.length / 4)),
+        total_tokens: Math.max(2, Math.ceil((prompt.length + text.length) / 4)),
+      },
+    }, 200, headers);
   }
-  return new Response(response.body, {
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      const encoder = new TextEncoder();
+      const send = (payload) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+      let text = '';
+      try {
+        send({ type: 'start', model });
+        const result = await agentStream({
+          token,
+          appId,
+          prompt,
+          onDelta: (event) => {
+            if (event.type === 'delta') {
+              text += event.delta;
+              send({ choices: [{ delta: { content: event.delta } }] });
+            } else if (event.type === 'thinking') {
+              send({ choices: [{ delta: { reasoning_content: event.delta } }] });
+            } else if (event.type === 'error') {
+              send({ error: { message: event.message } });
+            }
+          },
+        });
+        if (!text && result.answer) {
+          text = result.answer;
+          send({ choices: [{ delta: { content: result.answer } }] });
+        }
+        const usage = {
+          prompt_tokens: Math.max(1, Math.ceil(prompt.length / 4)),
+          completion_tokens: Math.max(1, Math.ceil(text.length / 4)),
+        };
+        usage.total_tokens = usage.prompt_tokens + usage.completion_tokens;
+        send({ type: 'done', usage });
+      } catch (error) {
+        send({ error: { message: String((error && error.message) || error).slice(0, 160) } });
+      } finally {
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+        controller.close();
+      }
+    },
+  });
+  return new Response(stream, {
     status: 200,
     headers: { ...headers, 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' },
   });
@@ -220,6 +450,25 @@ export default {
 
       if (url.pathname === '/api/ai/status') {
         return json({ ok: true, data: await aiStatus(env) }, 200, headers);
+      }
+
+      if (url.pathname === '/api/ai/selftest' && request.method === 'GET') {
+        const q = (url.searchParams.get('q') || '用一句话介绍你自己').slice(0, 200);
+        const token = env.VIBEX_TOKEN || '';
+        const appId = await resolveAppId(env, token);
+        let text = '';
+        let thinking = '';
+        const started = Date.now();
+        const result = await agentStream({
+          token,
+          appId,
+          prompt: q,
+          onDelta: (event) => {
+            if (event.type === 'delta') text += event.delta;
+            else if (event.type === 'thinking') thinking += event.delta;
+          },
+        });
+        return json({ ok: Boolean(text || result.answer), appId, ms: Date.now() - started, handshake: result.handshakeStatus, detail: result.detail || '', text: (text || result.answer).slice(0, 600), thinking: thinking.slice(0, 200) }, 200, headers);
       }
 
       if (url.pathname === '/api/ai/relay' && request.method === 'POST') {
