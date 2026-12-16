@@ -79,10 +79,6 @@
                 <button class="mini" id="find-all" title="全部替换">⇉</button>
                 <button class="mini" id="find-close" title="关闭 (Esc)">×</button>
               </div>
-              <div class="welcome" id="welcome">
-                <h2>CodeCraft</h2>
-                <p class="muted">Ctrl+Shift+P 命令面板 · Ctrl+P 快速打开 · Ctrl+F 查找 · Ctrl+D 多光标 · Ctrl+/ 注释 · Alt+↑↓ 移动行</p>
-              </div>
             </div>
           </div>
           <div class="cc-panel">
@@ -120,7 +116,6 @@
     const code = $('#code');
     const hl = $('#hl');
     const hlCode = hl.querySelector('code');
-    const welcome = $('#welcome');
     const gutter = $('#cc-gutter');
     const deco = $('#cc-deco');
     const caretLayer = $('#cc-carets');
@@ -911,7 +906,6 @@
       initialValue = tab.content;
       cursors = [{ anchor: 0, head: 0 }];
       code.setSelectionRange(0, 0);
-      welcome.hidden = true;
       history.length = 0;
       redoStack.length = 0;
       renderTabs();
@@ -934,7 +928,6 @@
           activePath = null;
           code.value = '';
           initialValue = '';
-          welcome.hidden = false;
           tabsEl.innerHTML = '';
           crumbsEl.innerHTML = '';
           hlCode.innerHTML = '';

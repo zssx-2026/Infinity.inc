@@ -309,8 +309,8 @@ const MOUNTERS = {
   codecraft: (host) => window.mountCodeCraft(host),
   webviewer: (host) => window.mountWebViewer(host),
   mediacraft: (host) => window.mountMediaCraft(host),
-  paintcraft: (host) => window.mountCanvasCraft(host, 'paintcraft', 'is-pcp'),
-  office: mountOffice,
+  paintcraft: (host) => window.mountPaintCraft(host),
+  office: (host) => window.mountOfficeCraft(host),
   vmcraft: (host) => window.mountVmCraft(host),
 };
 

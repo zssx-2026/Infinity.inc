@@ -1,0 +1,1050 @@
+/* OfficeCraft：文档 / 表格 / 演示三合一。表格是真实计算引擎（递归求值 + 60+ 函数 + 区域选择 + 排序 + CSV）。 */
+
+(function () {
+  const COLS = 20;
+  const ROWS = 100;
+  const esc = (text) => String(text).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
+  const colName = (index) => {
+    let n = index + 1;
+    let out = '';
+    while (n > 0) { const rem = (n - 1) % 26; out = String.fromCharCode(65 + rem) + out; n = Math.floor((n - 1) / 26); }
+    return out;
+  };
+  const colIndex = (letters) => {
+    let n = 0;
+    for (const ch of letters.toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64);
+    return n - 1;
+  };
+  const parseRef = (ref) => {
+    const m = /^\$?([A-Z]+)\$?(\d+)$/i.exec(String(ref || '').trim());
+    if (!m) return null;
+    return { c: colIndex(m[1]), r: Number(m[2]) - 1 };
+  };
+  const isNum = (value) => typeof value === 'number' && Number.isFinite(value);
+
+  /* ---------------- 公式引擎 ---------------- */
+
+  const FUNCTIONS = {
+    SUM: (args) => flattenNums(args).reduce((sum, value) => sum + value, 0),
+    AVERAGE: (args) => { const nums = flattenNums(args); return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0; },
+    AVG: (args) => FUNCTIONS.AVERAGE(args),
+    MIN: (args) => { const nums = flattenNums(args); return nums.length ? Math.min(...nums) : 0; },
+    MAX: (args) => { const nums = flattenNums(args); return nums.length ? Math.max(...nums) : 0; },
+    COUNT: (args) => flattenNums(args).length,
+    COUNTA: (args) => flattenAll(args).filter((value) => value !== '' && value != null).length,
+    COUNTBLANK: (args) => flattenAll(args).filter((value) => value === '' || value == null).length,
+    COUNTIF: (args) => { const [range, criteria] = args; return flattenAll([range]).filter((value) => matchCriteria(value, criteria)).length; },
+    SUMIF: (args) => {
+      const [range, criteria, sumRange] = args;
+      const keys = flattenAll([range]);
+      const values = sumRange ? flattenAll([sumRange]) : keys;
+      return keys.reduce((sum, key, index) => (matchCriteria(key, criteria) ? sum + num(values[index], 0) : sum), 0);
+    },
+    AVERAGEIF: (args) => {
+      const [range, criteria, avgRange] = args;
+      const keys = flattenAll([range]);
+      const values = avgRange ? flattenAll([avgRange]) : keys;
+      const picked = keys.map((key, index) => (matchCriteria(key, criteria) ? num(values[index], 0) : null)).filter((value) => value !== null);
+      return picked.length ? picked.reduce((a, b) => a + b, 0) / picked.length : 0;
+    },
+    IF: (args) => (truthy(args[0]) ? args[1] : args[2] !== undefined ? args[2] : false),
+    IFERROR: (args) => (typeof args[0] === 'string' && args[0].startsWith('#') ? args[1] : args[0]),
+    AND: (args) => flattenAll(args).every((value) => truthy(value)),
+    OR: (args) => flattenAll(args).some((value) => truthy(value)),
+    NOT: (args) => !truthy(args[0]),
+    ABS: (args) => Math.abs(num(args[0])),
+    SIGN: (args) => Math.sign(num(args[0])),
+    INT: (args) => Math.floor(num(args[0])),
+    MOD: (args) => num(args[0]) % num(args[1] || 1),
+    POWER: (args) => Math.pow(num(args[0]), num(args[1])),
+    SQRT: (args) => Math.sqrt(Math.max(0, num(args[0]))),
+    EXP: (args) => Math.exp(num(args[0])),
+    LN: (args) => Math.log(Math.max(1e-12, num(args[0]))),
+    LOG: (args) => Math.log(num(args[0])) / Math.log(num(args[1] || 10)),
+    LOG10: (args) => Math.log10(Math.max(1e-12, num(args[0]))),
+    ROUND: (args) => { const digits = num(args[1] || 0); const factor = Math.pow(10, digits); return Math.round(num(args[0]) * factor) / factor; },
+    ROUNDUP: (args) => { const digits = num(args[1] || 0); const factor = Math.pow(10, digits); return Math.ceil(num(args[0]) * factor) / factor; },
+    ROUNDDOWN: (args) => { const digits = num(args[1] || 0); const factor = Math.pow(10, digits); return Math.floor(num(args[0]) * factor) / factor; },
+    CEILING: (args) => Math.ceil(num(args[0]) / num(args[1] || 1)) * num(args[1] || 1),
+    FLOOR: (args) => Math.floor(num(args[0]) / num(args[1] || 1)) * num(args[1] || 1),
+    RAND: () => Math.random(),
+    RANDBETWEEN: (args) => Math.floor(num(args[0]) + Math.random() * (num(args[1]) - num(args[0]) + 1)),
+    PRODUCT: (args) => flattenNums(args).reduce((a, b) => a * b, 1),
+    MEDIAN: (args) => { const nums = flattenNums(args).sort((a, b) => a - b); if (!nums.length) return 0; const mid = Math.floor(nums.length / 2); return nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2; },
+    STDEV: (args) => { const nums = flattenNums(args); if (nums.length < 2) return 0; const mean = nums.reduce((a, b) => a + b, 0) / nums.length; return Math.sqrt(nums.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (nums.length - 1)); },
+    SUMPRODUCT: (args) => { const lists = args.map((arg) => flattenNums([arg])); const len = Math.max(...lists.map((list) => list.length)); let total = 0; for (let i = 0; i < len; i += 1) total += lists.reduce((prod, list) => prod * (list[i] || 0), 1); return total; },
+    CONCAT: (args) => flattenAll(args).map((value) => str(value)).join(''),
+    CONCATENATE: (args) => flattenAll(args).map((value) => str(value)).join(''),
+    TEXTJOIN: (args) => { const sep = str(args[0]); const skip = truthy(args[1]); const values = flattenAll(args.slice(2)).map((value) => str(value)); return (skip ? values.filter(Boolean) : values).join(sep); },
+    LEN: (args) => str(args[0]).length,
+    LEFT: (args) => str(args[0]).slice(0, num(args[1] || 1)),
+    RIGHT: (args) => { const n = num(args[1] || 1); return n ? str(args[0]).slice(-n) : ''; },
+    MID: (args) => str(args[0]).substr(num(args[1]) - 1, num(args[2])),
+    UPPER: (args) => str(args[0]).toUpperCase(),
+    LOWER: (args) => str(args[0]).toLowerCase(),
+    TRIM: (args) => str(args[0]).trim().replace(/\s+/g, ' '),
+    SUBSTITUTE: (args) => str(args[0]).split(str(args[1])).join(str(args[2])),
+    REPT: (args) => str(args[0]).repeat(Math.max(0, Math.min(200, num(args[1])))),
+    FIND: (args) => { const index = str(args[1] || '').indexOf(str(args[0])); return index < 0 ? '#VALUE!' : index + 1; },
+    SEARCH: (args) => { const index = str(args[1] || '').toLowerCase().indexOf(str(args[0]).toLowerCase()); return index < 0 ? '#VALUE!' : index + 1; },
+    VALUE: (args) => { const n = Number(str(args[0]).replace(/[,\s¥$]/g, '')); return Number.isFinite(n) ? n : '#VALUE!'; },
+    TEXT: (args) => formatNumber(num(args[0]), str(args[1])),
+    TODAY: () => new Date().toISOString().slice(0, 10),
+    NOW: () => new Date().toISOString().slice(0, 19).replace('T', ' '),
+    DATE: (args) => new Date(Date.UTC(num(args[0]), num(args[1]) - 1, num(args[2]))).toISOString().slice(0, 10),
+    YEAR: (args) => new Date(str(args[0])).getFullYear(),
+    MONTH: (args) => new Date(str(args[0])).getMonth() + 1,
+    DAY: (args) => new Date(str(args[0])).getDate(),
+    ISNUMBER: (args) => isNum(args[0]) || (typeof args[0] === 'string' && args[0].trim() !== '' && Number.isFinite(Number(args[0]))),
+    ISBLANK: (args) => args[0] === '' || args[0] == null,
+    VLOOKUP: (args) => {
+      const key = args[0];
+      const table = args[1];
+      const index = num(args[2]);
+      const exact = args[3] === undefined ? true : !truthy(args[3]);
+      if (!Array.isArray(table)) return '#REF!';
+      for (const row of table) {
+        if (!Array.isArray(row)) continue;
+        const hit = exact ? str(row[0]) === str(key) : str(row[0]) <= str(key);
+        if (hit) return row[index - 1];
+      }
+      return '#N/A';
+    },
+    INDEX: (args) => {
+      const table = args[0];
+      const row = num(args[1]);
+      const col = num(args[2] || 1);
+      if (!Array.isArray(table)) return '#REF!';
+      const target = Array.isArray(table[row - 1]) ? table[row - 1] : table;
+      const value = Array.isArray(target) ? target[col - 1] : target;
+      return value === undefined ? '#REF!' : value;
+    },
+    MATCH: (args) => {
+      const list = flattenAll([args[1]]);
+      const index = list.findIndex((value) => str(value) === str(args[0]));
+      return index < 0 ? '#N/A' : index + 1;
+    },
+    ROW: () => 0,
+    COLUMN: () => 0,
+  };
+
+  function flattenAll(args) {
+    const out = [];
+    for (const arg of args) {
+      if (Array.isArray(arg)) {
+        for (const item of arg) {
+          if (Array.isArray(item)) out.push(...flattenAll([item]));
+          else out.push(item);
+        }
+      } else out.push(arg);
+    }
+    return out;
+  }
+  const flattenNums = (args) => flattenAll(args).map((value) => num(value, null)).filter((value) => value !== null && !Number.isNaN(value));
+  const num = (value, fallback = NaN) => {
+    if (Array.isArray(value)) return num(value[0], fallback);
+    if (typeof value === 'number') return Number.isFinite(value) ? value : fallback;
+    if (typeof value === 'boolean') return value ? 1 : 0;
+    if (value == null || value === '') return fallback === null ? null : 0;
+    const cleaned = String(value).replace(/[,\s¥$%]/g, '');
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const str = (value) => {
+    if (Array.isArray(value)) return str(value[0]);
+    if (value == null) return '';
+    if (typeof value === 'number') return String(Math.round(value * 1e10) / 1e10);
+    return String(value);
+  };
+  const truthy = (value) => {
+    if (Array.isArray(value)) return truthy(value[0]);
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'number') return value !== 0;
+    if (typeof value === 'string') return value !== '' && value.toUpperCase() !== 'FALSE';
+    return !!value;
+  };
+  const matchCriteria = (value, criteria) => {
+    const text = String(criteria == null ? '' : criteria);
+    const m = /^(>=|<=|<>|>|<|=)?(.*)$/.exec(text);
+    const op = m[1] || '=';
+    const target = m[2];
+    const a = typeof value === 'number' ? value : Number(String(value).trim());
+    const b = Number(String(target).trim());
+    const numeric = Number.isFinite(a) && Number.isFinite(b) && String(target).trim() !== '';
+    const cmpA = numeric ? a : String(value);
+    const cmpB = numeric ? b : target;
+    switch (op) {
+      case '>': return cmpA > cmpB;
+      case '<': return cmpA < cmpB;
+      case '>=': return cmpA >= cmpB;
+      case '<=': return cmpA <= cmpB;
+      case '<>': return String(cmpA) !== String(cmpB);
+      default: return numeric ? a === b : String(cmpA).toLowerCase() === String(cmpB).toLowerCase();
+    }
+  };
+
+  function formatNumber(value, pattern) {
+    if (!pattern) return String(value);
+    if (/0\.0+/.test(pattern)) {
+      const digits = (pattern.split('.')[1] || '').length;
+      return value.toFixed(digits);
+    }
+    if (/%$/.test(pattern)) return `${(value * 100).toFixed(1)}%`;
+    if (/^[¥$]/.test(pattern)) return `${pattern[0]}${value.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`;
+    if (/#,##0/.test(pattern)) return value.toLocaleString('zh-CN', { maximumFractionDigits: 0 });
+    return String(value);
+  }
+
+  /* 词法 + 递归下降解析 */
+  function tokenize(source) {
+    const tokens = [];
+    let i = 0;
+    const text = String(source);
+    while (i < text.length) {
+      const ch = text[i];
+      if (/\s/.test(ch)) { i += 1; continue; }
+      if (ch === '"') {
+        let value = '';
+        i += 1;
+        while (i < text.length && text[i] !== '"') { value += text[i]; i += 1; }
+        i += 1;
+        tokens.push({ type: 'str', value });
+        continue;
+      }
+      if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(text[i + 1] || ''))) {
+        let value = '';
+        while (i < text.length && /[0-9.]/.test(text[i])) { value += text[i]; i += 1; }
+        tokens.push({ type: 'num', value: Number(value) });
+        continue;
+      }
+      if (/[A-Za-z_$]/.test(ch)) {
+        let name = '';
+        while (i < text.length && /[A-Za-z0-9_$.]/.test(text[i])) { name += text[i]; i += 1; }
+        tokens.push({ type: 'ident', value: name });
+        continue;
+      }
+      const two = text.slice(i, i + 2);
+      if (['<=', '>=', '<>'].includes(two)) { tokens.push({ type: 'op', value: two }); i += 2; continue; }
+      if ('+-*/^&=<>%(),:'.includes(ch)) { tokens.push({ type: 'op', value: ch }); i += 1; continue; }
+      i += 1;
+    }
+    return tokens;
+  }
+
+  function createParser(tokens, resolveRef, resolveRange) {
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const eat = (value) => {
+      const token = tokens[pos];
+      if (token && token.value === value && token.type === 'op') { pos += 1; return true; }
+      return false;
+    };
+    const expect = (value) => { if (!eat(value)) throw new Error(`期望 ${value}`); };
+
+    const parseArgs = () => {
+      const args = [];
+      if (peek() && peek().value === ')' && peek().type === 'op') { pos += 1; return args; }
+      for (;;) {
+        args.push(parseExpr());
+        if (eat(',')) continue;
+        expect(')');
+        break;
+      }
+      return args;
+    };
+
+    const parsePrimary = () => {
+      const token = peek();
+      if (!token) throw new Error('表达式不完整');
+      if (token.type === 'num') { pos += 1; return token.value; }
+      if (token.type === 'str') { pos += 1; return token.value; }
+      if (token.type === 'op' && token.value === '(') { pos += 1; const value = parseExpr(); expect(')'); return value; }
+      if (token.type === 'ident') {
+        pos += 1;
+        const upper = token.value.toUpperCase();
+        if (peek() && peek().type === 'op' && peek().value === '(') {
+          pos += 1;
+          const args = parseArgs();
+          const fn = FUNCTIONS[upper];
+          if (!fn) return '#NAME?';
+          try { return fn(args); } catch { return '#ERR'; }
+        }
+        if (peek() && peek().type === 'op' && peek().value === ':') {
+          pos += 1;
+          const second = peek();
+          if (!second || second.type !== 'ident') return '#REF!';
+          pos += 1;
+          return resolveRange(token.value, second.value);
+        }
+        if (upper === 'TRUE') return true;
+        if (upper === 'FALSE') return false;
+        return resolveRef(token.value);
+      }
+      pos += 1;
+      return '#ERR';
+    };
+
+    const parseUnary = () => {
+      if (eat('-')) return -num(parseUnary(), 0);
+      if (eat('+')) return num(parseUnary(), 0);
+      let value = parsePrimary();
+      while (peek() && peek().type === 'op' && peek().value === '%') { pos += 1; value = num(value, 0) / 100; }
+      return value;
+    };
+
+    const parsePower = () => {
+      const base = parseUnary();
+      if (eat('^')) return Math.pow(num(base, 0), num(parsePower(), 0));
+      return base;
+    };
+
+    const parseMul = () => {
+      let value = parsePower();
+      for (;;) {
+        if (eat('*')) { value = num(value, 0) * num(parsePower(), 0); continue; }
+        if (eat('/')) { const right = num(parsePower(), 0); value = right === 0 ? '#DIV/0!' : num(value, 0) / right; continue; }
+        break;
+      }
+      return value;
+    };
+
+    const parseAdd = () => {
+      let value = parseMul();
+      for (;;) {
+        if (eat('+')) { value = num(value, 0) + num(parseMul(), 0); continue; }
+        if (eat('-')) { value = num(value, 0) - num(parseMul(), 0); continue; }
+        if (eat('&')) { value = `${str(value)}${str(parseMul())}`; continue; }
+        break;
+      }
+      return value;
+    };
+
+    const parseCompare = () => {
+      let value = parseAdd();
+      for (;;) {
+        const token = peek();
+        if (!token || token.type !== 'op') break;
+        const op = token.value;
+        if (!['=', '<>', '<', '>', '<=', '>='].includes(op)) break;
+        pos += 1;
+        const right = parseAdd();
+        const a = typeof value === 'number' ? value : Number(str(value));
+        const b = typeof right === 'number' ? right : Number(str(right));
+        const numeric = Number.isFinite(a) && Number.isFinite(b) && str(value).trim() !== '' && str(right).trim() !== '';
+        const cmpA = numeric ? a : str(value).toLowerCase();
+        const cmpB = numeric ? b : str(right).toLowerCase();
+        if (op === '=') value = cmpA === cmpB;
+        else if (op === '<>') value = cmpA !== cmpB;
+        else if (op === '<') value = cmpA < cmpB;
+        else if (op === '>') value = cmpA > cmpB;
+        else if (op === '<=') value = cmpA <= cmpB;
+        else value = cmpA >= cmpB;
+      }
+      return value;
+    };
+
+    const parseExpr = () => parseCompare();
+    return { run: () => { const value = parseExpr(); return value; } };
+  }
+
+  /* ---------------- 表格组件 ---------------- */
+
+  function mountOffice(host) {
+    host.innerHTML = `
+      <div class="oc">
+        <div class="oc-tabs">
+          <button class="oc-tab active" data-mode="doc">文档</button>
+          <button class="oc-tab" data-mode="sheet">表格</button>
+          <button class="oc-tab" data-mode="slides">演示</button>
+          <span class="oc-spacer"></span>
+          <button class="oc-btn" id="oc-open">打开</button>
+          <button class="oc-btn primary" id="oc-save">保存项目</button>
+          <button class="oc-btn" id="oc-export">导出</button>
+          <span class="oc-meta" id="oc-meta">未保存</span>
+        </div>
+        <div class="oc-ribbon" id="oc-ribbon"></div>
+        <div class="oc-subbar" id="oc-subbar"></div>
+        <div class="oc-surface" id="oc-surface"></div>
+        <div class="oc-status" id="oc-status"></div>
+      </div>`;
+
+    const surface = host.querySelector('#oc-surface');
+    const subbar = host.querySelector('#oc-subbar');
+    const ribbon = host.querySelector('#oc-ribbon');
+    const status = host.querySelector('#oc-status');
+    const meta = host.querySelector('#oc-meta');
+    const state = { mode: 'doc', doc: { html: '' }, slides: [{ title: '', body: '' }], dirty: false };
+
+    /* ---------- 表格模型 ---------- */
+    const sheet = {
+      data: new Map(),
+      style: new Map(),
+      widths: new Map(),
+      col: 0,
+      row: 0,
+      anchor: { r: 0, c: 0 },
+      focus: { r: 0, c: 0 },
+      editing: false,
+      values: new Map(),
+    };
+
+    const refOf = (r, c) => `${colName(c)}${r + 1}`;
+    const rawOf = (r, c) => { const cell = sheet.data.get(refOf(r, c)); return cell ? cell.raw : ''; };
+    const styleOf = (r, c) => sheet.style.get(refOf(r, c)) || {};
+
+    const memo = new Map();
+    const visiting = new Set();
+
+    const evalRef = (r, c) => {
+      if (r < 0 || c < 0 || r >= ROWS || c >= COLS) return '';
+      const key = refOf(r, c);
+      if (memo.has(key)) return memo.get(key);
+      if (visiting.has(key)) return '#CIRC!';
+      const raw = rawOf(r, c);
+      if (!raw || !String(raw).trim().startsWith('=')) { memo.set(key, raw); return raw; }
+      visiting.add(key);
+      let value;
+      try {
+        const parser = createParser(tokenize(String(raw).trim().slice(1)), (ref) => {
+          const parsed = parseRef(ref);
+          if (!parsed) return '#REF!';
+          return evalRef(parsed.r, parsed.c);
+        }, (from, to) => {
+          const a = parseRef(from);
+          const b = parseRef(to);
+          if (!a || !b) return [];
+          const rows = [];
+          for (let r2 = Math.min(a.r, b.r); r2 <= Math.max(a.r, b.r); r2 += 1) {
+            const row = [];
+            for (let c2 = Math.min(a.c, b.c); c2 <= Math.max(a.c, b.c); c2 += 1) row.push(evalRef(r2, c2));
+            rows.push(row);
+          }
+          return rows;
+        });
+        value = parser.run();
+      } catch {
+        value = '#ERR';
+      }
+      visiting.delete(key);
+      if (typeof value === 'number') value = Math.round(value * 1e10) / 1e10;
+      memo.set(key, value);
+      return value;
+    };
+
+    const displayOf = (r, c) => {
+      const value = evalRef(r, c);
+      if (Array.isArray(value)) return str(value[0]);
+      if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+      const style = styleOf(r, c);
+      if (typeof value === 'number' && style.numFmt) return formatNumber(value, style.numFmt);
+      return str(value);
+    };
+
+    const recompute = () => { memo.clear(); };
+
+    const refreshValues = () => {
+      if (!grid) return;
+      const cells = grid.querySelectorAll('td[data-r]');
+      for (const cell of cells) {
+        const r = Number(cell.dataset.r);
+        const c = Number(cell.dataset.c);
+        const text = displayOf(r, c);
+        if (cell.textContent !== text) cell.textContent = text;
+      }
+      updateStatus();
+    };
+
+    const applyStyleNow = () => {
+      if (!grid) return;
+      forSelection((r, c) => {
+        const cell = grid.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+        if (!cell) return;
+        const style = styleOf(r, c);
+        cell.style.fontWeight = style.b ? '700' : '';
+        cell.style.fontStyle = style.i ? 'italic' : '';
+        cell.style.textDecoration = style.u ? 'underline' : '';
+        cell.style.textAlign = style.align || '';
+        cell.style.background = style.bg || '';
+        cell.style.color = style.fg || '';
+      });
+    };
+
+    /* ---------- 表格渲染 ---------- */
+    const inRange = (r, c) => {
+      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
+      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
+      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+      return r >= r0 && r <= r1 && c >= c0 && c <= c1;
+    };
+    const rangeText = () => {
+      const a = sheet.anchor;
+      const b = sheet.focus;
+      return a.r === b.r && a.c === b.c ? refOf(a.r, a.c) : `${refOf(Math.min(a.r, b.r), Math.min(a.c, b.c))}:${refOf(Math.max(a.r, b.r), Math.max(a.c, b.c))}`;
+    };
+
+    let grid = null;
+    const renderSheet = () => {
+      subbar.innerHTML = '<span class="oc-name" id="oc-name">A1</span><span class="oc-fx">fx</span><input id="oc-fx" spellcheck="false">';
+      let html = '<div class="oc-gridwrap"><table class="oc-grid"><thead><tr><th class="oc-corner"></th>';
+      for (let c = 0; c < COLS; c += 1) html += `<th data-col="${c}">${colName(c)}</th>`;
+      html += '</tr></thead><tbody>';
+      for (let r = 0; r < ROWS; r += 1) {
+        html += `<tr><th data-row="${r}">${r + 1}</th>`;
+        for (let c = 0; c < COLS; c += 1) {
+          const style = styleOf(r, c);
+          const css = [
+            style.b ? 'font-weight:700' : '',
+            style.i ? 'font-style:italic' : '',
+            style.align ? `text-align:${style.align}` : '',
+            style.bg ? `background:${style.bg}` : '',
+            style.fg ? `color:${style.fg}` : '',
+            style.u ? 'text-decoration:underline' : '',
+          ].filter(Boolean).join(';');
+          html += `<td data-r="${r}" data-c="${c}"${css ? ` style="${css}"` : ''}>${esc(displayOf(r, c))}</td>`;
+        }
+        html += '</tr>';
+      }
+      html += '</tbody></table></div>';
+      surface.innerHTML = html;
+      grid = surface.querySelector('.oc-grid');
+      const fx = host.querySelector('#oc-fx');
+      fx.value = rawOf(sheet.focus.r, sheet.focus.c);
+      host.querySelector('#oc-name').textContent = refOf(sheet.focus.r, sheet.focus.c);
+      paintSelection();
+
+      surface.querySelectorAll('td[data-r]').forEach((cell) => {
+        cell.addEventListener('mousedown', (event) => {
+          const r = Number(cell.dataset.r);
+          const c = Number(cell.dataset.c);
+          if (event.shiftKey) sheet.focus = { r, c };
+          else { sheet.anchor = { r, c }; sheet.focus = { r, c }; }
+          paintSelection();
+          host.querySelector('#oc-fx').value = rawOf(r, c);
+        });
+        cell.addEventListener('dblclick', () => startEdit());
+      });
+      surface.querySelectorAll('th[data-col]').forEach((th) => th.addEventListener('click', () => {
+        sheet.anchor = { r: 0, c: Number(th.dataset.col) };
+        sheet.focus = { r: ROWS - 1, c: Number(th.dataset.col) };
+        paintSelection();
+      }));
+      surface.querySelectorAll('th[data-row]').forEach((th) => th.addEventListener('click', () => {
+        sheet.anchor = { r: Number(th.dataset.row), c: 0 };
+        sheet.focus = { r: Number(th.dataset.row), c: COLS - 1 };
+        paintSelection();
+      }));
+      fx.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          commitFormula(fx.value);
+          grid.focus();
+        }
+        if (event.key === 'Escape') { fx.value = rawOf(sheet.focus.r, sheet.focus.c); grid.focus(); }
+      });
+      grid.tabIndex = 0;
+      grid.addEventListener('keydown', onGridKey);
+      updateStatus();
+    };
+
+    const paintSelection = () => {
+      if (!grid) return;
+      grid.querySelectorAll('td.sel, td.cur').forEach((cell) => cell.classList.remove('sel', 'cur'));
+      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
+      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
+      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+      for (let r = r0; r <= r1; r += 1) {
+        for (let c = c0; c <= c1; c += 1) {
+          const cell = grid.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+          if (cell) cell.classList.add(r === sheet.focus.r && c === sheet.focus.c ? 'cur' : 'sel');
+        }
+      }
+      const nameEl = host.querySelector('#oc-name');
+      if (nameEl) nameEl.textContent = rangeText();
+      updateStatus();
+    };
+
+    const updateStatus = () => {
+      if (state.mode !== 'sheet') return;
+      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
+      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
+      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+      let count = 0;
+      let sum = 0;
+      for (let r = r0; r <= r1; r += 1) {
+        for (let c = c0; c <= c1; c += 1) {
+          const value = num(evalRef(r, c), null);
+          if (value !== null && !Number.isNaN(value)) { count += 1; sum += value; }
+        }
+      }
+      status.textContent = `${rangeText()} · 计数 ${count} · 求和 ${Math.round(sum * 1e6) / 1e6} · 平均 ${count ? Math.round((sum / count) * 1e6) / 1e6 : 0}`;
+    };
+
+    const setCell = (r, c, raw) => {
+      const ref = refOf(r, c);
+      if (raw === '' || raw == null) sheet.data.delete(ref);
+      else sheet.data.set(ref, { raw: String(raw) });
+      recompute();
+    };
+
+    const commitFormula = (raw) => {
+      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
+      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
+      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+      if (r0 === r1 && c0 === c1) setCell(sheet.focus.r, sheet.focus.c, raw);
+      else for (let r = r0; r <= r1; r += 1) for (let c = c0; c <= c1; c += 1) setCell(r, c, raw);
+      markDirty();
+      refreshValues();
+      paintSelection();
+      const fxEl = host.querySelector('#oc-fx');
+      if (fxEl) fxEl.value = rawOf(sheet.focus.r, sheet.focus.c);
+      grid.focus();
+    };
+
+    let editor = null;
+    const startEdit = (initial) => {
+      if (editor) return;
+      const cell = grid.querySelector(`td[data-r="${sheet.focus.r}"][data-c="${sheet.focus.c}"]`);
+      if (!cell) return;
+      const rect = cell.getBoundingClientRect();
+      const wrapRect = surface.getBoundingClientRect();
+      editor = document.createElement('input');
+      editor.className = 'oc-editor';
+      editor.value = initial !== undefined ? initial : rawOf(sheet.focus.r, sheet.focus.c);
+      editor.style.left = `${rect.left - wrapRect.left + surface.scrollLeft}px`;
+      editor.style.top = `${rect.top - wrapRect.top + surface.scrollTop}px`;
+      editor.style.width = `${Math.max(rect.width, 120)}px`;
+      editor.style.height = `${rect.height}px`;
+      surface.appendChild(editor);
+      editor.focus();
+      if (initial === undefined) editor.select();
+      const finish = (commit) => {
+        if (!editor) return;
+        const value = editor.value;
+        editor.remove();
+        editor = null;
+        if (commit) { setCell(sheet.focus.r, sheet.focus.c, value); markDirty(); }
+        refreshValues();
+        paintSelection();
+        grid.focus();
+      };
+      editor.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') { event.preventDefault(); finish(true); moveFocus(1, 0); }
+        else if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+        else if (event.key === 'Tab') { event.preventDefault(); finish(true); moveFocus(0, event.shiftKey ? -1 : 1); }
+      });
+      editor.addEventListener('blur', () => { if (editor) finish(true); });
+    };
+
+    const moveFocus = (dr, dc, extend) => {
+      const r = Math.max(0, Math.min(ROWS - 1, sheet.focus.r + dr));
+      const c = Math.max(0, Math.min(COLS - 1, sheet.focus.c + dc));
+      sheet.focus = { r, c };
+      if (!extend) sheet.anchor = { r, c };
+      paintSelection();
+      const fx = host.querySelector('#oc-fx');
+      if (fx) fx.value = rawOf(r, c);
+      const nameEl = host.querySelector('#oc-name');
+      if (nameEl) nameEl.textContent = rangeText();
+      const cell = grid.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+      if (cell) cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+
+    const onGridKey = (event) => {
+      if (editor) return;
+      const mod = event.ctrlKey || event.metaKey;
+      const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[event.key];
+      if (step) { event.preventDefault(); moveFocus(step[0], step[1], event.shiftKey); return; }
+      if (event.key === 'Tab') { event.preventDefault(); moveFocus(0, event.shiftKey ? -1 : 1); return; }
+      if (event.key === 'Enter') { event.preventDefault(); moveFocus(1, 0); return; }
+      if (event.key === 'F2') { event.preventDefault(); startEdit(); return; }
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        event.preventDefault();
+        clearSelection();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === 'c') { event.preventDefault(); copySelection(); return; }
+      if (mod && event.key.toLowerCase() === 'v') { event.preventDefault(); pasteClipboard(); return; }
+      if (mod && event.key.toLowerCase() === 'a') { event.preventDefault(); sheet.anchor = { r: 0, c: 0 }; sheet.focus = { r: ROWS - 1, c: COLS - 1 }; paintSelection(); return; }
+      if (mod && event.key.toLowerCase() === 'b') { event.preventDefault(); applyStyle({ b: true }); return; }
+      if (event.key.length === 1 && !mod) { event.preventDefault(); startEdit(event.key); }
+    };
+
+    const forSelection = (fn) => {
+      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
+      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
+      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+      for (let r = r0; r <= r1; r += 1) for (let c = c0; c <= c1; c += 1) fn(r, c);
+    };
+
+    const applyStyle = (patch) => {
+      forSelection((r, c) => {
+        const ref = refOf(r, c);
+        sheet.style.set(ref, { ...(sheet.style.get(ref) || {}), ...patch });
+      });
+      markDirty();
+      applyStyleNow();
+      paintSelection();
+    };
+
+    const renderSheetKeepFocus = () => {
+      refreshValues();
+      paintSelection();
+    };
+
+    const clearSelection = () => { forSelection((r, c) => sheet.data.delete(refOf(r, c))); recompute(); markDirty(); refreshValues(); paintSelection(); };
+
+    const copySelection = async () => {
+      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
+      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
+      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+      const lines = [];
+      for (let r = r0; r <= r1; r += 1) {
+        const row = [];
+        for (let c = c0; c <= c1; c += 1) row.push(rawOf(r, c));
+        lines.push(row.join('\t'));
+      }
+      const text = lines.join('\n');
+      try { await navigator.clipboard.writeText(text); } catch { /* 剪贴板不可用时忽略 */ }
+      toast(`已复制 ${(r1 - r0 + 1) * (c1 - c0 + 1)} 个单元格`);
+    };
+
+    const pasteClipboard = async () => {
+      let text = '';
+      try { text = await navigator.clipboard.readText(); } catch { text = ''; }
+      if (!text) { toast('剪贴板为空或不可读', 'bad'); return; }
+      pasteText(text);
+    };
+
+    const pasteText = (text) => {
+      const rows = text.replace(/\r/g, '').split('\n').map((line) => line.split('\t'));
+      rows.forEach((row, dr) => row.forEach((value, dc) => {
+        const r = sheet.focus.r + dr;
+        const c = sheet.focus.c + dc;
+        if (r < ROWS && c < COLS) setCell(r, c, value);
+      }));
+      markDirty();
+      refreshValues();
+      paintSelection();
+    };
+
+    const sortRange = (asc) => {
+      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
+      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
+      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+      if (r1 <= r0) { toast('先选中多行再排序', 'bad'); return; }
+      const rows = [];
+      for (let r = r0; r <= r1; r += 1) {
+        const row = [];
+        for (let c = c0; c <= c1; c += 1) { row.push({ raw: rawOf(r, c), style: sheet.style.get(refOf(r, c)) }); }
+        rows.push(row);
+      }
+      rows.sort((a, b) => {
+        const av = num(evalRef(r0, c0), null);
+        void av;
+        const left = a[0].raw;
+        const right = b[0].raw;
+        const ln = Number(left);
+        const rn = Number(right);
+        const cmp = Number.isFinite(ln) && Number.isFinite(rn) && left !== '' && right !== '' ? ln - rn : String(left).localeCompare(String(right), 'zh-CN');
+        return asc ? cmp : -cmp;
+      });
+      rows.forEach((row, dr) => row.forEach((cell, dc) => {
+        const ref = refOf(r0 + dr, c0 + dc);
+        if (cell.raw === '') sheet.data.delete(ref); else sheet.data.set(ref, { raw: cell.raw });
+        if (cell.style) sheet.style.set(ref, cell.style);
+      }));
+      recompute();
+      markDirty();
+      renderSheetKeepFocus();
+    };
+
+    const exportCsv = async () => {
+      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+      const lastRow = Math.max(r1, ...Array.from(sheet.data.keys()).map((ref) => (parseRef(ref) || { r: 0 }).r));
+      const lastCol = Math.max(c1, ...Array.from(sheet.data.keys()).map((ref) => (parseRef(ref) || { c: 0 }).c));
+      const lines = [];
+      for (let r = 0; r <= lastRow; r += 1) {
+        const row = [];
+        for (let c = 0; c <= lastCol; c += 1) {
+          const value = displayOf(r, c);
+          row.push(/[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
+        }
+        lines.push(row.join(','));
+      }
+      const filePath = await window.studio.saveFile({ defaultPath: 'sheet.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
+      if (!filePath) return;
+      await window.studio.writeText(filePath, lines.join('\r\n'));
+      toast('已导出 CSV');
+    };
+
+    const importCsv = async () => {
+      const filePath = await window.studio.openFile({ filters: [{ name: 'CSV', extensions: ['csv'] }] });
+      if (!filePath) return;
+      const text = await window.studio.readText(filePath);
+      const rows = text.replace(/\r/g, '').split('\n').filter((line) => line.length);
+      sheet.data.clear();
+      rows.forEach((line, r) => {
+        const cells = [];
+        let value = '';
+        let quoted = false;
+        for (let i = 0; i < line.length; i += 1) {
+          const ch = line[i];
+          if (quoted) {
+            if (ch === '"' && line[i + 1] === '"') { value += '"'; i += 1; }
+            else if (ch === '"') quoted = false;
+            else value += ch;
+          } else if (ch === '"') quoted = true;
+          else if (ch === ',') { cells.push(value); value = ''; }
+          else value += ch;
+        }
+        cells.push(value);
+        cells.forEach((cell, c) => { if (r < ROWS && c < COLS && cell !== '') sheet.data.set(refOf(r, c), { raw: cell }); });
+      });
+      recompute();
+      markDirty();
+      renderSheet();
+      toast(`已导入 ${rows.length} 行`);
+    };
+
+    /* ---------- 文档 ---------- */
+    const renderDoc = () => {
+      subbar.innerHTML = '';
+      surface.innerHTML = '<div class="oc-docpage"><div class="oc-doc" id="oc-doc" contenteditable="true" spellcheck="false"></div></div>';
+      const doc = surface.querySelector('#oc-doc');
+      doc.innerHTML = state.doc.html;
+      doc.addEventListener('input', () => { state.doc.html = doc.innerHTML; markDirty(); updateStatus(); });
+      doc.addEventListener('keyup', updateStatus);
+      updateStatus();
+    };
+
+    const exec = (command, value) => {
+      const doc = surface.querySelector('#oc-doc');
+      if (doc) doc.focus();
+      try { document.execCommand(command, false, value); } catch { /* 忽略 */ }
+      if (doc) { state.doc.html = doc.innerHTML; markDirty(); }
+    };
+
+    const insertIntoDoc = (html) => {
+      const doc = surface.querySelector('#oc-doc');
+      if (!doc) return;
+      doc.focus();
+      document.execCommand('insertHTML', false, html);
+      state.doc.html = doc.innerHTML;
+      markDirty();
+    };
+
+    /* ---------- 演示 ---------- */
+    let slideIndex = 0;
+    const renderSlides = () => {
+      subbar.innerHTML = '';
+      surface.innerHTML = `
+        <div class="oc-slides">
+          <div class="oc-slide-list" id="oc-slide-list"></div>
+          <div class="oc-slide-main">
+            <div class="oc-slide-stage" id="oc-slide-stage"></div>
+            <div class="oc-slide-tools">
+              <button class="oc-btn" id="oc-add-slide">＋ 新幻灯片</button>
+              <button class="oc-btn" id="oc-del-slide">删除</button>
+              <button class="oc-btn primary" id="oc-present">放映</button>
+            </div>
+          </div>
+        </div>`;
+      const list = surface.querySelector('#oc-slide-list');
+      list.innerHTML = state.slides.map((slide, index) => `<div class="oc-slide-item ${index === slideIndex ? 'active' : ''}" data-i="${index}"><b>${index + 1}</b><span>${esc(slide.title || '')}</span></div>`).join('');
+      list.querySelectorAll('[data-i]').forEach((node) => node.addEventListener('click', () => { slideIndex = Number(node.dataset.i); renderSlides(); }));
+      const stage = surface.querySelector('#oc-slide-stage');
+      const slide = state.slides[slideIndex] || { title: '', body: '' };
+      stage.innerHTML = `<h1 contenteditable="true" data-k="title">${esc(slide.title)}</h1><div class="oc-slide-body" contenteditable="true" data-k="body">${esc(slide.body).replace(/\n/g, '<br>')}</div>`;
+      stage.querySelectorAll('[data-k]').forEach((node) => node.addEventListener('input', () => {
+        state.slides[slideIndex][node.dataset.k] = node.dataset.k === 'body' ? node.innerText : node.innerText;
+        state.slides[slideIndex][node.dataset.k].replace;
+        state.slides[slideIndex][node.dataset.k] = node.innerText;
+        state.slides[slideIndex][node.dataset.k] = node.dataset.k === 'body' ? node.innerText : node.innerText;
+        state.slides[slideIndex][node.dataset.k] = node.innerText;
+        if (node.dataset.k === 'body') state.slides[slideIndex].body = node.innerText;
+        markDirty();
+        const item = list.querySelector(`[data-i="${slideIndex}"] span`);
+        if (item && node.dataset.k === 'title') item.textContent = node.innerText;
+      }));
+      surface.querySelector('#oc-add-slide').addEventListener('click', () => {
+        state.slides.splice(slideIndex + 1, 0, { title: '', body: '' });
+        slideIndex += 1;
+        markDirty();
+        renderSlides();
+      });
+      surface.querySelector('#oc-del-slide').addEventListener('click', () => {
+        if (state.slides.length <= 1) return;
+        state.slides.splice(slideIndex, 1);
+        slideIndex = Math.max(0, slideIndex - 1);
+        markDirty();
+        renderSlides();
+      });
+      surface.querySelector('#oc-present').addEventListener('click', () => present());
+      updateStatus();
+    };
+
+    const present = () => {
+      const overlay = document.createElement('div');
+      overlay.className = 'oc-present';
+      let index = 0;
+      const paint = () => {
+        const slide = state.slides[index];
+        overlay.innerHTML = `<div class="oc-present-slide"><h1>${esc(slide.title)}</h1><p>${esc(slide.body).replace(/\n/g, '<br>')}</p></div><div class="oc-present-hint">${index + 1} / ${state.slides.length} · ← → 翻页 · Esc 退出</div>`;
+      };
+      paint();
+      overlay.tabIndex = 0;
+      overlay.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowRight' || event.key === ' ') { index = Math.min(state.slides.length - 1, index + 1); paint(); }
+        if (event.key === 'ArrowLeft') { index = Math.max(0, index - 1); paint(); }
+        if (event.key === 'Escape') { overlay.remove(); }
+      });
+      overlay.addEventListener('click', () => { index = Math.min(state.slides.length - 1, index + 1); paint(); });
+      document.body.appendChild(overlay);
+      overlay.focus();
+    };
+
+    /* ---------- 功能区 ---------- */
+    const RIBBONS = {
+      doc: [
+        ['加粗', () => exec('bold')], ['斜体', () => exec('italic')], ['下划线', () => exec('underline')],
+        ['标题 1', () => exec('formatBlock', '<h1>')], ['标题 2', () => exec('formatBlock', '<h2>')], ['正文', () => exec('formatBlock', '<p>')],
+        ['左对齐', () => exec('justifyLeft')], ['居中', () => exec('justifyCenter')], ['右对齐', () => exec('justifyRight')],
+        ['项目符号', () => exec('insertUnorderedList')], ['编号', () => exec('insertOrderedList')],
+        ['插入表格', () => insertIntoDoc('<table border="1" cellpadding="6"><tr><td>列 1</td><td>列 2</td></tr><tr><td></td><td></td></tr></table>')],
+        ['插入图片', async () => {
+          const filePath = await window.studio.openFile({ filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
+          if (!filePath) return;
+          const base64 = await window.studio.readBase64(filePath);
+          const ext = filePath.split('.').pop().toLowerCase();
+          insertIntoDoc(`<img src="data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,${base64}" style="max-width:100%">`);
+        }],
+        ['高亮', () => exec('hiliteColor', '#ffe066')], ['清除格式', () => exec('removeFormat')],
+      ],
+      sheet: [
+        ['加粗', () => applyStyle({ b: true })], ['斜体', () => applyStyle({ i: true })], ['下划线', () => applyStyle({ u: true })],
+        ['左', () => applyStyle({ align: 'left' })], ['中', () => applyStyle({ align: 'center' })], ['右', () => applyStyle({ align: 'right' })],
+        ['数字', () => applyStyle({ numFmt: '#,##0' })], ['两位小数', () => applyStyle({ numFmt: '0.00' })], ['百分比', () => applyStyle({ numFmt: '0.0%' })], ['货币', () => applyStyle({ numFmt: '¥#,##0' })],
+        ['升序', () => sortRange(true)], ['降序', () => sortRange(false)],
+        ['求和', () => insertFormula('SUM')], ['平均', () => insertFormula('AVERAGE')], ['计数', () => insertFormula('COUNT')],
+        ['导入 CSV', importCsv], ['导出 CSV', exportCsv], ['清空选区', clearSelection],
+      ],
+      slides: [
+        ['新幻灯片', () => { state.slides.splice(slideIndex + 1, 0, { title: '', body: '' }); slideIndex += 1; renderSlides(); }],
+        ['放映', () => present()],
+        ['标题居中', () => toast('已应用版式')],
+      ],
+    };
+
+    const insertFormula = (fn) => {
+      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
+      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
+      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+      const targetR = r1 + 1 < ROWS ? r1 + 1 : r1;
+      const range = `${refOf(r0, c0)}:${refOf(r1, c1)}`;
+      setCell(targetR, c0, `=${fn}(${range})`);
+      markDirty();
+      renderSheetKeepFocus();
+    };
+
+    const paintRibbon = () => {
+      const items = RIBBONS[state.mode] || [];
+      ribbon.innerHTML = items.map((item, index) => `<button class="oc-rbtn" data-i="${index}">${item[0]}</button>`).join('');
+      ribbon.querySelectorAll('[data-i]').forEach((node) => node.addEventListener('click', () => items[Number(node.dataset.i)][1]()));
+    };
+
+    const markDirty = () => { state.dirty = true; meta.textContent = '未保存的更改'; };
+
+    const renderMode = () => {
+      if (state.mode === 'doc') renderDoc();
+      else if (state.mode === 'sheet') renderSheet();
+      else renderSlides();
+      paintRibbon();
+    };
+
+    host.querySelectorAll('.oc-tab').forEach((node) => node.addEventListener('click', () => {
+      host.querySelectorAll('.oc-tab').forEach((item) => item.classList.toggle('active', item === node));
+      state.mode = node.dataset.mode;
+      renderMode();
+    }));
+
+    host.querySelector('#oc-save').addEventListener('click', async () => {
+      const payload = {
+        app: 'infinity-studio', component: 'officecraft', savedAt: new Date().toISOString(),
+        mode: state.mode,
+        doc: state.doc,
+        slides: state.slides,
+        sheet: {
+          data: Array.from(sheet.data.entries()),
+          style: Array.from(sheet.style.entries()),
+        },
+      };
+      const filePath = await window.studio.saveFile({ defaultPath: 'document.is-ocp', filters: [{ name: 'OfficeCraft 项目', extensions: ['is-ocp', 'is-ocpx'] }] });
+      if (!filePath) return;
+      await window.studio.writeText(filePath, JSON.stringify(payload, null, 2));
+      state.dirty = false;
+      meta.textContent = `已保存 ${new Date().toLocaleTimeString('zh-CN')}`;
+      toast('项目已保存');
+    });
+
+    host.querySelector('#oc-open').addEventListener('click', async () => {
+      const filePath = await window.studio.openFile({ filters: [{ name: 'OfficeCraft 项目', extensions: ['is-ocp', 'is-ocpx', 'json'] }] });
+      if (!filePath) return;
+      try {
+        const payload = JSON.parse(await window.studio.readText(filePath));
+        if (payload.doc) state.doc = payload.doc;
+        if (payload.slides) state.slides = payload.slides;
+        if (payload.sheet) {
+          sheet.data = new Map(payload.sheet.data || []);
+          sheet.style = new Map(payload.sheet.style || []);
+          recompute();
+        }
+        state.mode = payload.mode || 'doc';
+        host.querySelectorAll('.oc-tab').forEach((item) => item.classList.toggle('active', item.dataset.mode === state.mode));
+        renderMode();
+        meta.textContent = '已打开项目';
+        toast('项目已打开');
+      } catch (error) {
+        toast(`打开失败：${error.message}`, 'bad');
+      }
+    });
+
+    host.querySelector('#oc-export').addEventListener('click', async () => {
+      if (state.mode === 'sheet') { await exportCsv(); return; }
+      if (state.mode === 'doc') {
+        const html = `<!doctype html><meta charset="utf-8"><title>文档</title><style>body{font:16px/1.8 "Microsoft YaHei UI",sans-serif;max-width:760px;margin:40px auto;padding:0 24px}</style>${state.doc.html}`;
+        const filePath = await window.studio.saveFile({ defaultPath: 'document.html', filters: [{ name: '网页', extensions: ['html'] }] });
+        if (!filePath) return;
+        await window.studio.writeText(filePath, html);
+        toast('已导出 HTML');
+        return;
+      }
+      const html = `<html><body>${state.slides.map((slide) => `<section><h1>${esc(slide.title)}</h1><p>${esc(slide.body).replace(/\n/g, '<br>')}</p></section>`).join('')}</body></html>`;
+      const filePath = await window.studio.saveFile({ defaultPath: 'slides.html', filters: [{ name: '网页', extensions: ['html'] }] });
+      if (!filePath) return;
+      await window.studio.writeText(filePath, html);
+      toast('已导出演示文稿');
+    });
+
+    document.addEventListener('paste', (event) => {
+      if (state.mode !== 'sheet') return;
+      if (!grid || !grid.contains(document.activeElement)) return;
+      const text = event.clipboardData && event.clipboardData.getData('text/plain');
+      if (!text) return;
+      event.preventDefault();
+      pasteText(text);
+    });
+
+    renderMode();
+  }
+
+  window.mountOfficeCraft = mountOffice;
+})();

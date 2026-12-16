@@ -94,3 +94,11 @@
 2. Trae Node 部署未做（无部署入口/令牌）。
 3. GitLab 令牌 401（过期或权限不符）。
 4. Studio：安装中心的下载目前是进度模拟，尚未接真实下载通道；REA 深度还可继续（VS 的真实调试、Resolve 的转码、Office 的公式引擎）。
+
+## 快照 2026-12-16 · Studio 组件深度重写
+
+- **CodeCraft**：真实 IDE 内核。多光标（Ctrl+D 逐个选中同名符号、Alt+点击加光标、多光标同步编辑/删除）、查找替换（正则、大小写、全部替换）、大纲面板（按语言解析函数/类/方法/变量）、node --check / py_compile / gcc -fsyntax-only 真实诊断并回填行号、行号槽、自动缩进、括号配对、注释切换、移行/复制行、自定义撤销栈、真实 git status/log/commit 面板，已在真实组件流程里 CDP 验证。
+- **OfficeCraft**：重建为单文件 officecraft.js。表格是真引擎：递归求值 + 环检测、递归下降公式解析、60+ 函数（SUM/AVERAGE/COUNTIF/IF/VLOOKUP/INDEX/MATCH/CONCAT/TEXT/DATE 等）、区域选择与状态栏统计、增量刷新、样式、排序、CSV 导入导出、剪贴板粘贴；文档为 A4 页面；演示支持多页与全屏放映。
+- **PaintCraft**：重建为单文件 paintcraft.js。多图层（新建/复制/删除/显隐/不透明度/混合模式）、笔刷引擎（硬度渐变贴图 + 插值采样）、油漆桶洪水填充、渐变、矩形/椭圆/直线、文字、取色、矩形选区裁剪绘制、移位、8 种滤镜、缩放平移、14 步撤销栈、PNG 导出与 .is-pcp 项目。
+- **VMCraft**：真实 VirtualBox 驱动（VBoxManage 检测/列表/详情/创建/启动/关机/删除/改内存）、Windows 沙盘生成 .wsb 并启动、系统镜像流式下载；移除虚构机器条目。
+- 界面清理：删除 CodeCraft 覆盖编辑区的品牌欢迎层，Office 默认文档/演示改空白，不再有示例内容。
