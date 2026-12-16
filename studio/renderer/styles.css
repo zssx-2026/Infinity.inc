@@ -519,3 +519,62 @@ button.primary:hover { background: var(--accent-hover); }
 .vm-image-name { font-size: 12px; color: var(--text); }
 .vm-image-url { font: 10.5px ui-monospace, monospace; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 2px 0 4px; }
 .vm-log { flex: 1; margin: 0; padding: 8px 10px; overflow: auto; font: 11px/1.5 ui-monospace, monospace; color: var(--text-2); white-space: pre-wrap; }
+
+/* ---- WebViewer (Chromium chrome) ---- */
+.bv { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--layer); position: relative; }
+.bv-tabstrip { display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; background: var(--layer-2); overflow-x: auto; }
+.bv-tab { display: flex; align-items: center; gap: 6px; max-width: 220px; padding: 6px 8px 6px 10px; border-radius: 8px 8px 0 0; background: var(--layer-3); color: var(--text-2); font-size: 12px; cursor: pointer; }
+.bv-tab.active { background: var(--layer); color: var(--text); box-shadow: 0 -1px 0 var(--line); }
+.bv-tab-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bv-tab-close { width: 16px; height: 16px; border-radius: 50%; border: 0; background: transparent; color: inherit; font-size: 12px; line-height: 1; }
+.bv-tab-close:hover { background: var(--line-strong); }
+.bv-tab-add { width: 26px; height: 26px; margin-left: 4px; border-radius: 6px; border: 0; background: transparent; color: var(--text-3); font-size: 14px; }
+.bv-tab-add:hover { background: var(--layer-3); color: var(--text); }
+.bv-spinner { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent-border); border-top-color: var(--accent); animation: bv-spin .7s linear infinite; }
+@keyframes bv-spin { to { transform: rotate(360deg); } }
+.bv-toolbar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; background: var(--layer); border-bottom: 1px solid var(--line); }
+.bv-icon { width: 28px; height: 28px; border-radius: 8px; border: 0; background: transparent; color: var(--text-2); font-size: 14px; }
+.bv-icon:hover { background: var(--layer-3); color: var(--text); }
+.bv-address { flex: 1; display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 6px 0 10px; margin: 0 4px; border-radius: 15px; background: var(--layer-2); border: 1px solid var(--line); }
+.bv-address:focus-within { border-color: var(--accent-border); background: var(--layer); }
+.bv-lock { font-size: 11px; opacity: .8; }
+.bv-address input { flex: 1; height: 26px; border: 0; background: transparent; outline: none; font-size: 12.5px; color: var(--text); }
+.bv-inline { height: 22px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); font-size: 11.5px; }
+.bv-inline:hover { background: var(--layer-3); color: var(--text); }
+.bv-progress { height: 2px; background: transparent; }
+.bv-progress-inner { height: 100%; width: 0; background: var(--accent); transition: width .25s ease; }
+.bv-findbar { display: flex; align-items: center; gap: 4px; padding: 4px 10px; background: var(--layer-2); border-bottom: 1px solid var(--line); }
+.bv-findbar input { width: 200px; height: 24px; font-size: 12px; }
+.bv-find-count { font: 11px ui-monospace, monospace; color: var(--text-3); min-width: 44px; text-align: center; }
+.bv-stage { flex: 1; min-height: 0; display: flex; background: #fff; }
+.bv-stage webview { flex: 1; }
+.bv-shelf { border-top: 1px solid var(--line); background: var(--layer-2); max-height: 220px; display: flex; flex-direction: column; }
+.bv-shelf-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--text-2); }
+.bv-shelf-body { overflow: auto; padding: 4px 8px; display: flex; flex-direction: column; gap: 4px; }
+.bv-flex { flex: 1; }
+.bv-mini { padding: 2px 8px; font-size: 11.5px; border-radius: 6px; border: 1px solid var(--line); background: var(--layer); color: var(--text-2); }
+.bv-mini:hover { border-color: var(--accent-border); color: var(--accent); }
+.bv-dl { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--layer); }
+.bv-dl-main { flex: 1; min-width: 0; }
+.bv-dl-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bv-dl-meta { font-size: 11px; color: var(--text-3); }
+.bv-dl-bar { height: 3px; border-radius: 2px; background: var(--layer-3); margin-top: 4px; overflow: hidden; }
+.bv-dl-bar > div { height: 100%; background: var(--accent); }
+.bv-dl-actions { display: flex; gap: 4px; }
+.bv-empty { padding: 14px; color: var(--text-3); font-size: 12px; }
+.bv-overlay { position: absolute; inset: 0; background: rgba(15,20,32,.32); display: flex; align-items: flex-start; justify-content: center; padding-top: 60px; z-index: 60; }
+.bv-overlay-card { width: min(680px, 88%); max-height: 70%; background: var(--layer); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-3); display: flex; flex-direction: column; overflow: hidden; }
+.bv-overlay-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.bv-overlay-body { overflow: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.bv-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm); }
+.bv-row:hover { background: var(--layer-2); }
+.bv-row-main { flex: 1; min-width: 0; }
+.bv-row-title { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bv-row-url { font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bv-setting { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px; font-size: 12.5px; color: var(--text-2); }
+.bv-setting input[type=text], .bv-setting input:not([type]) { width: 320px; }
+.bv-menu { position: absolute; right: 10px; top: 76px; width: 232px; padding: 6px; background: var(--layer); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-3); z-index: 70; }
+.bv-menu button { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 6px 10px; font-size: 12.5px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); text-align: left; }
+.bv-menu button:hover { background: var(--layer-2); color: var(--text); }
+.bv-menu button span { color: var(--text-3); font-size: 11px; }
+.bv-menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
