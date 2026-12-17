@@ -304,9 +304,14 @@ function createProject(componentId) {
 
 /* ------------------------------------------------------------------ 组件挂载表 */
 
+/* 组件中心使用同一份安装状态 */
+window.studioInstalled = installed;
+window.persistStudioInstalled = persistInstalled;
+window.renderStudioShell = renderShell;
+window.studioInstallComponent = install;
+
 const MOUNTERS = {
-  installer: (host) => window.mountInstaller(host),
-  codecraft: (host) => window.mountCodeCraft(host),
+  installer: (host) => window.mountInstaller(host),  codecraft: (host) => window.mountCodeCraft(host),
   webviewer: (host) => window.mountWebViewer(host),
   mediacraft: (host) => window.mountMediaCraft(host),
   paintcraft: (host) => window.mountPaintCraft(host),

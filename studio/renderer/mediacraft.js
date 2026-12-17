@@ -26,8 +26,12 @@
           <button id="mc-redo" title="重做 Ctrl+Shift+Z">重做</button>
           <button id="mc-split" title="切割 Ctrl+K">切割</button>
           <button id="mc-delete" title="删除 Delete">删除</button>
+          <span class="mc-sep"></span>
+          <button id="mc-srt-import" title="导入 SRT 字幕">导入字幕</button>
+          <button id="mc-srt-export" title="导出 SRT 字幕">导出字幕</button>
           <span class="mc-spacer"></span>
           <span class="mc-meta" id="mc-meta">25 fps · 1920×1080</span>
+          <button id="mc-open">打开项目</button>
           <button id="mc-save">保存项目</button>
           <button id="mc-export" class="primary">导出 WebM</button>
         </header>
@@ -128,10 +132,17 @@
       if (item.kind === 'video') {
         const video = document.createElement('video');
         video.src = item.url;
-        video.muted = true;
+        video.muted = false;
+        video.volume = 1;
         video.playsInline = true;
         video.preload = 'auto';
         return video;
+      }
+      if (item.kind === 'audio') {
+        const audio = document.createElement('audio');
+        audio.src = item.url;
+        audio.preload = 'auto';
+        return audio;
       }
       const image = new Image();
       image.src = item.url;
@@ -179,7 +190,8 @@
           node.style.left = `${clip.start * pxPerSecond()}px`;
           node.style.width = `${Math.max(12, clip.duration * pxPerSecond())}px`;
           node.dataset.id = clip.id;
-          node.innerHTML = `<span class="mc-clip-name">${clip.label || clip.kind}</span>
+          node.innerHTML = `${clip.kind === 'audio' ? '<canvas class="mc-wave" data-wave="' + clip.id + '"></canvas>' : ''}
+            <span class="mc-clip-name">${clip.label || clip.kind}</span>
             <span class="mc-handle left" data-edge="left"></span>
             <span class="mc-handle right" data-edge="right"></span>`;
           lane.appendChild(node);
@@ -190,6 +202,29 @@
       playhead.className = 'mc-playhead';
       playhead.style.left = `${state.playhead * pxPerSecond()}px`;
       tracksHost.appendChild(playhead);
+      tracksHost.querySelectorAll('[data-wave]').forEach((canvasEl) => {
+        const clip = state.clips.find((item) => item.id === canvasEl.dataset.wave);
+        if (!clip) return;
+        const media = mediaById(clip.media);
+        if (!media || !media.peaks) return;
+        const width = Math.max(12, Math.round(clip.duration * pxPerSecond()));
+        const height = 34;
+        canvasEl.width = width;
+        canvasEl.height = height;
+        const wctx = canvasEl.getContext('2d');
+        const total = media.peaks.length;
+        const perSecond = total / Math.max(0.01, media.duration || 1);
+        const startIndex = Math.floor((clip.offset || 0) * perSecond);
+        const span = Math.max(1, Math.round(clip.duration * perSecond));
+        wctx.clearRect(0, 0, width, height);
+        wctx.fillStyle = 'rgba(143,163,255,.85)';
+        for (let x = 0; x < width; x += 1) {
+          const index = startIndex + Math.round((x / width) * span);
+          const peak = media.peaks[Math.min(total - 1, Math.max(0, index))] || 0;
+          const bar = Math.max(1, peak * (height - 4));
+          wctx.fillRect(x, (height - bar) / 2, 1, bar);
+        }
+      });
     };
 
     const paintPool = () => {
@@ -219,6 +254,8 @@
         ${clip.kind === 'text' ? `<label class="mc-field"><span>文字</span><input id="f-text" value="${(clip.text || '').replace(/"/g, '&quot;')}"></label>
           <label class="mc-field"><span>颜色</span><input type="color" id="f-color" value="${clip.color || '#ffffff'}"></label>
           <label class="mc-field"><span>字号 ${clip.size || 64}px</span><input type="range" id="f-size" min="16" max="180" value="${clip.size || 64}"></label>` : ''}
+        <label class="mc-field"><span>淡入 ${(clip.fadeIn || 0).toFixed(2)}s</span><input type="range" id="f-fade-in" min="0" max="300" value="${Math.round((clip.fadeIn || 0) * 100)}"></label>
+        <label class="mc-field"><span>淡出 ${(clip.fadeOut || 0).toFixed(2)}s</span><input type="range" id="f-fade-out" min="0" max="300" value="${Math.round((clip.fadeOut || 0) * 100)}"></label>
         <div class="mc-insp-actions"><button id="f-key">打关键帧</button><span class="mc-insp-sub" id="f-keys">${(clip.keys || []).length} 个关键帧</span></div>
       </div>`;
       const bind = (id, handler) => { const node = inspector.querySelector(id); if (node) node.addEventListener('input', handler); };
@@ -228,6 +265,16 @@
       bind('#f-scale', (event) => { clip.scale = Number(event.target.value) / 100; });
       bind('#f-rot', (event) => { clip.rotation = Number(event.target.value); });
       bind('#f-vol', (event) => { clip.volume = Number(event.target.value) / 100; });
+      bind('#f-fade-in', (event) => {
+        clip.fadeIn = Number(event.target.value) / 100;
+        event.target.parentElement.querySelector('span').textContent = `淡入 ${clip.fadeIn.toFixed(2)}s`;
+        drawFrame();
+      });
+      bind('#f-fade-out', (event) => {
+        clip.fadeOut = Number(event.target.value) / 100;
+        event.target.parentElement.querySelector('span').textContent = `淡出 ${clip.fadeOut.toFixed(2)}s`;
+        drawFrame();
+      });
       if (clip.kind === 'text') {
         bind('#f-text', (event) => { clip.text = event.target.value; });
         bind('#f-color', (event) => { clip.color = event.target.value; });
@@ -251,7 +298,7 @@
       if (!item) return;
       if (item.kind === 'audio') return;
       pushHistory();
-      const trackId = item.kind === 'video' ? 'v1' : 'v1';
+      const trackId = item.kind === 'audio' ? 'a1' : 'v1';
       state.clips.push({
         id: uid(), media: mediaId, kind: item.kind, track: trackId,
         start: state.playhead, offset: 0, duration: Math.min(item.duration || 5, 10),
@@ -262,9 +309,9 @@
       paintAll();
     };
 
-    host.querySelector('#mc-import').addEventListener('click', async () => {
-      const filePath = await window.studio.openFile({ filters: [{ name: '媒体', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'webm', 'mov', 'mp3', 'wav', 'ogg', 'm4a'] }] });
+    const importMedia = async (filePath) => {
       if (!filePath) return;
+
       const base64 = await window.studio.readBase64(filePath);
       const ext = filePath.split('.').pop().toLowerCase();
       const kind = ['mp4', 'webm', 'mov'].includes(ext) ? 'video' : ['mp3', 'wav', 'ogg', 'm4a'].includes(ext) ? 'audio' : 'image';
@@ -284,9 +331,61 @@
         if (probe.duration && Number.isFinite(probe.duration)) item.duration = probe.duration;
       }
       state.media.push(item);
+      if (kind === 'audio' || kind === 'video') {
+        const element = elementFor(item.id);
+        element.addEventListener('loadedmetadata', () => {
+          drawFrame();
+        }, { once: true });
+        if (kind === 'audio') {
+          try {
+            const binary = atob(base64);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            audioCtx.decodeAudioData(bytes.buffer.slice(0)).then((buffer) => {
+              const channel = buffer.getChannelData(0);
+              const buckets = 1200;
+              const step = Math.max(1, Math.floor(channel.length / buckets));
+              const peaks = new Array(buckets).fill(0);
+              for (let b = 0; b < buckets; b += 1) {
+                let max = 0;
+                for (let i = b * step; i < Math.min(channel.length, (b + 1) * step); i += 1) {
+                  const value = Math.abs(channel[i]);
+                  if (value > max) max = value;
+                }
+                peaks[b] = max;
+              }
+              item.peaks = peaks;
+              item.duration = buffer.duration;
+              paintAll();
+            }).catch(() => null);
+          } catch { /* 忽略解码失败 */ }
+        }
+      }
       paintPool();
       if (kind !== 'audio') addMediaClip(item.id);
+    };
+
+    host.querySelector('#mc-import').addEventListener('click', async () => {
+      const filePath = await window.studio.openFile({ filters: [{ name: '媒体', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'webm', 'mov', 'mp3', 'wav', 'ogg', 'm4a'] }] });
+      await importMedia(filePath);
     });
+
+    const dropMedia = async (event) => {
+      const files = Array.from((event.dataTransfer && event.dataTransfer.files) || []);
+      const paths = files.map((file) => file.path).filter(Boolean);
+      if (!paths.length) return;
+      event.preventDefault();
+      for (const filePath of paths) await importMedia(filePath);
+      toast(`已导入 ${paths.length} 个文件`);
+    };
+    poolHost.addEventListener('dragover', (event) => event.preventDefault());
+    poolHost.addEventListener('drop', dropMedia);
+    const stageHost = host.querySelector('.mc-stage');
+    if (stageHost) {
+      stageHost.addEventListener('dragover', (event) => event.preventDefault());
+      stageHost.addEventListener('drop', dropMedia);
+    }
 
     host.querySelector('#mc-text').addEventListener('click', () => {
       pushHistory();
@@ -366,10 +465,10 @@
       if (!mediaId) return;
       pushHistory();
       const item = mediaById(mediaId);
-      if (!item || item.kind === 'audio') return;
+      if (!item) return;
       const rect = tracksHost.getBoundingClientRect();
       const start = Math.max(0, (event.clientX - rect.left) / pxPerSecond());
-      state.clips.push({ id: uid(), media: mediaId, kind: item.kind, track: 'v1', start, offset: 0, duration: Math.min(item.duration || 5, 10), opacity: 1, scale: 1, rotation: 0, volume: 1, x: 0, y: 0, filter: 'none', label: item.name });
+      state.clips.push({ id: uid(), media: mediaId, kind: item.kind, track: item.kind === 'audio' ? 'a1' : 'v1', start, offset: 0, duration: Math.min(item.duration || 5, 10), opacity: 1, scale: 1, rotation: 0, volume: 1, x: 0, y: 0, filter: 'none', fadeIn: 0, fadeOut: 0, label: item.name });
       paintAll();
     });
 
@@ -392,8 +491,11 @@
       if (layer) {
         const element = layer.media ? elementFor(layer.media) : null;
         if (element) {
+          const local = state.playhead - layer.start;
+          const fadeIn = layer.fadeIn ? Math.min(1, local / layer.fadeIn) : 1;
+          const fadeOut = layer.fadeOut ? Math.min(1, (layer.duration - local) / layer.fadeOut) : 1;
           ctx.save();
-          ctx.globalAlpha = layer.opacity;
+          ctx.globalAlpha = layer.opacity * Math.max(0, Math.min(1, fadeIn, fadeOut));
           ctx.filter = layer.filter && layer.filter !== 'none' ? layer.filter : 'none';
           const scale = layer.scale;
           ctx.translate(canvas.width / 2 + layer.x, canvas.height / 2 + layer.y);
@@ -407,8 +509,11 @@
       }
       for (const clip of activeAt('v2', state.playhead)) {
         if (clip.kind === 'text') {
+          const localText = state.playhead - clip.start;
+          const fi = clip.fadeIn ? Math.min(1, localText / clip.fadeIn) : 1;
+          const fo = clip.fadeOut ? Math.min(1, (clip.duration - localText) / clip.fadeOut) : 1;
           ctx.save();
-          ctx.globalAlpha = clip.opacity;
+          ctx.globalAlpha = clip.opacity * Math.max(0, Math.min(1, fi, fo));
           ctx.fillStyle = clip.color || '#fff';
           ctx.font = `${clip.size || 64}px "Microsoft YaHei UI", sans-serif`;
           ctx.textAlign = 'center';
@@ -423,12 +528,14 @@
 
     const syncMedia = () => {
       for (const clip of state.clips) {
-        if (clip.kind !== 'video') continue;
+        if (clip.kind !== 'video' && clip.kind !== 'audio') continue;
         const element = clip.media ? elementFor(clip.media) : null;
         if (!element) continue;
         const local = state.playhead - clip.start + clip.offset;
-        if (state.playhead >= clip.start && state.playhead < clip.start + clip.duration) {
+        const inside = state.playhead >= clip.start && state.playhead < clip.start + clip.duration;
+        if (inside) {
           if (Math.abs(element.currentTime - local) > 0.15) element.currentTime = Math.max(0, local);
+          element.volume = Math.max(0, Math.min(1, clip.volume == null ? 1 : clip.volume));
           if (state.playing && element.paused) element.play().catch(() => null);
           if (!state.playing && !element.paused) element.pause();
         } else if (!element.paused) {
@@ -475,8 +582,27 @@
     });
 
     host.querySelector('#mc-export').addEventListener('click', async () => {
-      const stream = canvas.captureStream(25);
-      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+      const videoStream = canvas.captureStream(25);
+      let mixed = videoStream;
+      try {
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const destination = audioCtx.createMediaStreamDestination();
+        let hasAudio = false;
+        for (const clip of state.clips) {
+          if (clip.kind !== 'audio' && clip.kind !== 'video') continue;
+          const element = clip.media ? elementFor(clip.media) : null;
+          if (!element) continue;
+          if (!element.__mcSource) {
+            element.__mcSource = audioCtx.createMediaElementSource(element);
+            element.__mcSource.connect(audioCtx.destination);
+          }
+          element.__mcSource.connect(destination);
+          hasAudio = true;
+        }
+        if (hasAudio) mixed = new MediaStream([...videoStream.getVideoTracks(), ...destination.stream.getAudioTracks()]);
+      } catch { /* 无音频时仅录画面 */ }
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus') ? 'video/webm;codecs=vp9,opus' : 'video/webm';
+      const recorder = new MediaRecorder(mixed, { mimeType: mime });
       const chunks = [];
       recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
       const stopAt = Math.min(timelineDuration(), 30);
@@ -497,6 +623,75 @@
         host.querySelector('#mc-play').textContent = '▶';
         cancelAnimationFrame(raf);
       }, stopAt * 1000);
+    });
+
+    const srtTime = (seconds) => {
+      const total = Math.max(0, seconds);
+      const hh = String(Math.floor(total / 3600)).padStart(2, '0');
+      const mm = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+      const ss = String(Math.floor(total % 60)).padStart(2, '0');
+      const ms = String(Math.round((total % 1) * 1000)).padStart(3, '0');
+      return `${hh}:${mm}:${ss},${ms}`;
+    };
+    const parseSrtTime = (text) => {
+      const m = /(\d+):(\d+):(\d+)[,.](\d+)/.exec(text.trim());
+      if (!m) return 0;
+      return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / (m[4].length === 3 ? 1000 : 100);
+    };
+
+    host.querySelector('#mc-srt-import').addEventListener('click', async () => {
+      const filePath = await window.studio.openFile({ filters: [{ name: '字幕', extensions: ['srt', 'vtt', 'txt'] }] });
+      if (!filePath) return;
+      const text = await window.studio.readText(filePath);
+      const blocks = text.replace(/\r/g, '').split(/\n{2,}/).filter((block) => block.includes('-->'));
+      if (!blocks.length) { toast('没有解析到字幕', 'bad'); return; }
+      pushHistory();
+      for (const block of blocks) {
+        const lines = block.split('\n').filter(Boolean);
+        const timeLine = lines.find((line) => line.includes('-->'));
+        if (!timeLine) continue;
+        const [fromText, toText] = timeLine.split('-->');
+        const from = parseSrtTime(fromText);
+        const to = parseSrtTime(toText);
+        const body = lines.slice(lines.indexOf(timeLine) + 1).join('\n');
+        if (!body) continue;
+        state.clips.push({
+          id: uid(), kind: 'text', track: 'v2', start: from, duration: Math.max(0.2, to - from),
+          offset: 0, opacity: 1, scale: 1, rotation: 0, volume: 1, x: 0, y: 150,
+          filter: 'none', text: body, color: '#ffffff', size: 48, label: body.slice(0, 16), fadeIn: 0, fadeOut: 0,
+        });
+      }
+      paintAll();
+      toast(`已导入 ${blocks.length} 条字幕`);
+    });
+
+    host.querySelector('#mc-srt-export').addEventListener('click', async () => {
+      const captions = state.clips.filter((clip) => clip.kind === 'text').sort((a, b) => a.start - b.start);
+      if (!captions.length) { toast('时间线里没有字幕片段', 'bad'); return; }
+      const body = captions.map((clip, index) => `${index + 1}\n${srtTime(clip.start)} --> ${srtTime(clip.start + clip.duration)}\n${clip.text || ''}\n`).join('\n');
+      const filePath = await window.studio.saveFile({ defaultPath: 'subtitles.srt', filters: [{ name: 'SRT 字幕', extensions: ['srt'] }] });
+      if (!filePath) return;
+      await window.studio.writeText(filePath, body);
+      toast(`已导出 ${captions.length} 条字幕`);
+    });
+
+    host.querySelector('#mc-open').addEventListener('click', async () => {
+      const filePath = await window.studio.openFile({ filters: [{ name: 'MediaCraft 项目', extensions: ['is-mcp', 'is-mcpx', 'json'] }] });
+      if (!filePath) return;
+      try {
+        const payload = JSON.parse(await window.studio.readText(filePath));
+        state.clips = (payload.clips || []).map((clip) => ({ ...clip }));
+        state.media = (payload.media || []).map((item) => ({ ...item }));
+        state.elements = new Map();
+        state.selected = null;
+        state.playhead = 0;
+        pushHistory();
+        paintAll();
+        updateTime();
+        toast('项目已打开');
+      } catch (error) {
+        toast(`打开失败：${error.message}`, 'bad');
+      }
     });
 
     host.querySelector('#mc-save').addEventListener('click', async () => {

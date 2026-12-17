@@ -1,77 +1,168 @@
-/* 组件安装中心：在线安装、进度、卸载，安装后才能在主界面使用。 */
+/* 组件中心：内置组件的启用/停用（真实状态），以及运行环境的真实探测（版本来自命令行，下载走系统浏览器）。 */
 
 (function () {
-  const SIZE_UNIT = (bytes) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`);
-
-  const CATALOG = [
-    { id: 'codecraft', group: '开发', name: 'CodeCraft', size: 620 * 1024 ** 2, source: 'https://update.code.visualstudio.com/latest/win32-x64/stable' },
-    { id: 'webviewer', group: '网络', name: 'WebViewer', size: 540 * 1024 ** 2, source: 'https://www.microsoft.com/edge' },
-    { id: 'mediacraft', group: '媒体', name: 'MediaCraft', size: 3.4 * 1024 ** 3, source: 'https://www.blackmagicdesign.com/products/davinciresolve' },
-    { id: 'paintcraft', group: '创作', name: 'PaintCraft', size: 780 * 1024 ** 2, source: 'https://github.com/Infinity-Studio-craft' },
-    { id: 'office', group: '办公', name: 'OfficeCraft', size: 1.6 * 1024 ** 3, source: 'https://www.wps.com/download/' },
-    { id: 'vmcraft', group: '虚拟化', name: 'VMCraft', size: 620 * 1024 ** 2, source: 'https://download.virtualbox.org/virtualbox/LATEST.TXT' },
+  const INTERNAL = [
+    { id: 'codecraft', group: '开发', name: 'CodeCraft', desc: '编辑器与调试台：多光标、查找替换、大纲、真实编译诊断、终端与 Git' },
+    { id: 'webviewer', group: '网络', name: 'WebViewer', desc: 'Chromium 内核浏览器：多标签、页内查找、缩放、下载管理、开发者工具' },
+    { id: 'mediacraft', group: '媒体', name: 'MediaCraft', desc: '多轨时间线：视频/音频/字幕、波形、关键帧、滤镜、WebM 导出' },
+    { id: 'paintcraft', group: '创作', name: 'PaintCraft', desc: '分层绘图：笔刷、油漆桶、选区、文字、滤镜、PNG 导出' },
+    { id: 'office', group: '办公', name: 'OfficeCraft', desc: '文档 / 表格 / 演示：公式引擎、函数库、放映' },
+    { id: 'vmcraft', group: '虚拟化', name: 'VMCraft', desc: '虚拟机与沙盘：VBoxManage 建启停删、Windows 沙盘、镜像下载' },
   ];
 
-  const installedBytes = () => CATALOG.filter((item) => window.studioInstalled.has(item.id)).reduce((sum, item) => sum + item.size, 0);
+  const RUNTIMES = [
+    {
+      id: 'edge', group: '运行环境', name: 'Microsoft Edge',
+      probe: 'powershell -NoProfile -Command "(Get-Item \'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe\' -ErrorAction SilentlyContinue).VersionInfo.ProductVersion"',
+      url: 'https://www.microsoft.com/edge', hint: 'WebViewer 使用系统 Chromium 内核；缺失时页面可能无法渲染。',
+    },
+    {
+      id: 'webview2', group: '运行环境', name: 'WebView2 运行时',
+      probe: 'reg query "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" /v pv',
+      url: 'https://developer.microsoft.com/microsoft-edge/webview2/', hint: 'Electron 之外的嵌入网页能力依赖它。',
+    },
+    {
+      id: 'node', group: '运行环境', name: 'Node.js',
+      probe: 'node -v',
+      url: 'https://nodejs.org/', hint: 'CodeCraft 运行 JavaScript 与诊断语法需要它。',
+    },
+    {
+      id: 'python', group: '运行环境', name: 'Python',
+      probe: 'python -V',
+      url: 'https://www.python.org/downloads/', hint: 'CodeCraft 运行 Python 与 py_compile 诊断需要它。',
+    },
+    {
+      id: 'gcc', group: '运行环境', name: 'GCC (MinGW)',
+      probe: 'gcc --version',
+      url: 'https://www.msys2.org/', hint: '编译 C/C++ 并使用 gcc -fsyntax-only 诊断。',
+    },
+    {
+      id: 'git', group: '运行环境', name: 'Git for Windows',
+      probe: 'git --version',
+      url: 'https://git-scm.com/download/win', hint: 'CodeCraft 的源代码管理面板与工作区提交需要它。',
+    },
+    {
+      id: 'virtualbox', group: '运行环境', name: 'VirtualBox',
+      probe: 'VBoxManage --version',
+      url: 'https://www.virtualbox.org/wiki/Downloads', hint: 'VMCraft 的真实虚拟机管理依赖 VBoxManage。',
+    },
+  ];
 
   window.mountInstaller = function mountInstaller(host) {
-    let installing = null;
-    const render = () => {
-      const groups = [...new Set(CATALOG.map((item) => item.group))];
-      host.innerHTML = `
-        <section class="workspace">
-          <div class="toolbar">
-            <strong>组件安装</strong>
-            <span class="muted">在线安装 · 已安装 ${SIZE_UNIT(installedBytes())}</span>
-            <span class="spacer" style="flex:1"></span>
-            <button id="scan">检查更新</button>
-          </div>
-          <div class="install-body">
-            ${groups.map((group) => `<div class="install-group">
-              <div class="install-group-title">${group}</div>
-              ${CATALOG.filter((item) => item.group === group).map((item) => {
-                const done = window.studioInstalled.has(item.id);
-                return `<div class="install-row" data-id="${item.id}">
-                  <div class="install-name"><strong>${item.name}</strong><div class="muted">${SIZE_UNIT(item.size)} · 在线安装</div></div>
-                  <div class="install-progress" id="prog-${item.id}"><div class="bar" style="width:0%"></div></div>
-                  <div class="install-actions">
-                    ${done ? '<span class="badge ok">已安装</span><button data-remove="' + item.id + '">卸载</button>'
-                      : `<button class="primary" data-install="${item.id}">安装</button>`}
-                  </div>
-                </div>`;
-              }).join('')}
-            </div>`).join('')}
-          </div>
-        </section>`;
+    const state = { probes: new Map(), busy: false };
 
-      host.querySelectorAll('[data-install]').forEach((node) => node.addEventListener('click', () => startInstall(node.dataset.install)));
-      host.querySelectorAll('[data-remove]').forEach((node) => node.addEventListener('click', () => {
-        window.studioInstalled.delete(node.dataset.remove);
+    const shell = () => {
+      host.innerHTML = `
+        <div class="ic">
+          <div class="ic-bar">
+            <strong>组件中心</strong>
+            <span class="ic-sub" id="ic-summary"></span>
+            <span class="ic-flex"></span>
+            <button class="ic-btn" id="ic-rescan">重新检测</button>
+          </div>
+          <div class="ic-body">
+            <div class="ic-section">
+              <div class="ic-section-head">内置组件 <span class="ic-hint">随应用分发，启用后出现在主界面</span></div>
+              <div class="ic-list" id="ic-internal"></div>
+            </div>
+            <div class="ic-section">
+              <div class="ic-section-head">运行环境 <span class="ic-hint">版本来自本机命令行实时探测</span></div>
+              <div class="ic-list" id="ic-runtime"></div>
+            </div>
+          </div>
+        </div>`;
+
+      host.querySelector('#ic-rescan').addEventListener('click', () => scanAll());
+      paintInternal();
+      paintRuntimes();
+      scanAll();
+    };
+
+    const paintInternal = () => {
+      const listHost = host.querySelector('#ic-internal');
+      const groups = [...new Set(INTERNAL.map((item) => item.group))];
+      listHost.innerHTML = groups.map((group) => `
+        <div class="ic-group">${group}</div>
+        ${INTERNAL.filter((item) => item.group === group).map((item) => {
+          const on = window.studioInstalled.has(item.id);
+          return `<div class="ic-row">
+            <div class="ic-row-main"><div class="ic-name">${item.name}</div><div class="ic-desc">${item.desc}</div></div>
+            <button class="ic-btn ${on ? '' : 'primary'}" data-toggle="${item.id}">${on ? '停用' : '启用'}</button>
+          </div>`;
+        }).join('')}`).join('');
+      listHost.querySelectorAll('[data-toggle]').forEach((node) => node.addEventListener('click', () => {
+        const id = node.dataset.toggle;
+        if (window.studioInstalled.has(id)) window.studioInstalled.delete(id);
+        else window.studioInstalled.add(id);
         window.persistStudioInstalled();
         window.renderStudioShell();
+        paintInternal();
+        paintSummary();
       }));
-      host.querySelector('#scan').addEventListener('click', () => alert('所有组件均为最新版本。'));
+      paintSummary();
     };
 
-    const startInstall = (id) => {
-      const item = CATALOG.find((entry) => entry.id === id);
-      if (!item || installing) return;
-      installing = id;
-      const bar = host.querySelector(`#prog-${id} .bar`);
-      let percent = 0;
-      const timer = setInterval(() => {
-        percent = Math.min(100, percent + Math.random() * 9 + 3);
-        if (bar) bar.style.width = `${percent}%`;
-        if (percent >= 100) {
-          clearInterval(timer);
-          installing = null;
-          window.studioInstalled.add(id);
-          window.persistStudioInstalled();
-          render();
-        }
-      }, 140);
+    const paintRuntimes = () => {
+      const listHost = host.querySelector('#ic-runtime');
+      listHost.innerHTML = RUNTIMES.map((runtime) => {
+        const probe = state.probes.get(runtime.id);
+        const status = probe === undefined ? '检测中…' : probe.ok ? probe.version : '未检测到';
+        const cls = probe === undefined ? '' : probe.ok ? 'ok' : 'bad';
+        return `<div class="ic-row">
+          <div class="ic-row-main">
+            <div class="ic-name">${runtime.name} <span class="ic-status ${cls}">${status}</span></div>
+            <div class="ic-desc">${runtime.hint}</div>
+          </div>
+          <button class="ic-btn" data-open="${runtime.id}">${probe && probe.ok ? '官网' : '下载'}</button>
+        </div>`;
+      }).join('');
+      listHost.querySelectorAll('[data-open]').forEach((node) => node.addEventListener('click', () => {
+        const runtime = RUNTIMES.find((item) => item.id === node.dataset.open);
+        if (runtime) window.studio.runProcess({ command: `start "" "${runtime.url}"` });
+      }));
     };
 
-    render();
+    const paintSummary = () => {
+      const enabled = INTERNAL.filter((item) => window.studioInstalled.has(item.id)).length;
+      const ready = [...state.probes.values()].filter((probe) => probe.ok).length;
+      host.querySelector('#ic-summary').textContent = `${enabled}/${INTERNAL.length} 个组件启用 · ${ready}/${RUNTIMES.length} 项运行环境就绪`;
+    };
+
+    const probeOne = (runtime) => new Promise((resolve) => {
+      const finish = (ok, version) => {
+        state.probes.set(runtime.id, { ok, version });
+        resolve();
+      };
+      const timer = setTimeout(() => finish(false, ''), 8000);
+      window.studio.runProcess({ command: runtime.probe }).then((result) => {
+        if (!result || !result.ok) { clearTimeout(timer); finish(false, ''); return; }
+        let output = '';
+        const offOut = window.studio.onProcessOutput((payload) => { if (payload.id === result.id) output += payload.text; });
+        const offExit = window.studio.onProcessExit((payload) => {
+          if (payload.id !== result.id) return;
+          clearTimeout(timer);
+          if (typeof offOut === 'function') offOut();
+          if (typeof offExit === 'function') offExit();
+          const text = output.replace(/\r/g, '').trim();
+          const version = (/(\d+\.\d+(\.\d+)*)/.exec(text) || [])[1] || '';
+          finish(Boolean(text && version && payload.code === 0), version ? `v${version}` : '');
+        });
+      }).catch(() => { clearTimeout(timer); finish(false, ''); });
+    });
+
+    const scanAll = async () => {
+      if (state.busy) return;
+      state.busy = true;
+      state.probes.clear();
+      paintRuntimes();
+      for (const runtime of RUNTIMES) {
+        await probeOne(runtime);
+        paintRuntimes();
+        paintSummary();
+      }
+      state.busy = false;
+    };
+
+    shell();
   };
 })();

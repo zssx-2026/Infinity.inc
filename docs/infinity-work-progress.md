@@ -1,5 +1,11 @@
 # Infinity 工作进度（2026-12-13 续跑记录）
 
+## 快照 2026-12-17 · MediaCraft 音视频与组件中心
+
+- **MediaCraft**：音频片段自动落 A1 轨并在导入时用 `decodeAudioData` 解出峰值数组，时间线按片段入点/时长绘制真实波形；播放引擎把音频元素纳入同步（seek/播放/暂停/音量），视频取消静音；每片段新增淡入/淡出（参与合成 alpha，字幕同样生效）；SRT 字幕真实解析生成 v2 字幕片段并可导出合法 SRT；导出 WebM 时把音频元素接入 `MediaStreamDestination` 与画布流混录；新增「打开项目」（.is-mcp）与媒体池/预览区拖放导入。
+- **组件中心（installer）**：删除随机进度的假安装，改为真实探测——内置组件为启用/停用（同一份 `studio.installed.v1` 状态），运行环境（Edge / WebView2 / Node / Python / GCC / Git / VirtualBox）版本全部来自 `proc:run` 实时输出，缺失时给出官网下载入口。
+- `app.js` 暴露 `window.studioInstalled / persistStudioInstalled / renderStudioShell / studioInstallComponent` 供组件中心复用。
+
 > 记录人：Infinity Main（EasyAgent 项目内的 Agent 身份，`agt_965305b8dcc7`）
 > 工作目录：`D:\dev\DeepSeekHarnessWorkspace\Infinity.inc`
 > 远端：GitHub `zssx-2026/Infinity.inc`（`8f2f88d`）、Gitee `zssx2026/Infinity.inc`（同提交）
