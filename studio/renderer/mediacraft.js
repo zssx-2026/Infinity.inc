@@ -296,14 +296,13 @@
     const addMediaClip = (mediaId) => {
       const item = mediaById(mediaId);
       if (!item) return;
-      if (item.kind === 'audio') return;
       pushHistory();
       const trackId = item.kind === 'audio' ? 'a1' : 'v1';
       state.clips.push({
         id: uid(), media: mediaId, kind: item.kind, track: trackId,
         start: state.playhead, offset: 0, duration: Math.min(item.duration || 5, 10),
         opacity: 1, scale: 1, rotation: 0, volume: 1, x: 0, y: 0, filter: 'none',
-        label: item.name,
+        fadeIn: 0, fadeOut: 0, label: item.name,
       });
       state.selected = state.clips[state.clips.length - 1].id;
       paintAll();
@@ -376,8 +375,15 @@
       const paths = files.map((file) => file.path).filter(Boolean);
       if (!paths.length) return;
       event.preventDefault();
-      for (const filePath of paths) await importMedia(filePath);
-      toast(`已导入 ${paths.length} 个文件`);
+      let media = 0;
+      let captions = 0;
+      for (const filePath of paths) {
+        if (/\.(srt|vtt)$/i.test(filePath)) { await importSrt(filePath); captions += 1; }
+        else { await importMedia(filePath); media += 1; }
+      }
+      if (media && captions) toast(`已导入 ${media} 个媒体文件与 ${captions} 份字幕`);
+      else if (captions) toast(`已导入 ${captions} 份字幕`);
+      else toast(`已导入 ${media} 个文件`);
     };
     poolHost.addEventListener('dragover', (event) => event.preventDefault());
     poolHost.addEventListener('drop', dropMedia);
@@ -639,8 +645,7 @@
       return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / (m[4].length === 3 ? 1000 : 100);
     };
 
-    host.querySelector('#mc-srt-import').addEventListener('click', async () => {
-      const filePath = await window.studio.openFile({ filters: [{ name: '字幕', extensions: ['srt', 'vtt', 'txt'] }] });
+    const importSrt = async (filePath) => {
       if (!filePath) return;
       const text = await window.studio.readText(filePath);
       const blocks = text.replace(/\r/g, '').split(/\n{2,}/).filter((block) => block.includes('-->'));
@@ -663,6 +668,11 @@
       }
       paintAll();
       toast(`已导入 ${blocks.length} 条字幕`);
+    };
+
+    host.querySelector('#mc-srt-import').addEventListener('click', async () => {
+      const filePath = await window.studio.openFile({ filters: [{ name: '字幕', extensions: ['srt', 'vtt', 'txt'] }] });
+      await importSrt(filePath);
     });
 
     host.querySelector('#mc-srt-export').addEventListener('click', async () => {
