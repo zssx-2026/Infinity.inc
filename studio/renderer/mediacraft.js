@@ -87,6 +87,8 @@
       media: [],
       clips: [],
       selected: null,
+      selectedIds: [],
+      clipboard: [],
       playhead: 0,
       playing: false,
       zoom: 1,
@@ -186,7 +188,7 @@
         lane.innerHTML = `<span class="mc-lane-label">${track.label}</span>`;
         for (const clip of state.clips.filter((item) => item.track === track.id)) {
           const node = document.createElement('div');
-          node.className = `mc-clip ${clip.id === state.selected ? 'selected' : ''} ${clip.kind}`;
+          node.className = `mc-clip ${(state.selectedIds || []).includes(clip.id) ? 'selected' : ''} ${clip.kind}`;
           node.style.left = `${clip.start * pxPerSecond()}px`;
           node.style.width = `${Math.max(12, clip.duration * pxPerSecond())}px`;
           node.dataset.id = clip.id;
@@ -322,6 +324,7 @@
         fadeIn: 0, fadeOut: 0, label: item.name,
       });
       state.selected = state.clips[state.clips.length - 1].id;
+      state.selectedIds = [state.selected];
       paintAll();
     };
 
@@ -418,6 +421,7 @@
         text: '双击检查器修改文字', color: '#ffffff', size: 64, label: '文字',
       });
       state.selected = state.clips[state.clips.length - 1].id;
+      state.selectedIds = [state.selected];
       paintAll();
     });
 
@@ -432,16 +436,59 @@
       clip.duration = leftDuration;
       state.clips.push(right);
       state.selected = right.id;
+      state.selectedIds = [right.id];
       paintAll();
     });
 
     host.querySelector('#mc-delete').addEventListener('click', () => {
-      if (!state.selected) return;
+      const ids = (state.selectedIds && state.selectedIds.length) ? state.selectedIds : (state.selected ? [state.selected] : []);
+      if (!ids.length) return;
       pushHistory();
-      state.clips = state.clips.filter((item) => item.id !== state.selected);
+      state.clips = state.clips.filter((item) => !ids.includes(item.id));
       state.selected = null;
+      state.selectedIds = [];
       paintAll();
     });
+
+    /* ------------------------------------------------------------ 复制粘贴与多选 */
+
+    const selectOnly = (id) => {
+      state.selected = id;
+      state.selectedIds = id ? [id] : [];
+    };
+
+    const copyClips = () => {
+      const ids = state.selectedIds && state.selectedIds.length ? state.selectedIds : (state.selected ? [state.selected] : []);
+      if (!ids.length) return;
+      const picked = state.clips.filter((clip) => ids.includes(clip.id)).sort((a, b) => a.start - b.start);
+      const base = Math.min(...picked.map((clip) => clip.start));
+      state.clipboard = picked.map((clip) => ({ ...clip, start: clip.start - base }));
+      toast(`已复制 ${picked.length} 个片段`);
+    };
+
+    const pasteClips = () => {
+      if (!state.clipboard.length) return;
+      pushHistory();
+      const created = state.clipboard.map((clip) => ({ ...clip, id: uid(), start: state.playhead + clip.start }));
+      state.clips.push(...created);
+      state.selectedIds = created.map((clip) => clip.id);
+      state.selected = created[0].id;
+      paintAll();
+      toast(`已粘贴 ${created.length} 个片段`);
+    };
+
+    const selectAllClips = () => {
+      state.selectedIds = state.clips.map((clip) => clip.id);
+      state.selected = state.selectedIds[0] || null;
+      paintTracks();
+      paintInspector();
+    };
+
+    const duplicateSelection = () => {
+      copyClips();
+      state.playhead = state.playhead + 0.5;
+      pasteClips();
+    };
 
     /* ------------------------------------------------------------ 拖拽与裁切 */
 
@@ -457,26 +504,58 @@
       }
       const clip = state.clips.find((item) => item.id === node.dataset.id);
       if (!clip) return;
-      state.selected = clip.id;
+      if (event.shiftKey) {
+        const set = new Set(state.selectedIds || []);
+        if (set.has(clip.id)) set.delete(clip.id); else set.add(clip.id);
+        state.selectedIds = [...set];
+        state.selected = state.selectedIds[state.selectedIds.length - 1] || null;
+      } else if (!(state.selectedIds || []).includes(clip.id)) {
+        selectOnly(clip.id);
+      }
       paintInspector();
-      tracksHost.querySelectorAll('.mc-clip').forEach((item) => item.classList.toggle('selected', item.dataset.id === clip.id));
+      tracksHost.querySelectorAll('.mc-clip').forEach((item) => item.classList.toggle('selected', (state.selectedIds || []).includes(item.dataset.id)));
       drag = { clip, mode: handle ? handle.dataset.edge : 'move', startX: event.clientX, origStart: clip.start, origDuration: clip.duration, origOffset: clip.offset };
       pushHistory();
-      try { node.setPointerCapture(event.pointerId); } catch { /* 合成事件无捕获 */ }
+      try { tracksHost.setPointerCapture(event.pointerId); } catch { /* 合成事件无捕获 */ }
     });
+    const snapTargets = (clip) => {
+      const values = [0, state.playhead];
+      for (const other of state.clips) {
+        if (other.id === clip.id) continue;
+        values.push(other.start, other.start + other.duration);
+      }
+      return values;
+    };
+
+    const snapValue = (value, clip, tolerance) => {
+      let best = value;
+      let bestDistance = tolerance;
+      for (const target of snapTargets(clip)) {
+        const distance = Math.abs(value - target);
+        if (distance < bestDistance) { bestDistance = distance; best = target; }
+      }
+      return best;
+    };
+
     tracksHost.addEventListener('pointermove', (event) => {
       if (!drag) return;
       const delta = (event.clientX - drag.startX) / pxPerSecond();
       const clip = drag.clip;
+      const tolerance = 8 / pxPerSecond();
       if (drag.mode === 'move') {
-        clip.start = Math.max(0, Math.round((drag.origStart + delta) * 20) / 20);
+        const raw = drag.origStart + delta;
+        const snappedStart = snapValue(raw, clip, tolerance);
+        const snappedEnd = snapValue(raw + drag.origDuration, clip, tolerance) - drag.origDuration;
+        clip.start = Math.max(0, Math.round((Math.abs(snappedStart - raw) <= Math.abs(snappedEnd - raw) ? snappedStart : snappedEnd) * 20) / 20);
       } else if (drag.mode === 'left') {
         const shift = Math.min(Math.max(delta, -drag.origOffset), drag.origDuration - 0.1);
         clip.start = Math.max(0, drag.origStart + shift);
         clip.offset = Math.max(0, drag.origOffset + shift);
         clip.duration = Math.max(0.1, drag.origDuration - shift);
       } else {
-        clip.duration = Math.max(0.1, drag.origDuration + delta);
+        const rawEnd = drag.origStart + drag.origDuration + delta;
+        const snapped = snapValue(rawEnd, clip, tolerance);
+        clip.duration = Math.max(0.1, snapped - clip.start);
       }
       paintTracks();
     });
@@ -759,6 +838,11 @@
       if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) { event.preventDefault(); undo(); }
       else if (mod && event.key.toLowerCase() === 'z') { event.preventDefault(); redo(); }
       else if (mod && event.key.toLowerCase() === 'k') { event.preventDefault(); host.querySelector('#mc-split').click(); }
+      else if (mod && event.key.toLowerCase() === 'c') { event.preventDefault(); copyClips(); }
+      else if (mod && event.key.toLowerCase() === 'v') { event.preventDefault(); pasteClips(); }
+      else if (mod && event.key.toLowerCase() === 'd') { event.preventDefault(); duplicateSelection(); }
+      else if (mod && event.key.toLowerCase() === 'a') { event.preventDefault(); selectAllClips(); }
+      else if (event.key === 'Escape') { state.selectedIds = []; state.selected = null; paintTracks(); paintInspector(); }
       else if (event.key === 'Delete') { host.querySelector('#mc-delete').click(); }
       else if (event.key === ' ') { event.preventDefault(); host.querySelector('#mc-play').click(); }
     });
