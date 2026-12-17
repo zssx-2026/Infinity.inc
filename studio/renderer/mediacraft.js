@@ -256,7 +256,8 @@
           <label class="mc-field"><span>字号 ${clip.size || 64}px</span><input type="range" id="f-size" min="16" max="180" value="${clip.size || 64}"></label>` : ''}
         <label class="mc-field"><span>淡入 ${(clip.fadeIn || 0).toFixed(2)}s</span><input type="range" id="f-fade-in" min="0" max="300" value="${Math.round((clip.fadeIn || 0) * 100)}"></label>
         <label class="mc-field"><span>淡出 ${(clip.fadeOut || 0).toFixed(2)}s</span><input type="range" id="f-fade-out" min="0" max="300" value="${Math.round((clip.fadeOut || 0) * 100)}"></label>
-        <div class="mc-insp-actions"><button id="f-key">打关键帧</button><span class="mc-insp-sub" id="f-keys">${(clip.keys || []).length} 个关键帧</span></div>
+        <div class="mc-insp-actions"><button id="f-key">打关键帧</button><button id="f-key-clear">清除</button><span class="mc-insp-sub" id="f-keys">${(clip.keys || []).length} 个关键帧</span></div>
+        <div class="mc-keys" id="f-key-list">${(clip.keys || []).map((key, index) => `<span class="mc-key-chip" data-key="${index}">${fmt(key.at)}</span>`).join('')}</div>
       </div>`;
       const bind = (id, handler) => { const node = inspector.querySelector(id); if (node) node.addEventListener('input', handler); };
       bind('#f-in', (event) => { clip.offset = Math.max(0, Number(event.target.value) || 0); paintTracks(); });
@@ -282,11 +283,27 @@
       }
       inspector.querySelector('#f-key').addEventListener('click', () => {
         clip.keys = clip.keys || [];
-        clip.keys.push({ at: state.playhead, opacity: clip.opacity, scale: clip.scale, x: clip.x, y: clip.y });
+        clip.keys.push({ at: Math.round(state.playhead * 100) / 100, opacity: clip.opacity, scale: clip.scale, x: clip.x, y: clip.y });
         clip.keys.sort((a, b) => a.at - b.at);
-        inspector.querySelector('#f-keys').textContent = `${clip.keys.length} 个关键帧`;
+        paintInspector();
+        drawFrame();
         toast('已打关键帧');
       });
+      const clearKeys = inspector.querySelector('#f-key-clear');
+      if (clearKeys) clearKeys.addEventListener('click', () => {
+        clip.keys = [];
+        paintInspector();
+        drawFrame();
+        toast('已清除关键帧');
+      });
+      inspector.querySelectorAll('[data-key]').forEach((node) => node.addEventListener('click', () => {
+        const key = (clip.keys || [])[Number(node.dataset.key)];
+        if (!key) return;
+        state.playhead = key.at;
+        drawFrame();
+        paintTracks();
+        updateTime();
+      }));
     };
 
     const paintAll = () => { paintRuler(); paintTracks(); paintPool(); paintInspector(); drawFrame(); };
@@ -445,7 +462,7 @@
       tracksHost.querySelectorAll('.mc-clip').forEach((item) => item.classList.toggle('selected', item.dataset.id === clip.id));
       drag = { clip, mode: handle ? handle.dataset.edge : 'move', startX: event.clientX, origStart: clip.start, origDuration: clip.duration, origOffset: clip.offset };
       pushHistory();
-      node.setPointerCapture(event.pointerId);
+      try { node.setPointerCapture(event.pointerId); } catch { /* 合成事件无捕获 */ }
     });
     tracksHost.addEventListener('pointermove', (event) => {
       if (!drag) return;
@@ -489,6 +506,27 @@
 
     const activeAt = (trackId, time) => state.clips.filter((clip) => clip.track === trackId && time >= clip.start && time < clip.start + clip.duration);
 
+    const keysAt = (clip, time) => {
+      const keys = (clip.keys || []).filter((key) => Number.isFinite(key.at)).sort((a, b) => a.at - b.at);
+      if (!keys.length) return null;
+      if (time <= keys[0].at) return keys[0];
+      if (time >= keys[keys.length - 1].at) return keys[keys.length - 1];
+      for (let i = 1; i < keys.length; i += 1) {
+        if (time > keys[i].at) continue;
+        const a = keys[i - 1];
+        const b = keys[i];
+        const span = Math.max(0.0001, b.at - a.at);
+        const t = (time - a.at) / span;
+        return {
+          opacity: a.opacity + (b.opacity - a.opacity) * t,
+          scale: a.scale + (b.scale - a.scale) * t,
+          x: a.x + (b.x - a.x) * t,
+          y: a.y + (b.y - a.y) * t,
+        };
+      }
+      return keys[keys.length - 1];
+    };
+
     const drawFrame = () => {
       ctx.save();
       ctx.fillStyle = '#000';
@@ -500,11 +538,16 @@
           const local = state.playhead - layer.start;
           const fadeIn = layer.fadeIn ? Math.min(1, local / layer.fadeIn) : 1;
           const fadeOut = layer.fadeOut ? Math.min(1, (layer.duration - local) / layer.fadeOut) : 1;
+          const keyed = keysAt(layer, state.playhead);
+          const opacity = keyed ? keyed.opacity : layer.opacity;
+          const scaleValue = keyed ? keyed.scale : layer.scale;
+          const offsetX = keyed ? keyed.x : layer.x;
+          const offsetY = keyed ? keyed.y : layer.y;
           ctx.save();
-          ctx.globalAlpha = layer.opacity * Math.max(0, Math.min(1, fadeIn, fadeOut));
+          ctx.globalAlpha = opacity * Math.max(0, Math.min(1, fadeIn, fadeOut));
           ctx.filter = layer.filter && layer.filter !== 'none' ? layer.filter : 'none';
-          const scale = layer.scale;
-          ctx.translate(canvas.width / 2 + layer.x, canvas.height / 2 + layer.y);
+          const scale = scaleValue;
+          ctx.translate(canvas.width / 2 + offsetX, canvas.height / 2 + offsetY);
           ctx.rotate((layer.rotation * Math.PI) / 180);
           const naturalW = element.videoWidth || element.naturalWidth || canvas.width;
           const naturalH = element.videoHeight || element.naturalHeight || canvas.height;
@@ -518,14 +561,15 @@
           const localText = state.playhead - clip.start;
           const fi = clip.fadeIn ? Math.min(1, localText / clip.fadeIn) : 1;
           const fo = clip.fadeOut ? Math.min(1, (clip.duration - localText) / clip.fadeOut) : 1;
+          const keyedText = keysAt(clip, state.playhead);
           ctx.save();
-          ctx.globalAlpha = clip.opacity * Math.max(0, Math.min(1, fi, fo));
+          ctx.globalAlpha = (keyedText ? keyedText.opacity : clip.opacity) * Math.max(0, Math.min(1, fi, fo));
           ctx.fillStyle = clip.color || '#fff';
-          ctx.font = `${clip.size || 64}px "Microsoft YaHei UI", sans-serif`;
+          ctx.font = `${Math.max(8, (clip.size || 64) * (keyedText ? keyedText.scale : clip.scale || 1))}px "Microsoft YaHei UI", sans-serif`;
           ctx.textAlign = 'center';
           ctx.shadowColor = 'rgba(0,0,0,.6)';
           ctx.shadowBlur = 12;
-          ctx.fillText(clip.text || '', canvas.width / 2 + clip.x, canvas.height / 2 + clip.y);
+          ctx.fillText(clip.text || '', canvas.width / 2 + (keyedText ? keyedText.x : clip.x), canvas.height / 2 + (keyedText ? keyedText.y : clip.y));
           ctx.restore();
         }
       }

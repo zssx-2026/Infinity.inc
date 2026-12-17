@@ -605,3 +605,6 @@ button.primary:hover { background: var(--accent-hover); }
 .ic-status { font: 11px ui-monospace, monospace; padding: 1px 6px; border-radius: 6px; background: var(--layer-3); color: var(--text-3); }
 .ic-status.ok { color: var(--ok); }
 .ic-status.bad { color: var(--bad); }
+
+.mc-keys { display: flex; flex-wrap: wrap; gap: 4px; }
+.mc-key-chip { font: 10.5px ui-monospace, monospace; padding: 1px 6px; border-radius: 6px; background: var(--layer-3); color: var(--accent); cursor: pointer; }
