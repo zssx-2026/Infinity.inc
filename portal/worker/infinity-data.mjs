@@ -312,21 +312,32 @@ async function discoverRoute(env, token) {
   return { route: VIBEX_ROUTES[0], status: 404 };
 }
 
+let MEM_MODELS = { at: 0, models: [] };
+
 async function aiStatus(env) {
   const token = env.VIBEX_TOKEN || '';
   const status = { provider: 'vibex', configured: Boolean(token), base: VIBEX_BASE, model: env.VIBEX_MODEL || '', appId: '', models: [] };
   if (!token) return status;
   status.appId = await resolveAppId(env, token);
+  if (MEM_MODELS.models.length && Date.now() - MEM_MODELS.at < 10 * 60 * 1000) {
+    return { ...status, models: MEM_MODELS.models, cached: true };
+  }
   if (env.STATE) {
     const cached = await env.STATE.get(MODELS_KEY, 'json');
-    if (cached && Array.isArray(cached.models) && cached.models.length) return { ...status, models: cached.models, cached: true };
+    if (cached && Array.isArray(cached.models) && cached.models.length) {
+      MEM_MODELS = { at: Date.now(), models: cached.models };
+      return { ...status, models: cached.models, cached: true };
+    }
   }
   try {
     const response = await fetch(`${VIBEX_BASE}/llm-providers`, { headers: vibexHeaders(token) });
     if (!response.ok) return { ...status, models: [], note: `providers-${response.status}` };
     const payload = await response.json().catch(() => null);
     const models = collectModels(payload);
-    if (models.length && env.STATE) await env.STATE.put(MODELS_KEY, JSON.stringify({ models, at: Date.now() }));
+    if (models.length) {
+      MEM_MODELS = { at: Date.now(), models };
+      if (env.STATE) await env.STATE.put(MODELS_KEY, JSON.stringify({ models, at: Date.now() }));
+    }
     return { ...status, models, note: models.length ? '' : 'providers-empty' };
   } catch (error) {
     return { ...status, models: [], note: String((error && error.message) || error).slice(0, 80) };
