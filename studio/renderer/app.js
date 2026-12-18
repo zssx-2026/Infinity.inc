@@ -6,13 +6,13 @@ const backBtn = document.getElementById('back');
 const toastEl = document.getElementById('toast');
 
 const COMPONENTS = [
-  { id: 'installer', name: '组件安装', tag: '安装', desc: '在线安装各产品组件，安装后才能在主界面使用。' },
-  { id: 'codecraft', name: 'CodeCraft', tag: '开发', desc: '统一 IDE：资源管理器、标签页、高亮编辑、真实终端与运行。' },
-  { id: 'webviewer', name: 'WebViewer', tag: '浏览', desc: 'Edge/Chrome 式浏览器：标签、地址栏、书签、历史、下载。' },
-  { id: 'mediacraft', name: 'MediaCraft', tag: '媒体', desc: '图片、视频、音频统一时间线：媒体池、预览、检查器、导出。' },
-  { id: 'paintcraft', name: 'PaintCraft', tag: '绘图', desc: '画布绘制：画笔、橡皮、形状与文字。' },
-  { id: 'office', name: 'OfficeCraft', tag: '办公', desc: '文档、表格（真实公式）、演示三种模式。' },
-  { id: 'vmcraft', name: 'VMCraft', tag: '虚拟化', desc: '虚拟机与沙盘管理，系统镜像真实下载。' },
+  { id: 'installer', name: '组件中心', tag: '管理', icon: 'plug', desc: '内置组件启用与运行环境探测，版本来自本机命令行。' },
+  { id: 'codecraft', name: 'CodeCraft', tag: '开发', icon: 'code', desc: 'IDE：多光标、工作区搜索、跳转定义、真实编译诊断、终端与 Git。' },
+  { id: 'webviewer', name: 'WebViewer', tag: '浏览', icon: 'grid', desc: 'Chromium 浏览器：会话恢复、页内查找、下载管理、开发者工具。' },
+  { id: 'mediacraft', name: 'MediaCraft', tag: '媒体', icon: 'layers', desc: '多轨时间线：视频/音频/字幕、波形、关键帧、滤镜、WebM 导出。' },
+  { id: 'paintcraft', name: 'PaintCraft', tag: '绘图', icon: 'palette', desc: '分层绘图：笔刷引擎、选区、滤镜、缩放与 PNG 导出。' },
+  { id: 'office', name: 'OfficeCraft', tag: '办公', icon: 'doc', desc: '文档、表格（公式引擎与 60+ 函数）、演示放映。' },
+  { id: 'vmcraft', name: 'VMCraft', tag: '虚拟化', icon: 'vm', desc: 'VMware Workstation（vmrun）与 ESXi/vCenter（vSphere API）。' },
 ];
 
 const INSTALL_KEY = 'studio.installed.v1';
@@ -327,9 +327,12 @@ function openLauncher() {
       <span class="tag">从这里开始</span>
     </div>
     ${COMPONENTS.map((component) => `<article class="tile" data-component="${component.id}">
-      <h3>${component.name}</h3>
+      <div class="tile-head">
+        <span class="tile-icon">${window.icon ? window.icon(component.icon || 'file', 18) : ''}</span>
+        <h3>${component.name}</h3>
+        <span class="tag">${component.tag}</span>
+      </div>
       <p>${component.desc}</p>
-      <span class="tag">${component.tag}</span>
       <div class="tile-actions">
         ${isAvailable(component.id) ? '<span class="badge ok">已安装</span>' : `<button data-install="${component.id}">安装</button>`}
       </div>

@@ -23,19 +23,19 @@
       <div class="bv">
         <div class="bv-tabstrip" id="bv-tabstrip"></div>
         <div class="bv-toolbar">
-          <button class="bv-icon" id="bv-back" title="后退 (Alt+←)">←</button>
-          <button class="bv-icon" id="bv-forward" title="前进 (Alt+→)">→</button>
-          <button class="bv-icon" id="bv-reload" title="刷新 (F5)">⟳</button>
-          <button class="bv-icon" id="bv-home" title="主页">⌂</button>
+          <button class="bv-icon" id="bv-back" title="后退 (Alt+←)">${icon('back')}</button>
+          <button class="bv-icon" id="bv-forward" title="前进 (Alt+→)">${icon('forward')}</button>
+          <button class="bv-icon" id="bv-reload" title="刷新 (F5)">${icon('reload')}</button>
+          <button class="bv-icon" id="bv-home" title="主页">${icon('home')}</button>
           <div class="bv-address">
             <span class="bv-lock" id="bv-lock">🔒</span>
             <input id="bv-url" placeholder="输入网址、搜索词或本地文件路径" spellcheck="false" autocomplete="off">
-            <button class="bv-inline" id="bv-find-open" title="页内查找 (Ctrl+F)">⌕</button>
+            <button class="bv-inline" id="bv-find-open" title="页内查找 (Ctrl+F)">${icon('search', 13)}</button>
             <button class="bv-inline" id="bv-zoom-label" title="重置缩放">100%</button>
-            <button class="bv-inline" id="bv-star" title="收藏本页">☆</button>
+            <button class="bv-inline" id="bv-star" title="收藏本页">${icon('star', 13)}</button>
           </div>
-          <button class="bv-icon" id="bv-downloads" title="下载">⇩</button>
-          <button class="bv-icon" id="bv-menu" title="菜单">☰</button>
+          <button class="bv-icon" id="bv-downloads" title="下载">${icon('download')}</button>
+          <button class="bv-icon" id="bv-menu" title="菜单">${icon('menu')}</button>
         </div>
         <div class="bv-progress" id="bv-progress" hidden><div class="bv-progress-inner" id="bv-progress-inner"></div></div>
         <div class="bv-findbar" id="bv-findbar" hidden>
@@ -43,7 +43,7 @@
           <span class="bv-find-count" id="bv-find-count">0/0</span>
           <button class="bv-icon" id="bv-find-prev" title="上一个 (Shift+Enter)">↑</button>
           <button class="bv-icon" id="bv-find-next" title="下一个 (Enter)">↓</button>
-          <button class="bv-icon" id="bv-find-close" title="关闭 (Esc)">×</button>
+          <button class="bv-icon" id="bv-find-close" title="关闭 (Esc)">${icon('close', 13)}</button>
         </div>
         <div class="bv-stage" id="bv-stage"></div>
         <div class="bv-shelf" id="bv-shelf" hidden>
@@ -98,7 +98,7 @@
           ${tab.loading ? '<span class="bv-spinner"></span>' : ''}
           <span class="bv-tab-title">${escapeHtml(tab.title || '新建标签页')}</span>
           <button class="bv-tab-close" data-close="${tab.id}">×</button>
-        </div>`).join('') + '<button class="bv-tab-add" id="bv-tab-add" title="新建标签页 (Ctrl+T)">＋</button>';
+        </div>`).join('') + '<button class="bv-tab-add" id="bv-tab-add" title="新建标签页 (Ctrl+T)">' + icon('plus', 14) + '</button>';
       tabstrip.querySelectorAll('[data-tab]').forEach((node) => node.addEventListener('click', (event) => {
         if (event.target.dataset.close) return;
         activate(node.dataset.tab);

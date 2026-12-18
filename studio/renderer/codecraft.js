@@ -41,13 +41,13 @@
     host.innerHTML = `
       <div class="wb">
         <div class="activity">
-          <button class="act active" data-view="explorer" title="资源管理器">🗂</button>
-          <button class="act" data-view="search" title="全局搜索">🔍</button>
-          <button class="act" data-view="outline" title="大纲">☰</button>
-          <button class="act" data-view="scm" title="源代码管理">⑂</button>
-          <button class="act" data-view="ext" title="扩展与语言">◫</button>
+          <button class="act active" data-view="explorer" title="资源管理器">${icon('files')}</button>
+          <button class="act" data-view="search" title="全局搜索">${icon('search')}</button>
+          <button class="act" data-view="outline" title="大纲">${icon('outline')}</button>
+          <button class="act" data-view="scm" title="源代码管理">${icon('branch')}</button>
+          <button class="act" data-view="ext" title="扩展与语言">${icon('extensions')}</button>
           <div class="act-spacer"></div>
-          <button class="act" data-view="settings" title="设置">⚙</button>
+          <button class="act" data-view="settings" title="设置">${icon('settings')}</button>
         </div>
         <aside class="side">
           <div class="side-head">
@@ -77,7 +77,7 @@
                 <input id="find-r" placeholder="替换为" spellcheck="false">
                 <button class="mini" id="find-one" title="替换">↻</button>
                 <button class="mini" id="find-all" title="全部替换">⇉</button>
-                <button class="mini" id="find-close" title="关闭 (Esc)">×</button>
+                <button class="mini" id="find-close" title="关闭 (Esc)">${icon('close', 12)}</button>
               </div>
             </div>
           </div>
@@ -87,8 +87,8 @@
               <button data-panel="output">输出</button>
               <button data-panel="problems">问题 <span id="cc-problems-badge" class="badge-dot" hidden></span></button>
               <span style="flex:1"></span>
-              <button id="cc-check" title="对当前文件跑真实编译器/解释器语法检查">⚕ 诊断</button>
-              <button id="cc-run" class="primary">▶ 运行当前文件</button>
+              <button id="cc-check" title="对当前文件跑真实编译器/解释器语法检查">${icon('check', 13)} 诊断</button>
+              <button id="cc-run" class="primary">${icon('play', 13)} 运行当前文件</button>
             </div>
             <pre class="cc-panel-body" id="cc-terminal">$ 就绪（真实终端，命令在打开的项目目录执行）
 </pre>

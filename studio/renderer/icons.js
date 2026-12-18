@@ -1,0 +1,73 @@
+/* 统一图标集：内联 SVG，24×24 网格，currentColor 着色，避免 emoji 字体不一致。 */
+
+(function () {
+  const paths = {
+    files: '<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3h6l2.5 2.5H18A1.5 1.5 0 0 1 19.5 7v11A1.5 1.5 0 0 1 18 19.5H5.5A1.5 1.5 0 0 1 4 18V4.5Z"/>',
+    search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/>',
+    outline: '<path d="M4 6h16M4 12h10M4 18h13"/>',
+    branch: '<circle cx="7" cy="6" r="2"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="10" r="2"/><path d="M7 8v8M9 18h3a3 3 0 0 0 3-3v-3"/>',
+    extensions: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13.5v6M13.5 16.5h6"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/>',
+    back: '<path d="M15 5l-7 7 7 7"/>',
+    forward: '<path d="m9 5 7 7-7 7"/>',
+    reload: '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4.5h-4.5"/>',
+    stop: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
+    home: '<path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 10v9h11v-9"/>',
+    star: '<path d="m12 4 2.4 5 5.6.8-4 3.9 1 5.5-5-2.7-5 2.7 1-5.5-4-3.9 5.6-.8L12 4Z"/>',
+    download: '<path d="M12 4v10"/><path d="m8 10.5 4 4 4-4"/><path d="M5 19h14"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    chevronDown: '<path d="m6 9 6 6 6-6"/>',
+    chevronRight: '<path d="m9 6 6 6-6 6"/>',
+    play: '<path d="M8 5.5 18 12 8 18.5Z"/>',
+    pause: '<rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/>',
+    toStart: '<path d="M6 5v14"/><path d="M19 6 9 12l10 6Z"/>',
+    camera: '<rect x="4" y="7" width="16" height="12" rx="2"/><path d="M8 7l1.5-2h5L16 7"/>',
+    scissors: '<circle cx="7" cy="7" r="2.5"/><circle cx="7" cy="17" r="2.5"/><path d="M9 8.5 19 17M9 15.5 19 7"/>',
+    trash: '<path d="M5 7h14"/><path d="M9 7V5h6v2"/><path d="M7 7l1 12h8l1-12"/>',
+    brush: '<path d="M6 18c0-2 1.5-3 3-3s2 1 2 2-1 2-2.5 2S6 18.5 6 18Z"/><path d="M11 14 19 6l-1.5-1.5L9.5 12"/>',
+    eraser: '<path d="m7 17 7-7 4 4-5 5H8l-1-2Z"/><path d="M14 6l4 4"/>',
+    bucket: '<path d="M6 12 12 6l6 6-5 5a2 2 0 0 1-3 0l-4-5Z"/><path d="M18 14c1.5 1.5 2 2.5 2 3.5a2 2 0 1 1-4 0c0-1 .5-2 2-3.5Z"/>',
+    gradient: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 15 20 9"/>',
+    line: '<path d="M6 18 18 6"/>',
+    square: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
+    circle: '<circle cx="12" cy="12" r="7"/>',
+    text: '<path d="M5 6h14"/><path d="M12 6v13"/>',
+    picker: '<path d="m15 4 5 5-9 9-5-1-1-5 9-8Z"/><path d="m13 6 5 5"/>',
+    marquee: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/>',
+    move: '<path d="M12 4v16M4 12h16"/><path d="m9 7 3-3 3 3M9 17l3 3 3-3M7 9l-3 3 3 3M17 9l3 3-3 3"/>',
+    undo: '<path d="M9 8H5V4"/><path d="M5 8a8 8 0 1 1 1.5 9"/>',
+    redo: '<path d="M15 8h4V4"/><path d="M19 8a8 8 0 1 0-1.5 9"/>',
+    zoomIn: '<circle cx="11" cy="11" r="6"/><path d="M11 8.5v5M8.5 11h5M16 16l4 4"/>',
+    zoomOut: '<circle cx="11" cy="11" r="6"/><path d="M8.5 11h5M16 16l4 4"/>',
+    fit: '<path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/>',
+    image: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4.5 17 5-5 5 5 2.5-2.5 2.5 2.5"/>',
+    save: '<path d="M5 4.5h11L19.5 8v11.5H5Z"/><path d="M8 4.5V10h7V4.5"/><rect x="8" y="13" width="7" height="5"/>',
+    folder: '<path d="M4 6.5A1.5 1.5 0 0 1 5.5 5H10l2 2h6.5A1.5 1.5 0 0 1 20 8.5v9A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5Z"/>',
+    file: '<path d="M6 3.5h7l5 5V20.5H6Z"/><path d="M13 3.5v5h5"/>',
+    terminal: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m7 10 2.5 2L7 14M12 14h5"/>',
+    output: '<rect x="4" y="4.5" width="16" height="15" rx="2"/><path d="M7.5 9h9M7.5 12.5h6M7.5 16h4"/>',
+    warning: '<path d="M12 4 21 19H3Z"/><path d="M12 10v4M12 16.5v.5"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
+    chevronLeft: '<path d="m15 6-6 6 6 6"/>',
+    vm: '<rect x="3.5" y="5" width="17" height="12" rx="2"/><path d="M9 21h6M12 17v4"/>',
+    snapshot: '<circle cx="12" cy="12" r="3.2"/><path d="M4 8.5h3l1.5-2h7L17 8.5h3v10H4Z"/>',
+    share: '<circle cx="7" cy="12" r="2.5"/><circle cx="17" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/><path d="m9.2 10.8 5.6-2.6M9.2 13.2l5.6 2.6"/>',
+    grid: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16"/>',
+    slide: '<rect x="3.5" y="5" width="17" height="11" rx="1.6"/><path d="M12 16v4M8.5 20h7"/>',
+    doc: '<path d="M6 3.5h7l5 5V20.5H6Z"/><path d="M9 12h6M9 15.5h6M9 8.5h2.5"/>',
+    refresh: '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4.5h-4.5"/>',
+    plug: '<path d="M9 4v5M15 4v5"/><path d="M6 9h12v3a6 6 0 0 1-12 0Z"/><path d="M12 18v3"/>',
+    palette: '<path d="M12 4a8 8 0 0 0 0 16c1.4 0 2-1 2-2s-.8-2-.8-2.6c0-1 .8-1.4 2-1.4H18a2 2 0 0 0 2-2 8 8 0 0 0-8-8Z"/><circle cx="8.5" cy="10" r="1.2"/><circle cx="12" cy="8" r="1.2"/><circle cx="15.5" cy="10" r="1.2"/>',
+    layers: '<path d="m12 4 8 4.5-8 4.5L4 8.5Z"/><path d="m4 12.5 8 4.5 8-4.5"/>',
+    code: '<path d="m9 8-4 4 4 4M15 8l4 4-4 4"/>',
+  };
+
+  window.ICONS = paths;
+  window.icon = (name, size = 16) => {
+    const body = paths[name];
+    if (!body) return '';
+    return `<svg class="ic-svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  };
+})();

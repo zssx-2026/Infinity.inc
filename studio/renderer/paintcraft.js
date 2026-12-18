@@ -35,22 +35,22 @@
       <div class="pc">
         <div class="pc-bar">
           <div class="pc-group">
-            <button class="pc-icon" data-tool="brush" title="画笔 (B)">✎</button>
-            <button class="pc-icon" data-tool="eraser" title="橡皮 (E)">⌫</button>
-            <button class="pc-icon" data-tool="fill" title="油漆桶 (G)">▨</button>
-            <button class="pc-icon" data-tool="gradient" title="渐变">◧</button>
-            <button class="pc-icon" data-tool="line" title="直线">／</button>
-            <button class="pc-icon" data-tool="rect" title="矩形">▭</button>
-            <button class="pc-icon" data-tool="ellipse" title="椭圆">◯</button>
-            <button class="pc-icon" data-tool="text" title="文字 (T)">T</button>
-            <button class="pc-icon" data-tool="picker" title="取色 (I)">⌖</button>
-            <button class="pc-icon" data-tool="marquee" title="选区 (M)">⬚</button>
-            <button class="pc-icon" data-tool="move" title="移动 (V)">✥</button>
+            <button class="pc-icon" data-tool="brush" title="画笔 (B)">${icon('brush')}</button>
+            <button class="pc-icon" data-tool="eraser" title="橡皮 (E)">${icon('eraser')}</button>
+            <button class="pc-icon" data-tool="fill" title="油漆桶 (G)">${icon('bucket')}</button>
+            <button class="pc-icon" data-tool="gradient" title="渐变">${icon('gradient')}</button>
+            <button class="pc-icon" data-tool="line" title="直线">${icon('line')}</button>
+            <button class="pc-icon" data-tool="rect" title="矩形">${icon('square')}</button>
+            <button class="pc-icon" data-tool="ellipse" title="椭圆">${icon('circle')}</button>
+            <button class="pc-icon" data-tool="text" title="文字 (T)">${icon('text')}</button>
+            <button class="pc-icon" data-tool="picker" title="取色 (I)">${icon('picker')}</button>
+            <button class="pc-icon" data-tool="marquee" title="选区 (M)">${icon('marquee')}</button>
+            <button class="pc-icon" data-tool="move" title="移动 (V)">${icon('move')}</button>
           </div>
           <div class="pc-group pc-colors">
             <label class="pc-color"><input type="color" id="pc-fg" value="#1f6feb"><span>前景</span></label>
             <label class="pc-color"><input type="color" id="pc-bg" value="#ffffff"><span>背景</span></label>
-            <button class="pc-icon" id="pc-swap" title="交换颜色">⇄</button>
+            <button class="pc-icon" id="pc-swap" title="交换颜色">${icon('refresh')}</button>
           </div>
           <div class="pc-group pc-sliders">
             <label>粗细 <input type="range" id="pc-size" min="1" max="200" value="18"><b id="pc-size-val">18</b></label>
@@ -58,12 +58,12 @@
             <label>不透明 <input type="range" id="pc-alpha" min="1" max="100" value="100"><b id="pc-alpha-val">100</b></label>
           </div>
           <div class="pc-group">
-            <button class="pc-icon" id="pc-undo" title="撤销 (Ctrl+Z)">↶</button>
-            <button class="pc-icon" id="pc-redo" title="重做 (Ctrl+Y)">↷</button>
-            <button class="pc-icon" id="pc-zoom-out" title="缩小">−</button>
+            <button class="pc-icon" id="pc-undo" title="撤销 (Ctrl+Z)">${icon('undo')}</button>
+            <button class="pc-icon" id="pc-redo" title="重做 (Ctrl+Y)">${icon('redo')}</button>
+            <button class="pc-icon" id="pc-zoom-out" title="缩小">${icon('zoomOut')}</button>
             <b id="pc-zoom-val" class="pc-zoom">100%</b>
-            <button class="pc-icon" id="pc-zoom-in" title="放大">＋</button>
-            <button class="pc-icon" id="pc-fit" title="适应窗口">⤢</button>
+            <button class="pc-icon" id="pc-zoom-in" title="放大">${icon('zoomIn')}</button>
+            <button class="pc-icon" id="pc-fit" title="适应窗口">${icon('fit')}</button>
           </div>
           <div class="pc-group pc-right">
             <button class="pc-btn" id="pc-open">打开图片</button>

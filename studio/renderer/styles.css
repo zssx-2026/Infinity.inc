@@ -652,3 +652,221 @@ button.primary:hover { background: var(--accent-hover); }
 .vm-field span { width: 52px; color: var(--text-3); }
 .vm-field input { flex: 1; height: 28px; }
 .vm-hint { font-size: 11.5px; color: var(--text-3); line-height: 1.6; margin: 4px 0 0; }
+
+/* ======================================================================
+   设计层 v2：统一的密度、层级与控件外观（覆盖前面的基础样式）
+   ====================================================================== */
+
+:root {
+  --bg: #f4f6fb;
+  --layer: #ffffff;
+  --layer-2: #f8fafd;
+  --layer-3: #eef2f9;
+  --line: #e2e8f2;
+  --line-strong: #cfd7e6;
+  --text: #12182b;
+  --text-2: #4a5568;
+  --text-3: #8a94a6;
+  --accent: #3d5afe;
+  --accent-hover: #2f49d6;
+  --accent-soft: rgba(61, 90, 254, .09);
+  --accent-border: rgba(61, 90, 254, .28);
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, .06);
+  --shadow-2: 0 8px 24px rgba(16, 24, 40, .10);
+  --shadow-3: 0 24px 60px rgba(16, 24, 40, .18);
+  --control-h: 28px;
+}
+
+:root[data-theme='dark'] {
+  --bg: #0c1017;
+  --layer: #121722;
+  --layer-2: #161c28;
+  --layer-3: #1d2431;
+  --line: #232b3a;
+  --line-strong: #33405a;
+  --text: #e9edf6;
+  --text-2: #a9b4c7;
+  --text-3: #77839a;
+  --accent: #7d93ff;
+  --accent-hover: #98a9ff;
+  --accent-soft: rgba(125, 147, 255, .14);
+  --accent-border: rgba(125, 147, 255, .34);
+}
+
+body { font: 12.5px/1.5 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif; }
+
+/* 顶部 chrome */
+.chrome { height: 44px; padding: 0 14px; gap: 10px; background: var(--layer); border-bottom: 1px solid var(--line); }
+.brand { gap: 8px; font-size: 13px; letter-spacing: .01em; }
+.logo { font-size: 17px; filter: saturate(1.1); }
+.ver { font-size: 10.5px; color: var(--text-3); }
+.crumb { font-size: 12px; color: var(--text-3); }
+.chrome .ghost { height: var(--control-h); }
+
+/* 通用控件 */
+button {
+  height: var(--control-h);
+  padding: 0 11px;
+  font-size: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--layer);
+  color: var(--text-2);
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+button:hover { background: var(--layer-3); border-color: var(--line-strong); color: var(--text); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
+button.ghost { background: transparent; border-color: transparent; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 1px;
+}
+.mini { height: 22px; padding: 0 7px; font-size: 11.5px; }
+input, select, textarea {
+  height: var(--control-h);
+  padding: 0 9px;
+  font-size: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--layer);
+  color: var(--text);
+}
+input:hover, select:hover { border-color: var(--line-strong); }
+input[type=color] { padding: 2px; width: 34px; }
+input[type=range] { height: auto; }
+
+/* 滚动条 */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-3); background-clip: padding-box; border: 3px solid transparent; }
+
+/* 启动器 */
+.tiles { gap: 12px; padding: 20px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.tile { border-radius: var(--radius-lg); padding: 16px; background: var(--layer); box-shadow: var(--shadow-1); transition: box-shadow .14s ease, transform .14s ease, border-color .14s ease; }
+.tile:hover { transform: translateY(-1px); box-shadow: var(--shadow-2); border-color: var(--accent-border); }
+.tile h3 { font-size: 13.5px; margin-bottom: 4px; }
+.tile p { font-size: 11.5px; line-height: 1.55; color: var(--text-3); }
+.tile .tag { margin-top: 12px; font-size: 10.5px; padding: 1px 7px; color: var(--text-3); }
+.tile-actions { margin-top: 10px; display: flex; gap: 6px; align-items: center; }
+.badge.ok { font-size: 10.5px; }
+.tile-new { background: linear-gradient(160deg, var(--accent-soft), transparent 70%); border-style: dashed; }
+
+/* 项目 / 工作标签 */
+.ptabs { gap: 2px; padding: 6px 10px 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+.ptab { padding: 5px 11px; font-size: 12px; border: 1px solid transparent; border-radius: 7px 7px 0 0; background: transparent; color: var(--text-3); }
+.ptab:hover { color: var(--text-2); background: var(--layer-3); }
+.ptab.active { background: var(--layer); color: var(--text); border-color: var(--line); border-bottom-color: var(--layer); box-shadow: 0 -1px 0 var(--accent) inset; }
+.ptab-add { width: 28px; justify-content: center; border-radius: 7px; }
+.workbar { padding: 5px 10px; background: var(--layer); border-bottom: 1px solid var(--line); gap: 8px; }
+.wtab { padding: 4px 10px; font-size: 12px; border-radius: var(--radius-sm); color: var(--text-3); }
+.wtab.active { background: var(--accent-soft); color: var(--accent); }
+.pane-actions .mini { background: transparent; }
+
+/* 面板与分隔 */
+.pane-grid.split { gap: 0; }
+.pane + .pane { border-left: 1px solid var(--line-strong); }
+
+/* 组件统一栏：所有组件顶栏同高、同底色 */
+.mc-bar, .bv-toolbar, .pc-bar, .oc-tabs, .oc-ribbon, .vm-bar, .toolbar, .cc-panel-tabs, .ribbon {
+  background: var(--layer);
+  border-bottom: 1px solid var(--line);
+}
+.mc-bar, .pc-bar, .vm-bar, .toolbar, .oc-tabs { min-height: 42px; padding: 6px 10px; gap: 6px; }
+.bv-toolbar { min-height: 42px; padding: 6px 8px; }
+.oc-ribbon { padding: 5px 10px; gap: 4px; }
+
+/* 侧栏/检查器统一 */
+.side, .mc-side, .mc-inspector, .mc-pool, .pc-side, .vm-side, .vm-list-wrap, .bv-shelf {
+  background: var(--layer-2);
+  border-color: var(--line);
+}
+.side-head, .mc-title, .pc-panel-head, .vm-panel-head, .vm-list-head, .oc-subbar {
+  font-size: 10.5px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  font-weight: 600;
+}
+.activity { width: 44px; background: var(--layer); }
+.act { width: 32px; height: 32px; font-size: 14px; border-radius: 7px; }
+.act.active { background: var(--accent-soft); color: var(--accent); }
+.tree-row { padding: 3px 7px; font-size: 12px; border-radius: 5px; }
+.tree-row:hover { background: var(--layer-3); }
+.side-body { padding: 5px; }
+
+/* 编辑器 */
+.tabs { min-height: 33px; background: var(--layer-2); }
+.tab { font-size: 12px; padding: 6px 10px; border-right: 1px solid var(--line); }
+.tab.active { background: var(--layer); box-shadow: inset 0 -1.5px 0 var(--accent); }
+.crumbs { font-size: 11px; padding: 3px 12px; background: var(--layer); }
+.statusbar { background: var(--layer-2); color: var(--text-3); border-top: 1px solid var(--line); font-size: 11px; padding: 2px 10px; gap: 10px; }
+.statusbar #st-lang, .statusbar #st-file { color: var(--text-2); }
+.hl-pane, .wb textarea#code { font: 12.5px/20px "Cascadia Code", ui-monospace, Consolas, monospace; }
+.cc-gutter { font: 12.5px/20px "Cascadia Code", ui-monospace, Consolas, monospace; background: var(--layer-2); }
+
+/* 底部面板 */
+.cc-panel { height: 200px; background: var(--layer); }
+.cc-panel-tabs button { height: 24px; font-size: 11.5px; color: var(--text-3); }
+.cc-panel-tabs button.active { background: var(--accent-soft); color: var(--accent); }
+.cc-panel-body, .vm-log { font: 11.5px/1.55 "Cascadia Code", ui-monospace, Consolas, monospace; color: var(--text-2); background: var(--layer); }
+
+/* MediaCraft */
+.mc { background: var(--layer); }
+.mc-stage { background: #0a0c11; }
+.mc-transport { background: var(--layer); border-top: 1px solid var(--line); }
+.mc-timeline { background: var(--layer-2); border-top: 1px solid var(--line); }
+.mc-lane { background: var(--layer); border-bottom: 1px solid var(--line); }
+.mc-clip { border-radius: 5px; font-size: 11px; }
+.mc-tick { font-size: 10px; color: var(--text-3); }
+
+/* WebViewer */
+.bv-address { height: 30px; border-radius: 8px; background: var(--layer-2); }
+.bv-address:focus-within { background: var(--layer); border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-soft); }
+.bv-icon { width: 28px; height: 28px; border-radius: 7px; }
+.bv-tab { border-radius: 7px 7px 0 0; font-size: 11.5px; }
+
+/* Office */
+.oc-grid td, .oc-grid th { font-size: 12px; }
+.oc-grid th { background: var(--layer-2); color: var(--text-3); font-weight: 500; }
+.oc-grid td.cur { outline: 2px solid var(--accent); outline-offset: -2px; }
+.oc-doc, .oc-slide-stage { border-radius: 6px; }
+
+/* PaintCraft */
+.pc-stage { background: repeating-conic-gradient(var(--layer-3) 0% 25%, var(--layer-2) 0% 50%) 50% / 18px 18px; }
+.pc-doc { border-radius: 4px; }
+
+/* VMCraft */
+.vm-item { padding: 6px 8px; border-radius: 6px; }
+.vm-kv > div { background: var(--layer); }
+
+/* 浮层统一 */
+.palette, .bv-menu, .bv-overlay-card, .oc-present-slide { border-radius: var(--radius-lg); }
+.palette { padding: 10px; box-shadow: var(--shadow-3); }
+.pal-item { padding: 6px 9px; font-size: 12px; }
+.toast { border-radius: 8px; font-size: 12px; box-shadow: var(--shadow-2); }
+
+.pc-icon svg, .bv-icon svg, .act svg, .ic-svg { display: block; }
+.act svg { width: 17px; height: 17px; }
+button svg { vertical-align: -2px; }
+
+/* 启动器卡片 */
+.tile-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.tile-head h3 { margin: 0; flex: 1; }
+.tile-icon { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
+.tile .tag { margin-top: 0; align-self: center; }
+.tile p { min-height: 34px; }
+
+/* 面板工具行布局修正 */
+.cc-panel-tabs { display: flex; align-items: center; gap: 6px; padding: 4px 8px; overflow: hidden; }
+.cc-panel-tabs button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex: 0 0 auto; }
+.cc-panel-tabs [data-panel] { padding: 0 9px; }
+#cc-check, #cc-run { padding: 0 11px; }
+.statusbar { flex-wrap: nowrap; overflow: hidden; }
+.statusbar > span { white-space: nowrap; flex: 0 0 auto; }
+.bv-toolbar, .pc-bar, .mc-bar, .vm-bar, .oc-tabs, .oc-ribbon, .toolbar { flex-wrap: wrap; row-gap: 6px; }
+.bv-icon svg, .pc-icon svg { width: 16px; height: 16px; }
