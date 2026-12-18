@@ -1,7 +1,8 @@
-/* VMCraft：真实虚拟机管理 —— VirtualBox 通过 VBoxManage 真实建/启/停/删，Windows 沙盘生成 .wsb 并启动，系统镜像真实下载。 */
+/* VMCraft：真实虚拟机管理 —— VBoxManage 建/启/停/删、快照、共享文件夹、Windows 沙盘与镜像下载。 */
 
 (function () {
   const STORE_KEY = 'studio.vmcraft.v1';
+  const PATH_KEY = 'studio.vmcraft.path';
 
   const IMAGES = [
     { id: 'ubuntu', name: 'Ubuntu Server 24.04 LTS', url: 'https://releases.ubuntu.com/24.04/ubuntu-24.04.3-live-server-amd64.iso' },
@@ -33,6 +34,7 @@
           <button class="vm-btn danger" id="vm-delete">删除</button>
           <span class="vm-sep"></span>
           <button class="vm-btn" id="vm-sandbox">Windows 沙盘</button>
+          <button class="vm-btn" id="vm-toolpath" title="指定 VBoxManage 路径">工具路径</button>
           <span class="vm-flex"></span>
           <span class="vm-env" id="vm-env">检测 VirtualBox…</span>
         </div>
@@ -61,9 +63,10 @@
     let vbox = { available: false, version: '', path: 'VBoxManage' };
     let machines = [];
     let selected = null;
+    let activeTab = 'overview';
 
     const log = (text) => {
-      logEl.textContent += `${text.replace(/\r/g, '')}\n`;
+      logEl.textContent += `${String(text).replace(/\r/g, '')}\n`;
       logEl.scrollTop = logEl.scrollHeight;
     };
 
@@ -80,37 +83,45 @@
           resolve({ code: payload.code, out });
         });
       });
-      const timeout = new Promise((resolve) => setTimeout(() => resolve({ code: -2, out: `${out}\n[超时]` }), 60000));
+      const timeout = new Promise((resolve) => setTimeout(() => resolve({ code: -2, out: `${out}\n[超时]` }), 45000));
       return Promise.race([done, timeout]);
     };
 
+    const normalizePath = (value) => String(value).replace(/\//g, String.fromCharCode(92));
+    const vboxCmd = (args) => `"${normalizePath(vbox.path)}" ${args}`;
+
+    /* ---------------- 探测 ---------------- */
+
     const detect = async () => {
-      const candidates = ['VBoxManage', 'C:\\Program Files\\Oracle\\VirtualBox\\VBoxManage.exe'];
+      const stored = (localStorage.getItem(PATH_KEY) || '').trim();
+      const candidates = [stored, 'VBoxManage', 'C:\\Program Files\\Oracle\\VirtualBox\\VBoxManage.exe'].filter(Boolean);
       for (const candidate of candidates) {
-        const result = await run(`"${candidate}" --version`);
+        const result = await run(`"${normalizePath(candidate)}" --version`);
         if (result.code === 0 && /\d+\.\d+/.test(result.out)) {
           vbox = { available: true, version: result.out.trim().split('\n').pop().trim(), path: candidate };
           $('#vm-env').textContent = `VirtualBox ${vbox.version}`;
           $('#vm-env').className = 'vm-env ok';
-          log(`VirtualBox 已就绪：${vbox.version}`);
+          log(`VirtualBox 已就绪：${vbox.version}（${candidate}）`);
           return;
         }
       }
       vbox = { available: false, version: '', path: 'VBoxManage' };
       $('#vm-env').textContent = '未检测到 VirtualBox';
       $('#vm-env').className = 'vm-env bad';
-      log('未找到 VBoxManage。安装 VirtualBox 后点「刷新」即可真实管理虚拟机。');
+      log('未找到 VBoxManage：安装 VirtualBox，或用「工具路径」指定 VBoxManage.exe。');
     };
+
+    /* ---------------- 列表 ---------------- */
 
     const listVms = async () => {
       machines = [];
       if (vbox.available) {
-        const result = await run(`"${vbox.path}" list vms`);
+        const result = await run(vboxCmd('list vms'));
         result.out.replace(/\r/g, '').split('\n').forEach((line) => {
           const m = /^"(.+?)"\s+\{([0-9a-f-]+)\}/i.exec(line.trim());
           if (m) machines.push({ name: m[1], uuid: m[2], running: false });
         });
-        const running = await run(`"${vbox.path}" list runningvms`);
+        const running = await run(vboxCmd('list runningvms'));
         running.out.replace(/\r/g, '').split('\n').forEach((line) => {
           const m = /^"(.+?)"/.exec(line.trim());
           if (m) {
@@ -133,6 +144,7 @@
         : '<div class="vm-empty-small">没有虚拟机</div>';
       listEl.querySelectorAll('[data-name]').forEach((node) => node.addEventListener('click', () => {
         selected = node.dataset.name;
+        activeTab = 'overview';
         renderList();
         renderDetail();
       }));
@@ -140,23 +152,42 @@
       if (!machines.length) renderDetail();
     };
 
-    const renderDetail = async () => {
-      if (!selected || !vbox.available) {
-        mainEl.innerHTML = `<div class="vm-empty">${vbox.available ? '选择或新建一台虚拟机' : '安装 VirtualBox 后可在此真实创建与管理虚拟机'}</div>`;
-        return;
-      }
-      const info = await run(`"${vbox.path}" showvminfo "${selected}" --machinereadable`);
+    /* ---------------- 详情 ---------------- */
+
+    const readInfo = async (name) => {
+      const info = await run(vboxCmd(`showvminfo "${name}" --machinereadable`));
       const fields = {};
       info.out.replace(/\r/g, '').split('\n').forEach((line) => {
         const idx = line.indexOf('=');
         if (idx > 0) fields[line.slice(0, idx)] = line.slice(idx + 1).replace(/^"|"$/g, '');
       });
-      const state = fields.VMState || 'unknown';
-      mainEl.innerHTML = `
+      const sharedFolders = [];
+      for (let i = 1; i < 20; i += 1) {
+        const folderName = fields[`SharedFolderNameMachineMapping${i}`];
+        if (!folderName) continue;
+        sharedFolders.push({ name: folderName, hostPath: fields[`SharedFolderPathMachineMapping${i}`] || '' });
+      }
+      return { fields, sharedFolders };
+    };
+
+    const renderDetail = async () => {
+      if (!selected || !vbox.available) {
+        mainEl.innerHTML = `<div class="vm-empty">${vbox.available ? '选择或新建一台虚拟机' : '安装 VirtualBox 后可在此真实创建与管理虚拟机；也可用「工具路径」指定 VBoxManage.exe'}</div>`;
+        return;
+      }
+      const { fields, sharedFolders } = await readInfo(selected);
+      const tabs = `
+        <div class="vm-tabs">
+          <button class="vm-tab ${activeTab === 'overview' ? 'active' : ''}" data-tab="overview">概览</button>
+          <button class="vm-tab ${activeTab === 'snapshots' ? 'active' : ''}" data-tab="snapshots">快照</button>
+          <button class="vm-tab ${activeTab === 'shared' ? 'active' : ''}" data-tab="shared">共享文件夹</button>
+        </div>`;
+
+      const overview = `
         <div class="vm-detail">
           <h2>${selected}</h2>
           <div class="vm-kv">
-            <div><span>状态</span><b>${state}</b></div>
+            <div><span>状态</span><b>${fields.VMState || 'unknown'}</b></div>
             <div><span>内存</span><b>${fields.memory ? `${fields.memory} MB` : '—'}</b></div>
             <div><span>CPU</span><b>${fields.cpus || '—'}</b></div>
             <div><span>系统</span><b>${fields.ostype || '—'}</b></div>
@@ -172,32 +203,132 @@
             <button class="vm-btn" id="vm-settings">修改内存</button>
           </div>
         </div>`;
-      $('#vm-detail-start').addEventListener('click', () => startVm(selected));
-      $('#vm-detail-stop').addEventListener('click', () => stopVm(selected));
-      $('#vm-gui').addEventListener('click', async () => {
-        const result = await run(`"${vbox.path}" startvm "${selected}" --type separate`);
-        log(result.out.trim() || '控制台已请求');
-        listVms();
+
+      const snapshots = `
+        <div class="vm-snap">
+          <div class="vm-snap-bar">
+            <input id="vm-snap-name" placeholder="快照名称">
+            <button class="vm-btn primary" id="vm-snap-take">创建快照</button>
+            <button class="vm-btn" id="vm-snap-refresh">刷新</button>
+          </div>
+          <div class="vm-snap-list" id="vm-snap-list"><div class="vm-empty-small">读取中…</div></div>
+        </div>`;
+
+      const shared = `
+        <div class="vm-shared">
+          <div class="vm-shared-bar">
+            <input id="vm-share-name" placeholder="名称，如 work">
+            <input id="vm-share-path" placeholder="宿主机目录">
+            <button class="vm-btn" id="vm-share-browse">选择目录</button>
+            <button class="vm-btn primary" id="vm-share-add">添加</button>
+          </div>
+          <div class="vm-shared-list" id="vm-shared-list">
+            ${sharedFolders.length
+              ? sharedFolders.map((folder) => `<div class="vm-shared-row">
+                  <span class="vm-shared-name">${folder.name}</span>
+                  <span class="vm-shared-path">${folder.hostPath || '—'}</span>
+                  <button class="vm-mini" data-share-remove="${folder.name}">移除</button>
+                </div>`).join('')
+              : '<div class="vm-empty-small">还没有共享文件夹</div>'}
+          </div>
+        </div>`;
+
+      mainEl.innerHTML = `<div class="vm-detail-wrap">${tabs}${activeTab === 'overview' ? overview : activeTab === 'snapshots' ? snapshots : shared}</div>`;
+      mainEl.querySelectorAll('[data-tab]').forEach((node) => node.addEventListener('click', () => {
+        activeTab = node.dataset.tab;
+        renderDetail();
+      }));
+
+      if (activeTab === 'overview') {
+        $('#vm-detail-start').addEventListener('click', () => startVm(selected));
+        $('#vm-detail-stop').addEventListener('click', () => stopVm(selected));
+        $('#vm-gui').addEventListener('click', async () => {
+          const result = await run(vboxCmd(`startvm "${selected}" --type separate`));
+          log(result.out.trim() || '控制台已请求');
+          listVms();
+        });
+        $('#vm-settings').addEventListener('click', async () => {
+          const memory = window.prompt('内存大小 (MB)', fields.memory || '2048');
+          if (!memory) return;
+          const result = await run(vboxCmd(`modifyvm "${selected}" --memory ${Number(memory) || 2048}`));
+          log(result.out.trim() || `内存已设为 ${memory} MB`);
+          renderDetail();
+        });
+        return;
+      }
+
+      if (activeTab === 'snapshots') {
+        const paintSnapshots = async () => {
+          const list = $('#vm-snap-list');
+          const result = await run(vboxCmd(`snapshot "${selected}" list --machinereadable`));
+          const names = [];
+          result.out.replace(/\r/g, '').split('\n').forEach((line) => {
+            const m = /^SnapshotName="?(.+?)"?$/.exec(line.trim());
+            if (m) names.push(m[1]);
+          });
+          list.innerHTML = names.length
+            ? names.map((name) => `<div class="vm-snap-row">
+                <span class="vm-snap-name">${name}</span>
+                <span class="vm-flex"></span>
+                <button class="vm-mini" data-snap-restore="${name.replace(/"/g, '&quot;')}">恢复</button>
+                <button class="vm-mini" data-snap-delete="${name.replace(/"/g, '&quot;')}">删除</button>
+              </div>`).join('')
+            : '<div class="vm-empty-small">还没有快照</div>';
+          list.querySelectorAll('[data-snap-restore]').forEach((node) => node.addEventListener('click', async () => {
+            if (!window.confirm(`恢复到快照 ${node.dataset.snapRestore}？当前状态会丢失。`)) return;
+            const out = await run(vboxCmd(`snapshot "${selected}" restore "${node.dataset.snapRestore}"`));
+            log(out.out.trim() || '已恢复快照');
+            paintSnapshots();
+          }));
+          list.querySelectorAll('[data-snap-delete]').forEach((node) => node.addEventListener('click', async () => {
+            if (!window.confirm(`删除快照 ${node.dataset.snapDelete}？`)) return;
+            const out = await run(vboxCmd(`snapshot "${selected}" delete "${node.dataset.snapDelete}"`));
+            log(out.out.trim() || '已删除快照');
+            paintSnapshots();
+          }));
+        };
+        $('#vm-snap-refresh').addEventListener('click', paintSnapshots);
+        $('#vm-snap-take').addEventListener('click', async () => {
+          const name = $('#vm-snap-name').value.trim() || `snap-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}`;
+          const out = await run(vboxCmd(`snapshot "${selected}" take "${name}"`));
+          log(out.out.trim() || `已创建快照 ${name}`);
+          paintSnapshots();
+        });
+        paintSnapshots();
+        return;
+      }
+
+      $('#vm-share-browse').addEventListener('click', async () => {
+        const dir = await window.studio.saveDirectory('shared');
+        if (dir) $('#vm-share-path').value = dir;
       });
-      $('#vm-settings').addEventListener('click', async () => {
-        const memory = window.prompt('内存大小 (MB)', fields.memory || '2048');
-        if (!memory) return;
-        const result = await run(`"${vbox.path}" modifyvm "${selected}" --memory ${Number(memory) || 2048}`);
-        log(result.out.trim() || `内存已设为 ${memory} MB`);
+      $('#vm-share-add').addEventListener('click', async () => {
+        const name = $('#vm-share-name').value.trim();
+        const hostPath = $('#vm-share-path').value.trim();
+        if (!name || !hostPath) { log('共享目录需要名称与宿主机路径'); return; }
+        const out = await run(vboxCmd(`sharedfolder add "${selected}" --name "${name}" --hostpath "${hostPath}" --automount`));
+        log(out.out.trim() || `已添加共享目录 ${name}`);
         renderDetail();
       });
+      mainEl.querySelectorAll('[data-share-remove]').forEach((node) => node.addEventListener('click', async () => {
+        const out = await run(vboxCmd(`sharedfolder remove "${selected}" --name "${node.dataset.shareRemove}"`));
+        log(out.out.trim() || '已移除共享目录');
+        renderDetail();
+      }));
     };
+
+    /* ---------------- 操作 ---------------- */
 
     const startVm = async (name) => {
       if (!name) { log('先选择一台虚拟机'); return; }
-      const result = await run(`"${vbox.path}" startvm "${name}" --type headless`);
+      const result = await run(vboxCmd(`startvm "${name}" --type headless`));
       log(result.out.trim() || '启动命令已执行');
       await listVms();
       if (selected) renderDetail();
     };
     const stopVm = async (name) => {
       if (!name) return;
-      const result = await run(`"${vbox.path}" controlvm "${name}" acpipowerbutton`);
+      const result = await run(vboxCmd(`controlvm "${name}" acpipowerbutton`));
       log(result.out.trim() || '已发送关机信号');
       await listVms();
       if (selected) renderDetail();
@@ -213,10 +344,19 @@
     $('#vm-delete').addEventListener('click', async () => {
       if (!selected) { log('先选择一台虚拟机'); return; }
       if (!window.confirm(`删除虚拟机 ${selected}？磁盘文件会一起删除。`)) return;
-      const result = await run(`"${vbox.path}" unregistervm "${selected}" --delete`);
+      const result = await run(vboxCmd(`unregistervm "${selected}" --delete`));
       log(result.out.trim() || `${selected} 已删除`);
       selected = null;
       await listVms();
+    });
+    $('#vm-toolpath').addEventListener('click', async () => {
+      const picked = await window.studio.openFile({ filters: [{ name: 'VBoxManage', extensions: ['exe', 'cmd', 'bat'] }] });
+      if (!picked) return;
+      localStorage.setItem(PATH_KEY, picked);
+      log(`工具路径已设为 ${picked}`);
+      await detect();
+      await listVms();
+      if (selected) renderDetail();
     });
 
     $('#vm-new').addEventListener('click', async () => {
@@ -227,12 +367,12 @@
       const diskMb = Number(window.prompt('磁盘大小 (MB)', '20480') || 20480);
       log(`创建 ${name}…`);
       const steps = [
-        `"${vbox.path}" createvm --name "${name}" --register`,
-        `"${vbox.path}" modifyvm "${name}" --memory ${memory} --cpus 2 --nic1 nat`,
-        `"${vbox.path}" createmedium disk --filename "%USERPROFILE%\\VirtualBox VMs\\${name}\\${name}.vdi" --size ${diskMb}`,
-        `"${vbox.path}" storagectl "${name}" --name SATA --add sata --controller IntelAhci`,
-        `"${vbox.path}" storageattach "${name}" --storagectl SATA --port 0 --device 0 --type hdd --medium "%USERPROFILE%\\VirtualBox VMs\\${name}\\${name}.vdi"`,
-        `"${vbox.path}" storagectl "${name}" --name IDE --add ide`,
+        vboxCmd(`createvm --name "${name}" --register`),
+        vboxCmd(`modifyvm "${name}" --memory ${memory} --cpus 2 --nic1 nat`),
+        vboxCmd(`createmedium disk --filename "%USERPROFILE%\\VirtualBox VMs\\${name}\\${name}.vdi" --size ${diskMb}`),
+        vboxCmd(`storagectl "${name}" --name SATA --add sata --controller IntelAhci`),
+        vboxCmd(`storageattach "${name}" --storagectl SATA --port 0 --device 0 --type hdd --medium "%USERPROFILE%\\VirtualBox VMs\\${name}\\${name}.vdi"`),
+        vboxCmd(`storagectl "${name}" --name IDE --add ide`),
       ];
       for (const step of steps) {
         const result = await run(step);
@@ -243,16 +383,15 @@
     });
 
     $('#vm-sandbox').addEventListener('click', async () => {
-      const wsb = {
-        $schema: 'https://aka.ms/windows-sandbox/1.0',
-        WindowsSandbox: { Networking: true, MappedFolders: [] },
-      };
+      const wsb = { $schema: 'https://aka.ms/windows-sandbox/1.0', WindowsSandbox: { Networking: true, MappedFolders: [] } };
       const filePath = await window.studio.saveFile({ defaultPath: 'sandbox.wsb', filters: [{ name: 'Windows 沙盘配置', extensions: ['wsb'] }] });
       if (!filePath) return;
       await window.studio.writeText(filePath, JSON.stringify(wsb, null, 2));
       const result = await run(`start "" "${filePath}"`);
       log(result.code === 0 ? `已请求启动沙盘：${filePath}` : '启动沙盘失败（需要 Windows 专业版并启用「Windows 沙盒」功能）');
     });
+
+    /* ---------------- 镜像 ---------------- */
 
     const renderImages = () => {
       $('#vm-images').innerHTML = IMAGES.map((image) => {

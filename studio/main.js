@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const os = require('node:os');
 
 let mainWindow = null;
 
@@ -102,9 +103,22 @@ ipcMain.handle('proc:run', async (event, spec = {}) => {
   const id = spec.id || `proc${Date.now()}${Math.round(Math.random() * 1000)}`;
   const command = String(spec.command || '').trim();
   if (!command) return { ok: false, message: '缺少命令' };
-  const shellCommand = process.platform === 'win32'
-    ? { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', command] }
-    : { file: '/bin/sh', args: ['-lc', command] };
+  let tempScript = null;
+  let shellCommand;
+  if (process.platform === 'win32') {
+    const comspec = process.env.ComSpec || 'cmd.exe';
+    if (command.includes('"')) {
+      tempScript = path.join(os.tmpdir(), `studio-cmd-${id}.cmd`);
+      fs.writeFileSync(tempScript, `@echo off
+${command}
+`, 'utf8');
+      shellCommand = { file: comspec, args: ['/d', '/c', tempScript] };
+    } else {
+      shellCommand = { file: comspec, args: ['/d', '/s', '/c', command] };
+    }
+  } else {
+    shellCommand = { file: '/bin/sh', args: ['-lc', command] };
+  }
   const child = spawn(shellCommand.file, shellCommand.args, {
     cwd: spec.cwd && fs.existsSync(spec.cwd) ? spec.cwd : process.cwd(),
     env: { ...process.env, ...(spec.env || {}) },
@@ -118,6 +132,7 @@ ipcMain.handle('proc:run', async (event, spec = {}) => {
   child.on('error', (error) => send('proc:out', { id, stream: 'stderr', text: String(error.message || error) }));
   child.on('close', (code) => {
     runningProcesses.delete(id);
+    if (tempScript) { try { fs.unlinkSync(tempScript); } catch { /* 忽略 */ } }
     send('proc:exit', { id, code });
   });
   return { ok: true, id };

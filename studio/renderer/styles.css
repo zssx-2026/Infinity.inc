@@ -627,3 +627,15 @@ button.primary:hover { background: var(--accent-hover); }
 
 .bv-dir { display: flex; align-items: center; gap: 6px; }
 .bv-dir input { width: 300px; }
+
+/* ---- VMCraft 快照与共享 ---- */
+.vm-tabs { display: flex; gap: 4px; padding: 0 0 12px; }
+.vm-tab { padding: 4px 12px; font-size: 12px; border-radius: var(--radius-sm); border: 1px solid transparent; background: transparent; color: var(--text-2); }
+.vm-tab.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+.vm-snap-bar, .vm-shared-bar { display: flex; gap: 6px; margin-bottom: 10px; }
+.vm-snap-bar input, .vm-shared-bar input { flex: 1; height: 26px; font-size: 12px; }
+.vm-snap-list, .vm-shared-list { display: flex; flex-direction: column; gap: 4px; }
+.vm-snap-row, .vm-shared-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--layer-2); font-size: 12.5px; }
+.vm-snap-name { font-weight: 500; }
+.vm-shared-name { min-width: 90px; font-weight: 500; }
+.vm-shared-path { flex: 1; color: var(--text-3); font: 11.5px ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
