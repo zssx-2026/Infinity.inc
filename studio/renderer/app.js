@@ -64,6 +64,62 @@ function toast(text, kind = '') {
   toast.timer = setTimeout(() => { toastEl.hidden = true; }, 2400);
 }
 
+const SESSION_KEY = 'studio.session.v1';
+
+const serializePane = (pane) => (pane ? {
+  id: pane.id,
+  active: pane.active,
+  split: Boolean(pane.split),
+  tabs: pane.tabs.map((tab) => ({ id: tab.id, component: tab.component, title: tab.title })),
+  second: pane.split && pane.second ? serializePane(pane.second) : null,
+} : null);
+
+const restorePane = (data) => {
+  if (!data) return null;
+  const pane = { id: data.id, tabs: [], active: null, split: Boolean(data.split), second: null };
+  for (const tab of data.tabs || []) {
+    if (!componentById(tab.component)) continue;
+    pane.tabs.push({ id: tab.id, component: tab.component, title: tab.title || (componentById(tab.component) || {}).name });
+  }
+  pane.active = pane.tabs.some((tab) => tab.id === data.active) ? data.active : (pane.tabs[0] ? pane.tabs[0].id : null);
+  pane.second = data.second ? restorePane(data.second) : null;
+  if (pane.split && !pane.second) pane.second = { id: `pane${Date.now()}`, tabs: [], active: null, split: false, second: null };
+  return pane;
+};
+
+function persistSession() {
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify({
+      activeProject: state.activeProject,
+      seq: state.seq,
+      projects: state.projects.map((project) => ({
+        id: project.id,
+        name: project.name,
+        activePane: project.activePane || 0,
+        panes: project.panes.map(serializePane),
+      })),
+    }));
+  } catch { /* 忽略 */ }
+}
+
+function restoreSession() {
+  try {
+    const data = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+    if (!data || !Array.isArray(data.projects) || !data.projects.length) return false;
+    const projects = data.projects.map((project) => ({
+      id: project.id,
+      name: project.name,
+      activePane: project.activePane || 0,
+      panes: (project.panes || []).map(restorePane).filter(Boolean),
+    })).filter((project) => project.panes.length);
+    if (!projects.length) return false;
+    state.projects = projects;
+    state.activeProject = Math.min(Math.max(0, data.activeProject || 0), projects.length - 1);
+    state.seq = Math.max(data.seq || 1, 10);
+    return true;
+  } catch { return false; }
+}
+
 const componentById = (id) => COMPONENTS.find((item) => item.id === id);
 const isAvailable = (id) => id === 'installer' || installed.has(id);
 
@@ -123,6 +179,7 @@ function renderShell() {
 
   if (project) renderWorkbar(host.querySelector('#workbar'), project);
   renderPanes(host.querySelector('#panes'), project);
+  persistSession();
 }
 
 function escapeHtml(text) {
@@ -902,4 +959,6 @@ document.getElementById('theme').addEventListener('click', () => {
 });
 window.studio.info().then((info) => { document.getElementById('version').textContent = `v${info.version}`; }).catch(() => null);
 
-openLauncher();
+window.studioDebug = { state, restoreSession, persistSession, renderShell, openLauncher };
+if (restoreSession()) renderShell();
+else openLauncher();
