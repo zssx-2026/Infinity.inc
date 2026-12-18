@@ -373,9 +373,15 @@
         for (let i = 0; i < buffer.length; i += step) binary += String.fromCharCode.apply(null, buffer.subarray(i, i + step));
         const base64 = btoa(binary);
         if (!task.path) {
-          const filePath = await window.studio.saveFile({ defaultPath: task.name });
-          if (!filePath) { task.state = 'cancelled'; task.status = '已取消保存'; paintShelf(); return; }
-          task.path = filePath;
+          const dir = localStorage.getItem('studio.browser.downloadDir');
+          if (dir) {
+            const separator = dir.includes('\\') ? '\\' : '/';
+            task.path = `${dir.replace(/[\\/]$/, '')}${separator}${task.name.replace(/[\\/:*?"<>|]/g, '_')}`;
+          } else {
+            const filePath = await window.studio.saveFile({ defaultPath: task.name });
+            if (!filePath) { task.state = 'cancelled'; task.status = '已取消保存'; paintShelf(); return; }
+            task.path = filePath;
+          }
         }
         await window.studio.writeBase64(task.path, base64);
         task.state = 'done';
@@ -391,8 +397,19 @@
       paintShelf();
     };
 
+    const fileNameFor = (url) => {
+      try {
+        const parsed = new URL(url);
+        const last = parsed.pathname.split('/').filter(Boolean).pop();
+        if (last) return decodeURIComponent(last.split('?')[0]);
+        return `${parsed.hostname.replace(/[^\w.-]/g, '_')}.html`;
+      } catch {
+        return 'download.bin';
+      }
+    };
+
     const startDownload = (url) => {
-      const name = url.split('/').pop().split('?')[0] || 'download.bin';
+      const name = fileNameFor(url);
       const task = { name, url, received: 0, total: 0, percent: 0, status: '连接中', state: 'running', chunks: [] };
       downloads.unshift(task);
       paintShelf();
@@ -412,7 +429,18 @@
         overlayBody.innerHTML = `
           <div class="bv-setting"><label>主页</label><input id="bv-set-home" value="${escapeHtml(localStorage.getItem('studio.browser.home') || '')}" placeholder="about:blank"></div>
           <div class="bv-setting"><label>启动时恢复上次会话</label><input type="checkbox" id="bv-set-restore" ${localStorage.getItem('studio.browser.restore') !== '0' ? 'checked' : ''}></div>
+          <div class="bv-setting"><label>下载目录</label><span class="bv-dir"><input id="bv-set-dir" value="${escapeHtml(localStorage.getItem('studio.browser.downloadDir') || '')}" placeholder="未设置时每次询问"><button class="bv-mini" id="bv-pick-dir">选择…</button></span></div>
           <div class="bv-setting"><label>清除浏览数据</label><button class="bv-mini" id="bv-clear">清除历史与下载记录</button></div>`;
+        overlayBody.querySelector('#bv-pick-dir').addEventListener('click', async () => {
+          const dir = await window.studio.saveDirectory('downloads');
+          if (!dir) return;
+          localStorage.setItem('studio.browser.downloadDir', dir);
+          overlayBody.querySelector('#bv-set-dir').value = dir;
+          toast('下载目录已设置');
+        });
+        overlayBody.querySelector('#bv-set-dir').addEventListener('change', (event) => {
+          localStorage.setItem('studio.browser.downloadDir', event.target.value.trim());
+        });
         overlayBody.querySelector('#bv-set-home').addEventListener('change', (event) => localStorage.setItem('studio.browser.home', event.target.value.trim()));
         overlayBody.querySelector('#bv-set-restore').addEventListener('change', (event) => localStorage.setItem('studio.browser.restore', event.target.checked ? '1' : '0'));
         overlayBody.querySelector('#bv-clear').addEventListener('click', () => {
@@ -455,6 +483,7 @@
       <button data-act="history">历史记录 <span>Ctrl+H</span></button>
       <button data-act="bookmarks">书签 <span>Ctrl+B</span></button>
       <button data-act="downloads">下载 <span>Ctrl+J</span></button>
+      <button data-act="download-url">从地址下载…</button>
       <div class="bv-menu-sep"></div>
       <button data-act="zoom-in">放大 <span>Ctrl+=</span></button>
       <button data-act="zoom-out">缩小 <span>Ctrl+-</span></button>
@@ -474,6 +503,10 @@
       if (action === 'new-tab') createTab(HOME);
       if (action === 'history' || action === 'bookmarks' || action === 'settings') openOverlay(action);
       if (action === 'downloads') paintShelf();
+      if (action === 'download-url') {
+        const url = window.prompt('下载地址', '');
+        if (url) { paintShelf(); startDownload(url.trim()); }
+      }
       if (action === 'zoom-in' && tab) applyZoom(tab.zoom + 0.1);
       if (action === 'zoom-out' && tab) applyZoom(tab.zoom - 0.1);
       if (action === 'zoom-reset') applyZoom(1);

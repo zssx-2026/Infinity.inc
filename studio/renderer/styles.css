@@ -624,3 +624,6 @@ button.primary:hover { background: var(--accent-hover); }
 .cc-search-hit:hover { background: var(--layer-3); }
 .cc-search-line { color: var(--text-3); font: 10.5px ui-monospace, monospace; min-width: 28px; text-align: right; }
 .cc-search-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+
+.bv-dir { display: flex; align-items: center; gap: 6px; }
+.bv-dir input { width: 300px; }
