@@ -263,13 +263,18 @@ function buildPane(project, pane, index) {
   }
   const mountHost = el('<div class="mount"></div>');
   wrap.appendChild(mountHost);
-  requestAnimationFrame(() => {
+  let mounted = false;
+  const mountNow = () => {
+    if (mounted || !mountHost.isConnected) return;
+    mounted = true;
     try {
       MOUNTERS[tab.component](mountHost);
     } catch (error) {
       mountHost.innerHTML = `<div class="center"><div><h2>组件启动失败</h2><p class="muted">${escapeHtml(error.message || error)}</p></div></div>`;
     }
-  });
+  };
+  requestAnimationFrame(mountNow);
+  setTimeout(mountNow, 80);
   return wrap;
 }
 

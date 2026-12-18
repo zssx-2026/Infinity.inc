@@ -10,6 +10,14 @@
 > 工作目录：`D:\dev\DeepSeekHarnessWorkspace\Infinity.inc`
 > 远端：GitHub `zssx-2026/Infinity.inc`（`8f2f88d`）、Gitee `zssx2026/Infinity.inc`（同提交）
 
+## 快照 2026-12-18 · 工作区级编辑器能力、会话持久化与安装健壮性
+
+- **CodeCraft**：新增工作区索引（跨文件搜索、大小写/整词/正则、命中分组与跳转）、全部替换直接写盘；`F12` 跳转定义、`F2` 重命名符号（可扩展到整个工作区）。实测：`addLedger` 命中 5 处（math.js 2 / report.js 3），全部替换后两个文件 5 处全部更新。
+- **WebViewer**：下载目录设置，设一次后所有下载直接落盘（不再每次弹框）；`从地址下载…` 入口；文件名推导（无路径时用主机名 + .html）。实测 `https://example.com/` 落盘 `example.com.html`（577 字节，内容为真实 HTML）。
+- **PaintCraft**：选区复制 / 粘贴为新图层 / 裁剪到选区（Ctrl+C/V/X/D/J）。实测裁剪后画布从 1280×800 变为 300×200，粘贴后图层数 1→2。
+- **主界面**：会话持久化——项目、工作标签、分屏状态与激活项重启后恢复（实测两次重载后仍是 2 个项目、OfficeCraft 标签在位）。
+- **健壮性修复**：组件挂载原来只靠 `requestAnimationFrame`，窗口不重绘时（最小化/被遮挡）组件永远不挂载；改为 rAF + 80ms 兜底并检查节点是否仍在文档中。七个组件经启动器流程冒烟测试全部正常挂载、无运行时异常。
+
 ## 一、门户站点（portal）
 
 ### 1.1 登录体系统一为 Infinity OAuth
