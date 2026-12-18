@@ -115,6 +115,10 @@
                 <label>高 <input type="number" id="pc-h" value="${H}" min="16" max="4096"></label>
                 <button class="pc-mini-btn" id="pc-resize">应用尺寸</button>
                 <button class="pc-mini-btn" id="pc-clear">清空图层</button>
+                <button class="pc-mini-btn" id="pc-copy">复制选区</button>
+                <button class="pc-mini-btn" id="pc-paste">粘贴为新层</button>
+                <button class="pc-mini-btn" id="pc-crop">裁剪到选区</button>
+                <button class="pc-mini-btn" id="pc-deselect">取消选区</button>
               </div>
             </div>
             <div class="pc-panel pc-hint" id="pc-hint"></div>
@@ -737,6 +741,75 @@
       markDirty();
     });
 
+    /* ---------- 选区操作 ---------- */
+
+    const copySelection = () => {
+      if (!state.selection) { toast('先框选区域', 'bad'); return; }
+      const layer = activeLayer();
+      if (!layer) return;
+      const { x, y, w, h } = state.selection;
+      const width = Math.max(1, Math.round(w));
+      const height = Math.max(1, Math.round(h));
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      canvas.getContext('2d').drawImage(layer.canvas, Math.round(x), Math.round(y), width, height, 0, 0, width, height);
+      state.clipboard = { canvas, x: Math.round(x), y: Math.round(y) };
+      toast(`已复制选区 ${width}×${height}`);
+    };
+
+    const pasteSelection = () => {
+      if (!state.clipboard) { toast('剪贴板里没有选区', 'bad'); return; }
+      pushHistory();
+      const layer = makeLayer(`粘贴 ${state.layers.length + 1}`);
+      layer.canvas.getContext('2d').drawImage(state.clipboard.canvas, state.clipboard.x, state.clipboard.y);
+      state.layers.push(layer);
+      state.active = state.layers.length - 1;
+      state.selection = null;
+      renderLayers();
+      composite();
+      markDirty();
+      toast('已粘贴为新图层');
+    };
+
+    const cropToSelection = () => {
+      if (!state.selection) { toast('先框选区域', 'bad'); return; }
+      const { x, y, w, h } = state.selection;
+      const width = Math.max(1, Math.round(w));
+      const height = Math.max(1, Math.round(h));
+      pushHistory();
+      const copies = state.layers.map((layer) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext('2d').drawImage(layer.canvas, Math.round(x), Math.round(y), width, height, 0, 0, width, height);
+        return canvas;
+      });
+      state.width = width;
+      state.height = height;
+      state.layers.forEach((layer, index) => {
+        layer.canvas.width = width;
+        layer.canvas.height = height;
+        layer.canvas.getContext('2d').drawImage(copies[index], 0, 0);
+      });
+      view.width = width;
+      view.height = height;
+      overlay.width = width;
+      overlay.height = height;
+      $('#pc-w').value = String(width);
+      $('#pc-h').value = String(height);
+      state.selection = null;
+      applyZoom();
+      renderLayers();
+      markDirty();
+      toast(`已裁剪为 ${width}×${height}`);
+    };
+
+    $('#pc-copy').addEventListener('click', copySelection);
+    $('#pc-paste').addEventListener('click', pasteSelection);
+    $('#pc-crop').addEventListener('click', cropToSelection);
+    $('#pc-deselect').addEventListener('click', () => { state.selection = null; paintOverlay(); });
+
     /* 打开 / 导出 / 项目 */
     $('#pc-open').addEventListener('click', async () => {
       const filePath = await window.studio.openFile({ filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }] });
@@ -803,6 +876,11 @@
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
       if (mod && key === 'z') { event.preventDefault(); undo(); return; }
+      if (mod && key === 'c') { event.preventDefault(); copySelection(); return; }
+      if (mod && key === 'v') { event.preventDefault(); pasteSelection(); return; }
+      if (mod && key === 'x') { event.preventDefault(); copySelection(); const layer = activeLayer(); if (layer && state.selection) { const { x, y, w, h } = state.selection; pushHistory(); layer.canvas.getContext('2d').clearRect(x, y, w, h); composite(); renderLayers(); markDirty(); } return; }
+      if (mod && key === 'd') { event.preventDefault(); state.selection = null; paintOverlay(); return; }
+      if (mod && key === 'j') { event.preventDefault(); cropToSelection(); return; }
       if ((mod && key === 'y') || (mod && event.shiftKey && key === 'z')) { event.preventDefault(); redo(); return; }
       if (KEYMAP[key] && !mod) { setTool(KEYMAP[key]); return; }
       if (event.key === '[') { state.size = Math.max(1, state.size - 2); $('#pc-size').value = String(state.size); updateBrush(); return; }
