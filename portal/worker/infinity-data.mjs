@@ -485,18 +485,31 @@ async function workersAiRelay(body, env, headers) {
   const payloadMessages = persona
     ? [{ role: 'system', content: `${persona} ${languageRule}` }, ...messages]
     : [{ role: 'system', content: languageRule }, ...messages];
-  const upstreamModel = workersAiModelFor(body.model);
   const wantStream = Boolean(body.stream);
-  // OpenAI 兼容端点：原样透传，避免自己重组 UTF-8。
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/v1/chat/completions`;
-  let response;
-  try {
-    response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ model: upstreamModel, messages: payloadMessages, stream: wantStream, max_tokens: 1024 }),
-    });
-  } catch {
+  const candidates = [workersAiModelFor(body.model), WORKERS_AI_MODELS.fast];
+  let response = null;
+  let upstreamModel = candidates[0];
+  for (const candidate of candidates) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ model: candidate, messages: payloadMessages, stream: wantStream, max_tokens: 1024 }),
+        });
+      } catch {
+        response = null;
+      }
+      if (response && response.ok) {
+        upstreamModel = candidate;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300 + attempt * 500));
+    }
+    if (response && response.ok) break;
+  }
+  if (!response) {
     return json({ ok: false, error_code: 'UPSTREAM_UNREACHABLE', message: '兜底上游不可达' }, 502, headers);
   }
   if (!response.ok) {
@@ -521,11 +534,10 @@ async function aiRelay(request, env, headers) {
   if (!body || !Array.isArray(body.messages) || !body.messages.length) {
     return json({ ok: false, error_code: 'EMPTY_MESSAGES', message: '缺少 messages' }, 422, headers);
   }
+  const primary = await workersAiRelay(body, env, headers);
+  if (primary) return primary;
   const token = env.VIBEX_TOKEN || '';
-  if (!token) {
-    const fallback = await workersAiRelay(body, env, headers);
-    return fallback || json({ ok: false, error_code: 'TOKEN_MISSING', message: '上游令牌未配置' }, 409, headers);
-  }
+  if (!token) return json({ ok: false, error_code: 'TOKEN_MISSING', message: '上游令牌未配置' }, 409, headers);
   const appId = await resolveAppId(env, token);
   if (!appId) return json({ ok: false, error_code: 'APP_MISSING', message: 'VibeX 账号下没有可用应用' }, 409, headers);
 
