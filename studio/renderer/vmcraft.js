@@ -229,9 +229,17 @@
       const cookie = result.headers && (result.headers['set-cookie'] || []);
       const list = Array.isArray(cookie) ? cookie : [cookie];
       const hit = list.find((item) => String(item).startsWith('vmware_soap_session'));
-      if (!hit) { log(`SOAP 登录失败：${String(result.body).slice(0, 140)}`); return false; }
-      state.soapCookie = String(hit).split(';')[0];
-      return true;
+      if (hit) {
+        state.soapCookie = String(hit).split(';')[0];
+        return true;
+      }
+      const keyMatch = /<key>([^<]+)<\/key>/.exec(String(result.body || ''));
+      if (keyMatch) {
+        state.soapCookie = `vmware_soap_session="${keyMatch[1]}"`;
+        return true;
+      }
+      log(`SOAP 登录失败：${String(result.body).slice(0, 140)}`);
+      return false;
     };
 
     const soapCall = async (bodyXml) => {
@@ -340,10 +348,24 @@
           if (!list) return;
           if (isEsx) {
             const xml = await soapCall(`<RetrievePropertiesEx xmlns="urn:vim25"><_this type="PropertyCollector">propertyCollector</_this><specSet><propSet><type>VirtualMachine</type><all>false</all><pathSet>snapshot</pathSet></propSet><objectSet><obj type="VirtualMachine">${vm.id}</obj></objectSet></specSet><options /></RetrievePropertiesEx>`);
-            const names = [...String(xml || '').matchAll(/<name>([^<]*)<\/name>/g)].map((m) => m[1]);
-            list.innerHTML = names.length
-              ? names.map((name) => `<div class="vm-snap-row"><span class="vm-snap-name">${name}</span></div>`).join('')
-              : '<div class="vm-empty-small">ESXi 快照读取需要 vim25 权限，当前没有返回快照</div>';
+            const snaps = [...String(xml || '').matchAll(/<snapshot[^>]*>([^<]+)<\/snapshot>\s*<name>([^<]*)<\/name>/g)].map((m) => ({ id: m[1], name: m[2] }));
+            list.innerHTML = snaps.length
+              ? snaps.map((snap) => `<div class="vm-snap-row">
+                  <span class="vm-snap-name">${snap.name}</span>
+                  <span class="vm-flex"></span>
+                  <button class="vm-mini" data-esx-revert="${snap.id}">恢复</button>
+                  <button class="vm-mini" data-esx-remove="${snap.id}">删除</button>
+                </div>`).join('')
+              : '<div class="vm-empty-small">该虚拟机没有快照</div>';
+            list.querySelectorAll('[data-esx-revert]').forEach((node) => node.addEventListener('click', async () => {
+              const out = await soapCall(`<RevertToSnapshot_Task xmlns="urn:vim25"><_this type="VirtualMachine">${vm.id}</_this><host type="VirtualMachineSnapshot">${node.dataset.esxRevert}</host><suppressPowerOn>false</suppressPowerOn></RevertToSnapshot_Task>`);
+              log(/<returnval/.test(String(out)) ? '已恢复快照' : `恢复失败：${String(out).slice(0, 140)}`);
+            }));
+            list.querySelectorAll('[data-esx-remove]').forEach((node) => node.addEventListener('click', async () => {
+              const out = await soapCall(`<RemoveSnapshot_Task xmlns="urn:vim25"><_this type="VirtualMachineSnapshot">${node.dataset.esxRemove}</_this><removeChildren>false</removeChildren></RemoveSnapshot_Task>`);
+              log(/<returnval/.test(String(out)) ? '已删除快照' : `删除失败：${String(out).slice(0, 140)}`);
+              paintSnapshots();
+            }));
             return;
           }
           const result = await run(vmrun(`listSnapshots "${vm.path}"`));
