@@ -18,6 +18,13 @@
 - **主界面**：会话持久化——项目、工作标签、分屏状态与激活项重启后恢复（实测两次重载后仍是 2 个项目、OfficeCraft 标签在位）。
 - **健壮性修复**：组件挂载原来只靠 `requestAnimationFrame`，窗口不重绘时（最小化/被遮挡）组件永远不挂载；改为 rAF + 80ms 兜底并检查节点是否仍在文档中。七个组件经启动器流程冒烟测试全部正常挂载、无运行时异常。
 
+## 快照 2026-12-18 晚 · VMCraft 转向 VMware 体系
+
+- **放弃 VirtualBox**：VMCraft 不再依赖 VBoxManage。
+- **VMware Workstation（本地）**：通过 `vmrun` 驱动——`list` 取运行中虚拟机、`.vmx` 清单扫描与手动添加、启动/关机/挂起/重启/控制台窗口、`listSnapshots`/`snapshot`/`revertToSnapshot`/`deleteSnapshot`、`listSharedFolders`/`addSharedFolder`。实测（vmrun 桩）：识别、清单、快照列表 `base/before-update` 全部正确。
+- **VMware ESXi / vCenter（远程）**：主进程新增 `esx:request`（Node https，自签证书可跳过校验），渲染进程走 vSphere API：`POST /api/session` 登录、`GET /api/vcenter/vm` 列表与电源状态、`POST /api/vcenter/vm/{id}/power?action=start|stop|suspend|reset`；快照走 vim25 SOAP（`/sdk` + `Login`/`CreateSnapshot_Task`/`RetrievePropertiesEx`）。用本地 HTTPS 模拟 vSphere 实测：登录拿到会话、列出 `prod-web-01`/`db-primary`、对关机机执行 start 后状态翻转为运行中。
+- **proc:run 引号修复**：带引号路径的命令之前会失败（内层引号被 shell 吃掉），改为写入临时批处理执行；这一条同时修好了所有“路径含空格”的运行/工具调用。
+
 ## 一、门户站点（portal）
 
 ### 1.1 登录体系统一为 Infinity OAuth

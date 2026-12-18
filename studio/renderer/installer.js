@@ -42,9 +42,14 @@
       url: 'https://git-scm.com/download/win', hint: 'CodeCraft 的源代码管理面板与工作区提交需要它。',
     },
     {
-      id: 'virtualbox', group: '运行环境', name: 'VirtualBox',
-      probe: 'VBoxManage --version',
-      url: 'https://www.virtualbox.org/wiki/Downloads', hint: 'VMCraft 的真实虚拟机管理依赖 VBoxManage。',
+      id: 'vmware', group: '运行环境', name: 'VMware Workstation',
+      probe: 'vmrun -T ws list',
+      url: 'https://www.vmware.com/products/desktop-hypervisor/workstation-and-fusion', hint: 'VMCraft 本地虚拟机管理通过 vmrun 驱动 Workstation。',
+    },
+    {
+      id: 'esx', group: '运行环境', name: 'ESXi / vCenter',
+      probe: 'ping -n 1 -w 800 127.0.0.1',
+      url: 'https://www.vmware.com/products/cloud-infrastructure/vsphere', hint: 'ESXi/vCenter 为远程主机：在 VMCraft 里填主机、账号、密码即可通过 vSphere API 直连。',
     },
   ];
 
