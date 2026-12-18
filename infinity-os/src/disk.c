@@ -82,15 +82,25 @@ int disk_probe(DiskInfo *out)
     if (ata_read(1, 1, sec) == 0 && memcmp(sec, "EFI PART", 8) == 0)
     {
         out->has_gpt = true;
-        u8 entries[512];
-        if (ata_read(2, 1, entries) == 0)
+        for (int e = 0; e < 4 && !out->part_start; e++)
         {
-            u64 first = *(u64 *)(entries + 32);
-            u64 last = *(u64 *)(entries + 40);
-            if (last > first)
+            u8 entries[512];
+            if (ata_read(2 + e, 1, entries) < 0)
+                break;
+            for (int k = 0; k < 4; k++)
             {
-                out->part_start = (u32)first;
-                out->part_sectors = (u32)(last - first + 1);
+                u8 *one = entries + k * 128;
+                u64 first = *(u64 *)(one + 32);
+                u64 last = *(u64 *)(one + 40);
+                if (last <= first)
+                    continue;
+                u8 sb[512];
+                if (ata_read((u32)first, 1, sb) == 0 && memcmp(sb, IFS_MAGIC, 8) == 0)
+                {
+                    out->part_start = (u32)first;
+                    out->part_sectors = (u32)(last - first + 1);
+                    break;
+                }
             }
         }
     }
@@ -121,6 +131,111 @@ static void guid_type(u8 *dst)
     static const u8 linux_fs[16] = {0xAF, 0x3D, 0xC6, 0x0F, 0x83, 0x84, 0x72, 0x47,
                                     0x8E, 0x79, 0x3D, 0x69, 0xD8, 0x47, 0x7D, 0xE4};
     memcpy(dst, linux_fs, 16);
+}
+
+
+// UEFI layout: partition 1 = EFI system partition, partition 2 = Infinity data.
+u32 g_uefi_ifs_lba;
+
+int disk_format_gpt_uefi(u32 esp_lba, u32 esp_secs, u32 ifs_lba, u32 ifs_secs)
+{
+    if (!ata_present())
+        return -1;
+    u32 total = ata_capacity();
+    if (ifs_lba + ifs_secs > total)
+        return -1;
+
+    u8 entries[128 * 128];
+    memset(entries, 0, sizeof entries);
+
+    // partition 1: EFI system partition
+    static const u8 esp_type[16] = {0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11,
+                                    0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B};
+    memcpy(entries + 0, esp_type, 16);
+    u8 *u1 = entries + 16;
+    u1[0] = 0x49;
+    u1[1] = 0x4E;
+    u1[2] = 0x46;
+    u1[3] = 0x49;
+    u1[8] = 0x45;
+    u1[9] = 0x46;
+    u1[10] = 0x49;
+    u1[15] = 0x01;
+    *(u64 *)(entries + 32) = esp_lba;
+    *(u64 *)(entries + 40) = esp_lba + esp_secs - 1;
+    const char *n1 = "Infinity ESP";
+    for (int i = 0; n1[i] && i < 36; i++)
+        entries[56 + i * 2] = (u8)n1[i];
+
+    // partition 2: Infinity data (IFS)
+    u8 *e2 = entries + 128;
+    guid_type(e2);
+    u8 *u2 = e2 + 16;
+    u2[0] = 0x49;
+    u2[1] = 0x4E;
+    u2[2] = 0x46;
+    u2[3] = 0x49;
+    u2[8] = 0x4F;
+    u2[9] = 0x53;
+    u2[10] = 0x26;
+    u2[11] = 0x50;
+    u2[12] = 0x31;
+    u2[13] = 0x02;
+    *(u64 *)(e2 + 32) = ifs_lba;
+    *(u64 *)(e2 + 40) = ifs_lba + ifs_secs - 1;
+    const char *n2 = "Infinity A:";
+    for (int i = 0; n2[i] && i < 36; i++)
+        e2[56 + i * 2] = (u8)n2[i];
+
+    u8 hdr[512];
+    memset(hdr, 0, sizeof hdr);
+    memcpy(hdr, "EFI PART", 8);
+    *(u32 *)(hdr + 8) = 0x00010000;
+    *(u32 *)(hdr + 12) = 92;
+    *(u64 *)(hdr + 24) = 1;
+    *(u64 *)(hdr + 32) = total - 1;
+    *(u64 *)(hdr + 40) = esp_lba;
+    *(u64 *)(hdr + 48) = total - 34;
+    u8 *disk_guid = hdr + 56;
+    disk_guid[0] = 0x49;
+    disk_guid[1] = 0x4E;
+    disk_guid[2] = 0x46;
+    disk_guid[3] = 0x49;
+    disk_guid[8] = 0x4F;
+    disk_guid[9] = 0x53;
+    disk_guid[10] = 0x26;
+    disk_guid[11] = 0x50;
+    disk_guid[12] = 0x31;
+    disk_guid[13] = 0x03;
+    *(u64 *)(hdr + 72) = 2;
+    *(u32 *)(hdr + 80) = 128;
+    *(u32 *)(hdr + 84) = 128;
+    *(u32 *)(hdr + 88) = crc32(entries, sizeof entries);
+    *(u32 *)(hdr + 16) = 0;
+    *(u32 *)(hdr + 16) = crc32(hdr, 92);
+
+    if (ata_write(2, 1, entries) < 0)
+        return -1;
+    for (int i = 1; i < 32; i++)
+        if (ata_write(2 + i, 1, entries + i * 512) < 0)
+            return -1;
+    if (ata_write(1, 1, hdr) < 0)
+        return -1;
+    // protective MBR
+    u8 mbr[512];
+    memset(mbr, 0, sizeof mbr);
+    mbr[446 + 4] = 0xEE;
+    *(u32 *)(mbr + 446 + 8) = 1;
+    *(u32 *)(mbr + 446 + 12) = total - 1;
+    mbr[510] = 0x55;
+    mbr[511] = 0xAA;
+    if (ata_write(0, 1, mbr) < 0)
+        return -1;
+    ata_flush();
+    g_uefi_ifs_lba = ifs_lba;
+    klog("[disk] UEFI GPT: ESP %u..%u, A: %u..%u\n", esp_lba, esp_lba + esp_secs - 1,
+         ifs_lba, ifs_lba + ifs_secs - 1);
+    return 0;
 }
 
 int disk_format_gpt(u32 part_start, u32 part_sectors)

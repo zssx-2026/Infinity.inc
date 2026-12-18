@@ -1,9 +1,10 @@
 #!/bin/bash
-# uefi_test.sh [seconds] - build kernel + EFI loader, boot it under OVMF with the
-# bochs VGA framebuffer, then dump serial output and a screenshot.
+# uefi_test.sh [seconds] [disk.img] - build kernel + EFI loader, boot under OVMF
+# with an optional AHCI disk, then dump serial output and a screenshot.
 set -e
 cd /mnt/d/dev/DeepSeekHarnessWorkspace/Infinity.inc/infinity-os || exit 1
 SECS=${1:-20}
+DISK=$2
 
 make kernel >/dev/null
 x86_64-w64-mingw32-gcc -c boot/efi.c -o build/efi.o -ffreestanding -fno-stack-protector \
@@ -18,8 +19,13 @@ pkill -9 qemu-system-x86 2>/dev/null || true
 sleep 1
 cp /usr/share/OVMF/OVMF_VARS_4M.fd build/vars.fd
 rm -f build/f.log /tmp/u.sock
+DISKARGS=""
+if [ -n "$DISK" ]; then
+  if [ ! -f "$DISK" ]; then qemu-img create -f raw "$DISK" 16G >/dev/null; fi
+  DISKARGS="-drive if=none,id=hd0,file=$DISK,format=raw,cache=unsafe -device ide-hd,drive=hd0,bus=ide.1"
+fi
 setsid qemu-system-x86_64 -machine q35 -m 512 -vga std \
-    -drive format=raw,file=build/esp.img \
+    -drive if=none,id=esp,format=raw,file=build/esp.img -device ide-hd,drive=esp,bus=ide.0 $DISKARGS \
     -drive if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on \
     -drive if=pflash,format=raw,unit=1,file=build/vars.fd \
     -display none -serial file:build/f.log \

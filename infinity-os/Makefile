@@ -73,8 +73,8 @@ build/stage1hdd.bin: boot/stage1hdd.asm
 	@mkdir -p build
 	$(NASM) -f bin $< -o $@
 
-build/payload.bin: tools/mkpayload.py $(ASSETS) build/stage1hdd.bin build/stage2.bin $(KERNEL_BIN)
-	python3 tools/mkpayload.py $@ $(foreach s,$(FONT_SIZES),font$(s)=assets/font_$(s).bin) 	  boot1=build/stage1hdd.bin boot2=build/stage2.bin kern=$(KERNEL_BIN)
+build/payload.bin: tools/mkpayload.py $(ASSETS) build/stage1hdd.bin build/stage2.bin $(KERNEL_BIN) build/BOOTX64.EFI
+	python3 tools/mkpayload.py $@ $(foreach s,$(FONT_SIZES),font$(s)=assets/font_$(s).bin) 	  boot1=build/stage1hdd.bin boot2=build/stage2.bin kern=$(KERNEL_BIN) efi=build/BOOTX64.EFI
 
 build/BOOTX64.EFI: boot/efi.c
 	@mkdir -p build
@@ -90,8 +90,8 @@ build/esp.img: build/BOOTX64.EFI $(KERNEL_BIN) build/payload.bin
 	rm -f $@
 	python3 tools/mkesp.py $@ build/espdir
 
-$(ISO): $(KERNEL_BIN) build/stage1.bin build/stage2.bin build/payload.bin tools/mkiso.py
-	python3 tools/mkiso.py build/stage1.bin build/stage2.bin $(KERNEL_BIN) build/payload.bin $@ $(shell test -s build/esp.img && echo build/esp.img)
+$(ISO): $(KERNEL_BIN) build/payload.bin tools/mkiso_uefi.sh build/BOOTX64.EFI
+	sh tools/mkiso_uefi.sh $(ISO)
 
 iso: $(ISO)
 

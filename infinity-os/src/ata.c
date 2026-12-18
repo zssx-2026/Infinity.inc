@@ -1,6 +1,15 @@
 #include "kernel.h"
 #include "ata.h"
 
+int ahci_init(void);
+bool ahci_present(void);
+u32 ahci_capacity(void);
+int ahci_read(u32 lba, u32 count, void *buf);
+int ahci_write(u32 lba, u32 count, const void *buf);
+void ahci_flush(void);
+
+static bool g_use_ahci;
+
 static u16 g_base, g_ctrl;      // device currently selected
 static u8 g_dev;
 static u16 g_ata_base = 0x1F0, g_atapi_base = 0x170;
@@ -111,6 +120,13 @@ static int probe(u16 base, u16 ctrl, u8 dev)
 
 int ata_init(void)
 {
+    if (ahci_init() == 0)
+    {
+        g_use_ahci = true;
+        g_ata_ok = true;
+        g_ata_sectors = ahci_capacity();
+        return 1;
+    }
     g_atapi_ok = g_ata_ok = false;
     g_ata_sectors = 0;
     for (int ch = 0; ch < 2; ch++)
@@ -245,11 +261,26 @@ static int ata_io(bool write, u32 lba, u32 count, void *buf)
     return 0;
 }
 
-int ata_read(u32 lba, u32 count, void *buf) { return ata_io(false, lba, count, buf); }
-int ata_write(u32 lba, u32 count, const void *buf) { return ata_io(true, lba, count, (void *)buf); }
+int ata_read(u32 lba, u32 count, void *buf)
+{
+    if (g_use_ahci)
+        return ahci_read(lba, count, buf);
+    return ata_io(false, lba, count, buf);
+}
+int ata_write(u32 lba, u32 count, const void *buf)
+{
+    if (g_use_ahci)
+        return ahci_write(lba, count, buf);
+    return ata_io(true, lba, count, (void *)buf);
+}
 
 void ata_flush(void)
 {
+    if (g_use_ahci)
+    {
+        ahci_flush();
+        return;
+    }
     if (!g_ata_ok)
         return;
     g_base = g_ata_base;

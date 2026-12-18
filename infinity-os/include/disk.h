@@ -22,6 +22,9 @@ typedef struct
 
 int disk_probe(DiskInfo *out);
 int disk_format_gpt(u32 part_start, u32 part_sectors);
+int disk_format_gpt_uefi(u32 esp_lba, u32 esp_secs, u32 ifs_lba, u32 ifs_secs);
+int fat16_install_uefi(u32 lba, u32 sectors, const void *efi, u32 efi_len, const void *kern,
+                       u32 klen, const void *pay, u32 plen);
 
 int ifs_format(u32 part_lba, u32 part_sectors);
 int ifs_write_loader(const void *stage1, u32 stage1_len, const void *stage2, u32 stage2_len,

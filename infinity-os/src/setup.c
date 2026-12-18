@@ -149,6 +149,17 @@ int setup_region(void) { return g_region; }
 bool setup_owns_screen(void) { return g_state != SS_DESKTOP; }
 
 // ------------------------------------------------------------------- tasks
+#define ESP_LBA 2048u
+#define ESP_SECS 131072u // 64 MiB EFI system partition
+#define IFS_LBA (ESP_LBA + ESP_SECS)
+
+static u32 install_ifs_sectors(void)
+{
+    u32 avail = g_disk.sectors > IFS_LBA + 2048 ? g_disk.sectors - IFS_LBA - 2048 : 0;
+    u32 want = (u32)g_part_gb * 2097152u; // 2 MiB sectors per GiB
+    return MIN(want, avail);
+}
+
 static bool install_task(int task)
 {
     switch (task)
@@ -160,29 +171,29 @@ static bool install_task(int task)
             snprintf(g_error, sizeof g_error, "没有可用的磁盘");
             return false;
         }
-        {
-            u32 sectors = MIN((u32)g_part_gb * 2048u, g_disk.sectors - 2048);
-            return disk_format_gpt(2048, sectors) == 0;
-        }
+        return disk_format_gpt_uefi(ESP_LBA, ESP_SECS, IFS_LBA, install_ifs_sectors()) == 0;
     case 1:
         snprintf(g_status, sizeof g_status, "正在格式化 A: 分区（IFS）…");
-        {
-            u32 sectors = MIN((u32)g_part_gb * 2048u, g_disk.sectors - 2048);
-            return ifs_format(2048, sectors) == 0;
-        }
+        return ifs_format(IFS_LBA, install_ifs_sectors()) == 0;
     case 2:
         snprintf(g_status, sizeof g_status, "正在写入系统启动文件…");
         {
-            u32 s1 = 0, s2 = 0, kn = 0;
-            void *b1 = payload_find("boot1", &s1);
-            void *b2 = payload_find("boot2", &s2);
+            u32 en = 0, kn = 0, pn = 0;
+            void *efi = payload_find("efi", &en);
             void *k = payload_find("kern", &kn);
-            if (!b1 || !b2 || !k)
+            void *p = payload_find("payload", &pn);
+            if (!efi || !k)
             {
-                snprintf(g_error, sizeof g_error, "安装资源缺失（boot/kernel）");
+                snprintf(g_error, sizeof g_error, "安装资源缺失（efi/kernel）");
                 return false;
             }
-            return ifs_write_loader(b1, s1, b2, s2, k, kn) == 0;
+            if (!p)
+            {
+                u32 len = 0;
+                p = (void *)payload_blob(&len);
+                pn = len;
+            }
+            return fat16_install_uefi(ESP_LBA, ESP_SECS, efi, en, k, kn, p, pn) == 0;
         }
     case 3:
         snprintf(g_status, sizeof g_status, "正在写入系统文件…");

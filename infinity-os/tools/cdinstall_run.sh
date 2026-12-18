@@ -1,0 +1,34 @@
+#!/bin/bash
+# cdinstall_run.sh - boot the ISO, click through the installer with key events,
+# and capture screenshots so the whole install can be verified.
+cd /mnt/d/dev/DeepSeekHarnessWorkspace/Infinity.inc/infinity-os || exit 1
+
+[ -f build/Infinity-26P1-amd64.iso ] || bash tools/mkiso_uefi.sh build/Infinity-26P1-amd64.iso >/dev/null 2>&1
+qemu-img create -f qcow2 build/target.qcow2 16G >/dev/null 2>&1
+
+pkill -9 qemu-system-x86 2>/dev/null
+sleep 1
+cp /usr/share/OVMF/OVMF_VARS_4M.fd build/vars.fd
+rm -f build/c.log /tmp/c.sock build/cd*.ppm
+setsid qemu-system-x86_64 -machine q35 -m 1024 -vga std -cdrom build/Infinity-26P1-amd64.iso \
+    -drive if=none,id=hd0,file=build/target.qcow2,format=qcow2,cache=unsafe \
+    -device ide-hd,drive=hd0,bus=ide.0 \
+    -drive if=pflash,format=raw,unit=0,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on \
+    -drive if=pflash,format=raw,unit=1,file=build/vars.fd \
+    -display none -serial file:build/c.log \
+    -monitor unix:/tmp/c.sock,server,nowait >build/qc.out 2>&1 </dev/null &
+sleep 22
+
+mon() { printf '%s\n' "$1" | timeout 5 nc -U -q1 /tmp/c.sock >/dev/null 2>&1; }
+shot() { mon "screendump build/$1.ppm"; sleep 1; python3 -c "from PIL import Image; Image.open('build/$1.ppm').save('build/$1.png')" 2>/dev/null; }
+
+shot cd1
+# focus the primary button with Tab, then activate it
+mon "sendkey tab"; sleep 1; mon "sendkey ret"; sleep 2
+shot cd2
+mon "sendkey tab"; sleep 1; mon "sendkey ret"; sleep 3
+shot cd3
+sleep 8
+shot cd4
+mon "quit" >/dev/null 2>&1
+tr -d '\000' < build/c.log | grep -E 'gpt|fat|ifs|install|disk\]' | tail -12
