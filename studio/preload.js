@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('studio', {
   listTree: (root, depth) => ipcRenderer.invoke('fs:listTree', root, depth),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   runProcess: (spec) => ipcRenderer.invoke('proc:run', spec),
+  esxRequest: (spec) => ipcRenderer.invoke('esx:request', spec),
   stopProcess: (id) => ipcRenderer.invoke('proc:stop', id),
   onProcessOutput: (handler) => {
     const listener = (_event, payload) => handler(payload);

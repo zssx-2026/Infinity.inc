@@ -639,3 +639,16 @@ button.primary:hover { background: var(--accent-hover); }
 .vm-snap-name { font-weight: 500; }
 .vm-shared-name { min-width: 90px; font-weight: 500; }
 .vm-shared-path { flex: 1; color: var(--text-3); font: 11.5px ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- VMCraft（VMware / ESXi） ---- */
+.vm-providers { display: flex; gap: 4px; }
+.vm-provider { padding: 4px 12px; font-size: 12px; border-radius: var(--radius-sm); border: 1px solid transparent; background: transparent; color: var(--text-2); }
+.vm-provider.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+.vm-list-foot { display: flex; gap: 4px; padding: 6px; border-top: 1px solid var(--line); }
+.vm-list-foot .vm-btn { flex: 1; font-size: 11.5px; }
+.vm-esx { max-width: 460px; display: flex; flex-direction: column; gap: 10px; }
+.vm-esx h2 { margin: 0 0 4px; font-size: 17px; }
+.vm-field { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--text-2); }
+.vm-field span { width: 52px; color: var(--text-3); }
+.vm-field input { flex: 1; height: 28px; }
+.vm-hint { font-size: 11.5px; color: var(--text-3); line-height: 1.6; margin: 4px 0 0; }

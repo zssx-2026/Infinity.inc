@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
+const https = require('node:https');
 
 let mainWindow = null;
 
@@ -137,6 +138,35 @@ ${command}
   });
   return { ok: true, id };
 });
+
+ipcMain.handle('esx:request', async (_event, spec = {}) => new Promise((resolve) => {
+  let url;
+  try { url = new URL(String(spec.url || '')); } catch { resolve({ ok: false, status: 0, body: '无效地址' }); return; }
+  if (url.protocol !== 'https:') { resolve({ ok: false, status: 0, body: '仅支持 https' }); return; }
+  const body = spec.body ? String(spec.body) : null;
+  const headers = { ...(spec.headers || {}) };
+  if (body) headers['content-length'] = Buffer.byteLength(body);
+  const timer = setTimeout(() => { try { req.destroy(); } catch { /* 忽略 */ } resolve({ ok: false, status: 0, body: '超时' }); }, 20000);
+  const req = https.request({
+    hostname: url.hostname,
+    port: url.port || 443,
+    path: `${url.pathname}${url.search}`,
+    method: spec.method || 'GET',
+    headers,
+    rejectUnauthorized: spec.insecure === false,
+  }, (res) => {
+    let data = '';
+    res.setEncoding('utf8');
+    res.on('data', (chunk) => {
+      data += chunk;
+      if (data.length > 8_000_000) { req.destroy(); clearTimeout(timer); resolve({ ok: false, status: 0, body: '响应过大' }); }
+    });
+    res.on('end', () => { clearTimeout(timer); resolve({ ok: true, status: res.statusCode, headers: res.headers, body: data }); });
+  });
+  req.on('error', (error) => { clearTimeout(timer); resolve({ ok: false, status: 0, body: String(error.message || error) }); });
+  if (body) req.write(body);
+  req.end();
+}));
 
 ipcMain.handle('proc:stop', async (_event, id) => {
   const child = runningProcesses.get(String(id));
