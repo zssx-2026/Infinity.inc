@@ -510,6 +510,8 @@
       if (mod && lower === '/') { event.preventDefault(); toggleComment(); return; }
       if (mod && event.shiftKey && lower === 'k') { event.preventDefault(); deleteLines(); return; }
       if (mod && lower === 'g') { event.preventDefault(); gotoLine(); return; }
+      if (event.key === 'F12') { event.preventDefault(); gotoDefinition(); return; }
+      if (event.key === 'F2') { event.preventDefault(); renameSymbol(); return; }
 
       if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
         event.preventDefault();
@@ -1347,6 +1349,9 @@
       { label: '诊断当前文件', run: () => runDiagnostics(false) },
       { label: '查看问题面板', run: () => setPanel('problems') },
       { label: '大纲', run: () => showOutline() },
+      { label: '跳转到定义 (F12)', run: () => gotoDefinition() },
+      { label: '重命名符号 (F2)', run: () => renameSymbol() },
+      { label: '工作区搜索 (Ctrl+Shift+F)', run: () => showSearch() },
       { label: '源代码管理状态', run: () => showScm() },
       { label: '格式化（去行尾空格）', run: () => trimTrailing() },
       { label: '切换主题', run: () => document.getElementById('theme').click() },
@@ -1437,40 +1442,265 @@
       });
     });
 
+    /* ---------- 工作区索引：跨文件搜索 / 跳转定义 / 重命名 ---------- */
+
+    const TEXT_EXT = new Set(['txt', 'md', 'json', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'c', 'h', 'cpp', 'hpp', 'cc', 'cs', 'java', 'py', 'rs', 'go', 'html', 'htm', 'css', 'yml', 'yaml', 'sh', 'ps1', 'sql', 'iss', 'xml', 'ini', 'toml']);
+    let workspaceIndex = null;
+
+    const flattenTree = (items, out) => {
+      for (const item of items) {
+        if (item.dir) flattenTree(item.children || [], out);
+        else if (TEXT_EXT.has(extOf(item.path))) out.push(item.path);
+      }
+      return out;
+    };
+
+    const searchRoot = () => folderRoot || (activePath ? activePath.replace(/[\/][^\/]*$/, '') : null);
+
+    const buildIndex = async (force) => {
+      if (workspaceIndex && !force) return workspaceIndex;
+      const root = searchRoot();
+      if (!root) { workspaceIndex = []; return workspaceIndex; }
+      const tree = await window.studio.listTree(root, 8);
+      const paths = flattenTree(tree, []).slice(0, 3000);
+      const files = [];
+      for (const filePath of paths) {
+        try {
+          const content = await window.studio.readText(filePath);
+          if (content.length > 900000) continue;
+          files.push({ path: filePath, content });
+        } catch { /* 跳过不可读文件 */ }
+      }
+      workspaceIndex = files;
+      return files;
+    };
+
+    const queryMatcher = (query, opts) => {
+      if (!query) return null;
+      try {
+        if (opts.regex) return new RegExp(query, opts.case ? 'g' : 'gi');
+        const body = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(opts.word ? `\\b${body}\\b` : body, opts.case ? 'g' : 'gi');
+      } catch { return null; }
+    };
+
+    const searchWorkspace = async (query, opts) => {
+      const matcher = queryMatcher(query, opts);
+      if (!matcher) return [];
+      const files = await buildIndex(false);
+      const results = [];
+      for (const file of files) {
+        const lines = file.content.split('\n');
+        const hits = [];
+        for (let i = 0; i < lines.length && hits.length <= 200; i += 1) {
+          matcher.lastIndex = 0;
+          let match = matcher.exec(lines[i]);
+          while (match && hits.length <= 200) {
+            hits.push({ line: i, col: match.index, text: lines[i] });
+            if (match[0].length === 0) matcher.lastIndex += 1;
+            match = matcher.exec(lines[i]);
+          }
+        }
+        if (hits.length) results.push({ path: file.path, hits });
+        if (results.length > 60) break;
+      }
+      return results;
+    };
+
+    const jumpTo = async (filePath, line, col) => {
+      await openFile(filePath);
+      const offset = offsetOfLineCol(line, col || 0);
+      code.focus();
+      code.setSelectionRange(offset, offset);
+      code.scrollTop = Math.max(0, line * LINE_H - code.clientHeight / 2);
+      hl.scrollTop = code.scrollTop;
+      gutter.scrollTop = code.scrollTop;
+      updatePos();
+      paintDeco();
+      renderGutter();
+      renderCrumbs();
+    };
+
     const showSearch = () => {
       treeState.view = 'search';
       sideTitle.textContent = '搜索';
-      sideBody.innerHTML = `<input id="search-input" placeholder="搜索已打开文件（回车高亮全部）" style="width:100%">
-        <div id="search-result" class="side-empty">输入关键字</div>`;
+      sideBody.innerHTML = `
+        <div class="cc-search">
+          <input id="search-input" placeholder="在工作区搜索" spellcheck="false">
+          <input id="search-replace" placeholder="替换为（留空只搜索）" spellcheck="false">
+          <div class="cc-search-opts">
+            <button class="mini" id="o-case" title="区分大小写">Aa</button>
+            <button class="mini" id="o-word" title="整词匹配">ab</button>
+            <button class="mini" id="o-regex" title="正则表达式">.*</button>
+            <span class="cc-search-count" id="search-count"></span>
+            <span style="flex:1"></span>
+            <button class="mini" id="search-refresh" title="重建索引">⟳</button>
+            <button class="mini primary" id="search-replace-all" title="全部替换">全部替换</button>
+          </div>
+        </div>
+        <div id="search-result" class="side-empty">输入关键字开始搜索</div>`;
       const input = sideBody.querySelector('#search-input');
+      const replaceInput = sideBody.querySelector('#search-replace');
       const result = sideBody.querySelector('#search-result');
-      const run = () => {
-        const query = input.value.trim();
-        if (!query) { result.className = 'side-empty'; result.textContent = '输入关键字'; return; }
-        const hits = [];
-        for (const tab of tabs) {
-          tab.content.split('\n').forEach((line, index) => {
-            if (line.toLowerCase().includes(query.toLowerCase())) hits.push({ tab, index, line });
-          });
-        }
-        result.className = hits.length ? '' : 'side-empty';
-        result.innerHTML = hits.slice(0, 200).map((hit, i) => `<div class="tree-row cc-hit-row" data-hit="${i}">${esc(hit.tab.name)}:${hit.index + 1}<div class="cc-hit-text">${esc(hit.line.trim().slice(0, 70))}</div></div>`).join('') || '没有匹配';
-        result.querySelectorAll('[data-hit]').forEach((node) => node.addEventListener('click', async () => {
-          const hit = hits[Number(node.dataset.hit)];
-          await openFile(hit.tab.path);
-          const offset = offsetOfLineCol(hit.index, Math.max(0, hit.line.toLowerCase().indexOf(query.toLowerCase())));
-          code.focus();
-          code.setSelectionRange(offset, offset + query.length);
-          code.scrollTop = Math.max(0, hit.index * LINE_H - code.clientHeight / 2);
-          hl.scrollTop = code.scrollTop;
-          gutter.scrollTop = code.scrollTop;
-          updatePos();
-          paintDeco();
-          renderGutter();
+      const countEl = sideBody.querySelector('#search-count');
+      const opts = { case: false, word: false, regex: false };
+      let current = [];
+
+      const paint = (results, query) => {
+        current = results;
+        const total = results.reduce((sum, item) => sum + item.hits.length, 0);
+        countEl.textContent = query ? `${total}` : '';
+        if (!query) { result.className = 'side-empty'; result.textContent = '输入关键字开始搜索'; return; }
+        if (!results.length) { result.className = 'side-empty'; result.textContent = '没有匹配'; return; }
+        result.className = 'cc-search-results';
+        result.innerHTML = results.map((file, fileIndex) => `
+          <div class="cc-search-file">
+            <span class="cc-search-file-name">${esc(baseName(file.path))}<i>${file.hits.length}</i></span>
+            <span class="cc-search-file-dir">${esc(String(file.path).replace(folderRoot || '', '').replace(/^[\\/]/, ''))}</span>
+          </div>
+          ${file.hits.slice(0, 40).map((hit, hitIndex) => `<div class="cc-search-hit" data-f="${fileIndex}" data-h="${hitIndex}">
+            <span class="cc-search-line">${hit.line + 1}</span>
+            <span class="cc-search-text">${esc(hit.text.trim().slice(0, 120))}</span>
+          </div>`).join('')}`).join('');
+        result.querySelectorAll('[data-f]').forEach((node) => node.addEventListener('click', () => {
+          const hit = current[Number(node.dataset.f)].hits[Number(node.dataset.h)];
+          jumpTo(current[Number(node.dataset.f)].path, hit.line, hit.col);
         }));
       };
+
+      let timer = 0;
+      const run = () => {
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          const query = input.value;
+          if (!query) { paint([], ''); return; }
+          const results = await searchWorkspace(query, opts);
+          paint(results, query);
+        }, 160);
+      };
+
       input.addEventListener('input', run);
+      input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); run(); } });
+      sideBody.querySelector('#o-case').addEventListener('click', (event) => {
+        opts.case = !opts.case;
+        event.currentTarget.classList.toggle('on', opts.case);
+        run();
+      });
+      sideBody.querySelector('#o-word').addEventListener('click', (event) => {
+        opts.word = !opts.word;
+        event.currentTarget.classList.toggle('on', opts.word);
+        run();
+      });
+      sideBody.querySelector('#o-regex').addEventListener('click', (event) => {
+        opts.regex = !opts.regex;
+        event.currentTarget.classList.toggle('on', opts.regex);
+        run();
+      });
+      sideBody.querySelector('#search-refresh').addEventListener('click', async () => {
+        workspaceIndex = null;
+        await buildIndex(true);
+        toast(`已索引 ${(workspaceIndex || []).length} 个文件`);
+        run();
+      });
+      sideBody.querySelector('#search-replace-all').addEventListener('click', async () => {
+        const query = input.value;
+        const replacement = replaceInput.value;
+        if (!query) { toast('先输入要搜索的内容', 'bad'); return; }
+        if (!current.length) { toast('没有可替换的匹配', 'bad'); return; }
+        const matcher = queryMatcher(query, opts);
+        if (!matcher) { toast('表达式无效', 'bad'); return; }
+        let changedFiles = 0;
+        let changedHits = 0;
+        for (const file of current) {
+          const tab = tabs.find((item) => item.path === file.path);
+          const source = tab ? tab.content : await window.studio.readText(file.path);
+          matcher.lastIndex = 0;
+          const next = source.replace(matcher, () => { changedHits += 1; return replacement; });
+          if (next !== source) {
+            await window.studio.writeText(file.path, next);
+            changedFiles += 1;
+            if (tab && file.path === activePath) {
+              code.value = next;
+              initialValue = next;
+              fullRepaint();
+            }
+            if (tab) tab.content = next;
+          }
+        }
+        workspaceIndex = null;
+        toast(`已替换 ${changedHits} 处 / ${changedFiles} 个文件`);
+        run();
+      });
       input.focus();
+    };
+
+    /* ---------- 跳转定义 / 重命名 ---------- */
+
+    const identifyAt = () => {
+      const offset = code.selectionStart;
+      const range = wordRangeAt(offset);
+      if (range) return { word: code.value.slice(range.start, range.end) };
+      const before = code.value.slice(Math.max(0, offset - 40), offset);
+      const m = /([A-Za-z_$][\w$]*)$/.exec(before);
+      return m ? { word: m[1] } : null;
+    };
+
+    const gotoDefinition = async () => {
+      const target = identifyAt();
+      if (!target) { toast('光标位置没有可跳转的符号', 'bad'); return; }
+      const word = target.word;
+      const escaped = word.replace(/[$]/g, '\\$');
+      const pattern = new RegExp(`(?:function|class|const|let|var|def|struct|interface|type|enum|fn|func)\\s+${escaped}\\b|${escaped}\\s*=\\s*(?:async\\s*)?(?:function|\\()`);
+      const files = await buildIndex(false);
+      const ordered = activePath
+        ? [activePath, ...files.map((file) => file.path).filter((item) => item !== activePath)]
+        : files.map((file) => file.path);
+      for (const filePath of ordered) {
+        const content = filePath === activePath ? code.value : (files.find((file) => file.path === filePath) || {}).content;
+        if (!content) continue;
+        const lines = content.split('\n');
+        for (let i = 0; i < lines.length; i += 1) {
+          if (pattern.test(lines[i])) {
+            await jumpTo(filePath, i, Math.max(0, lines[i].indexOf(word)));
+            toast(`定义：${baseName(filePath)}:${i + 1}`);
+            return;
+          }
+        }
+      }
+      toast(`没有找到 ${word} 的定义`, 'bad');
+    };
+
+    const renameSymbol = async () => {
+      const target = identifyAt();
+      if (!target) { toast('光标位置没有符号', 'bad'); return; }
+      const next = window.prompt(`重命名 ${target.word} 为`, target.word);
+      if (!next || next === target.word) return;
+      if (!/^[A-Za-z_$][\w$]*$/.test(next)) { toast('名称不合法', 'bad'); return; }
+      const matcher = new RegExp(`\\b${target.word.replace(/[$]/g, '\\$')}\\b`, 'g');
+      let count = 0;
+      pushHistory(true);
+      const updated = code.value.replace(matcher, () => { count += 1; return next; });
+      code.value = updated;
+      initialValue = updated;
+      markDirty();
+      fullRepaint();
+      const wholeWorkspace = window.confirm(`当前文件替换 ${count} 处。\n「确定」= 同时改整个工作区；「取消」= 只改当前文件。`);
+      if (!wholeWorkspace) { toast(`已重命名 ${count} 处`); return; }
+      const files = await buildIndex(false);
+      let changed = 0;
+      for (const file of files) {
+        if (file.path === activePath) continue;
+        matcher.lastIndex = 0;
+        if (!matcher.test(file.content)) continue;
+        matcher.lastIndex = 0;
+        const rewritten = file.content.replace(matcher, next);
+        await window.studio.writeText(file.path, rewritten);
+        const tab = tabs.find((item) => item.path === file.path);
+        if (tab) tab.content = rewritten;
+        changed += 1;
+      }
+      workspaceIndex = null;
+      toast(`已重命名 ${count} 处，另涉及 ${changed} 个文件`);
     };
 
     const showScm = async () => {
