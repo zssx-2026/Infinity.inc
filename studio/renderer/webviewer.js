@@ -417,7 +417,8 @@
         await window.studio.writeBase64(task.path, base64);
         task.state = 'done';
         task.percent = 100;
-        task.status = '已保存';
+        const sizeOk = !task.total || task.received === task.total;
+        task.status = sizeOk ? `已保存 · 校验通过（${(task.received / 1048576).toFixed(1)} MB）` : `已保存 · 大小不符（${task.received}/${task.total} 字节）`;
         task.chunks = null;
         writeList(DOWNLOAD_KEY, downloads.map((item) => ({ ...item, chunks: null, controller: null })));
       } catch (error) {

@@ -904,6 +904,10 @@
         <button class="tab-close" data-close="${escAttr(tab.path)}">×</button>
       </div>`).join('');
       tabsEl.querySelectorAll('.tab').forEach((node) => {
+        node.addEventListener('contextmenu', (event) => {
+          event.preventDefault();
+          openTabMenu(event, node.dataset.path);
+        });
         node.addEventListener('click', (event) => {
           if (event.target.dataset.close) return;
           activate(node.dataset.path);
@@ -1012,6 +1016,46 @@
       } catch (error) {
         toast(`无法打开：${error.message || error}`, 'bad');
       }
+    };
+
+    /* ---------- 标签右键菜单 ---------- */
+    const openTabMenu = (event, tabPath) => {
+      host.querySelectorAll('.cc-ctx').forEach((node) => node.remove());
+      const menu = document.createElement('div');
+      menu.className = 'cc-ctx';
+      menu.style.left = event.clientX + 'px';
+      menu.style.top = event.clientY + 'px';
+      menu.innerHTML = `
+        <div class="cc-ctx-item" data-act="close">关闭</div>
+        <div class="cc-ctx-item" data-act="close-others">关闭其他</div>
+        <div class="cc-ctx-item" data-act="close-right">关闭右侧</div>
+        <div class="cc-ctx-item" data-act="copy-path">复制路径</div>
+        <div class="cc-ctx-item" data-act="reveal">在资源管理器中显示</div>`;
+      document.body.appendChild(menu);
+      const close = () => menu.remove();
+      setTimeout(() => document.addEventListener('mousedown', close, { once: true }), 0);
+      menu.querySelectorAll('[data-act]').forEach((node) => node.addEventListener('click', async () => {
+        const act = node.dataset.act;
+        menu.remove();
+        if (act === 'close') { closeTab(tabPath); return; }
+        if (act === 'close-others') {
+          for (const tab of [...tabs]) if (tab.path !== tabPath) closeTab(tab.path);
+          return;
+        }
+        if (act === 'close-right') {
+          const index = tabs.findIndex((tab) => tab.path === tabPath);
+          for (const tab of tabs.slice(index + 1)) closeTab(tab.path);
+          return;
+        }
+        if (act === 'copy-path') {
+          try { await navigator.clipboard.writeText(tabPath); toast('已复制路径'); } catch { toast('复制失败', 'bad'); }
+          return;
+        }
+        if (act === 'reveal') {
+          const result = await runCapture(`explorer /select,"${tabPath}"`);
+          if (result.code !== 0) toast('打开资源管理器失败', 'bad');
+        }
+      }));
     };
 
     /* ---------- 资源管理器 ---------- */
