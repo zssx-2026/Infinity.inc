@@ -35,6 +35,7 @@
             <div class="vm-list-head"><span id="vm-list-title">本地虚拟机</span> <span id="vm-count">0</span></div>
             <div class="vm-list" id="vm-list"></div>
             <div class="vm-list-foot">
+              <button class="vm-btn" id="vm-new">新建虚拟机</button>
               <button class="vm-btn" id="vm-add-vmx">添加 .vmx</button>
               <button class="vm-btn" id="vm-scan">扫描</button>
               <button class="vm-btn" id="vm-toolpath" title="指定 vmrun.exe">工具</button>
@@ -492,7 +493,155 @@
       });
     };
 
+    /* ------------------------------ Workstation 新建虚拟机 ------------------------------ */
+
+    const vdiskManagerPath = () => {
+      if (!state.vmrun) return null;
+      const dir = state.vmrun.replace(/[\\/][^\\/]*$/, '');
+      return `${dir}\\vmware-vdiskmanager.exe`;
+    };
+
+    const vmwareGuestOptions = [
+      ['windows11-64', 'Windows 11 64 位'],
+      ['windows10-64', 'Windows 10 64 位'],
+      ['windows9-64', 'Windows 8/8.1 64 位'],
+      ['ubuntu-64', 'Ubuntu 64 位'],
+      ['debian10-64', 'Debian 10/11/12 64 位'],
+      ['centos8-64', 'CentOS / Rocky 8 64 位'],
+      ['rhel8-64', 'RHEL 8/9 64 位'],
+      ['other5xlinux-64', '其他 Linux 5.x 64 位'],
+      ['freebsd13-64', 'FreeBSD 64 位'],
+      ['other-64', '其他 64 位系统'],
+    ];
+
+    const buildVmx = (config, withDisk) => {
+      const lines = [
+        '.encoding = "UTF-8"',
+        'config.version = "8"',
+        'virtualHW.version = "20"',
+        `displayName = "${config.name}"`,
+        `guestOS = "${config.guestOs}"`,
+        `memsize = "${config.memory}"`,
+        `numvcpus = "${config.cpu}"`,
+        'cpuid.coresPerSocket = "1"',
+        'firmware = "efi"',
+        'pciBridge0.present = "TRUE"',
+        'pciBridge4.present = "TRUE"',
+        'pciBridge4.virtualDev = "pcieRootPort"',
+        'pciBridge4.functions = "8"',
+        'pciBridge5.present = "TRUE"',
+        'pciBridge5.virtualDev = "pcieRootPort"',
+        'pciBridge5.functions = "8"',
+        'ethernet0.present = "TRUE"',
+        'ethernet0.connectionType = "nat"',
+        'ethernet0.virtualDev = "e1000e"',
+        'ethernet0.addressType = "generated"',
+        'ethernet0.startConnected = "TRUE"',
+        'ide1:0.present = "TRUE"',
+        'ide1:0.deviceType = "cdrom-raw"',
+        'ide1:0.autodetect = "TRUE"',
+        'ide1:0.startConnected = "FALSE"',
+        'floppy0.present = "FALSE"',
+        'tools.syncTime = "TRUE"',
+        'tools.upgrade.policy = "useGlobal"',
+        'isolation.tools.hgfs.disable = "FALSE"',
+        'sharedFolder.maxNum = "8"',
+        'powerType.powerOff = "soft"',
+        'powerType.powerOn = "soft"',
+        'powerType.suspend = "soft"',
+        'powerType.reset = "soft"',
+      ];
+      if (withDisk) {
+        lines.push(
+          'scsi0.present = "TRUE"',
+          'scsi0.virtualDev = "lsilogic"',
+          'scsi0:0.present = "TRUE"',
+          'scsi0:0.fileName = "disk.vmdk"',
+          'scsi0:0.deviceType = "scsi-hardDisk"',
+          'scsi0:0.mode = "persistent"',
+        );
+      } else {
+        lines.push('scsi0.present = "TRUE"', 'scsi0.virtualDev = "lsilogic"');
+      }
+      return `${lines.join('\n')}\n`;
+    };
+
+    const renderWsCreateForm = () => {
+      const defaultDir = `${(localStorage.getItem('studio.vmcraft.vmDir') || '%USERPROFILE%\\Documents\\Virtual Machines').replace(/%USERPROFILE%/gi, '')}`;
+      mainEl.innerHTML = `
+        <div class="vm-esx">
+          <h2>新建 Workstation 虚拟机</h2>
+          <label class="vm-field"><span>名称</span><input id="ws-name" placeholder="ubuntu-lab"></label>
+          <label class="vm-field"><span>存放目录</span><span class="vm-dir-row"><input id="ws-dir" value="${defaultDir.replace(/"/g, '&quot;')}" placeholder="C:\\Users\\你\\Documents\\Virtual Machines"><button class="vm-btn" id="ws-dir-pick">选择</button></span></label>
+          <label class="vm-field"><span>系统</span><select id="ws-os">
+            ${vmwareGuestOptions.map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}
+          </select></label>
+          <label class="vm-field"><span>CPU 核数</span><input id="ws-cpu" type="number" min="1" max="32" value="2"></label>
+          <label class="vm-field"><span>内存 MB</span><input id="ws-mem" type="number" min="512" max="131072" step="512" value="4096"></label>
+          <label class="vm-field"><span>磁盘 GB</span><input id="ws-disk" type="number" min="1" max="8000" value="40"></label>
+          <div class="vm-actions">
+            <button class="vm-btn primary" id="ws-create">创建并加入列表</button>
+            <button class="vm-btn" id="ws-cancel">取消</button>
+          </div>
+          <p class="vm-hint">真实流程：mkvm 目录 → <code>vmware-vdiskmanager -c -t 0</code> 建虚拟磁盘 → 写入 <code>.vmx</code> 配置 → 加入本机列表，随后可直接启动。</p>
+        </div>`;
+      $('#ws-cancel').addEventListener('click', () => { if (state.vms.length) renderDetail(); else mainEl.innerHTML = '<div class="vm-empty">选择一台虚拟机</div>'; });
+      $('#ws-dir-pick').addEventListener('click', async () => {
+        const dir = await dirDialog('vm');
+        if (dir) $('#ws-dir').value = dir;
+      });
+      $('#ws-create').addEventListener('click', async () => {
+        const name = $('#ws-name').value.trim() || `vm-${Date.now().toString().slice(-6)}`;
+        const parent = $('#ws-dir').value.trim();
+        if (!parent) { log('请选择存放目录'); return; }
+        if (!state.vmrun) { const ok = await detectVmrun(); if (!ok) return; }
+        const cpu = Math.max(1, Number($('#ws-cpu').value) || 2);
+        const memory = Math.max(512, Number($('#ws-mem').value) || 4096);
+        const diskGb = Math.max(1, Number($('#ws-disk').value) || 40);
+        const guestOs = $('#ws-os').value;
+        const safeName = name.replace(/[\\/:*?"<>|]/g, '_');
+        const folder = `${parent.replace(/[\\/]$/, '')}\\${safeName}`;
+
+        localStorage.setItem('studio.vmcraft.vmDir', parent);
+        log(`创建虚拟机 ${name} → ${folder}`);
+        const mk = await run(`mkdir "${folder}"`);
+        if (mk.code !== 0 && !/already exists|已存在/i.test(mk.out)) { log(`目录创建失败：${mk.out.trim()}`); return; }
+
+        let withDisk = false;
+        const vdisk = vdiskManagerPath();
+        if (vdisk) {
+          const probe = await run(`if exist "${vdisk}" (echo FOUND) else (echo MISSING)`);
+          if (/FOUND/.test(probe.out)) {
+            const created = await run(`"${vdisk}" -c -s ${diskGb}GB -a lsilogic -t 0 "${folder}\\disk.vmdk"`);
+            withDisk = created.code === 0 && /Create|成功|created/i.test(created.out);
+            log(created.out.trim() || `虚拟磁盘创建退出码 ${created.code}`);
+            if (!withDisk) log('虚拟磁盘创建失败，将创建无磁盘虚拟机');
+          } else {
+            log('未找到 vmware-vdiskmanager.exe，将创建无磁盘虚拟机（可在 Workstation 里补盘）');
+          }
+        } else {
+          log('vmrun 未就绪，跳过磁盘创建');
+        }
+
+        const vmxPath = `${folder}\\${safeName}.vmx`;
+        await window.studio.writeText(vmxPath, buildVmx({ name: safeName, guestOs, cpu, memory }, withDisk));
+        db.inventory = db.inventory.filter((item) => item.path.toLowerCase() !== vmxPath.toLowerCase());
+        db.inventory.push({ path: vmxPath, name: safeName });
+        persist(db);
+        log(`已写入 ${vmxPath}（${withDisk ? `${diskGb} GB 磁盘` : '无磁盘'}）`);
+        state.selected = vmxPath;
+        await listWorkstation();
+        renderDetail();
+      });
+    };
+
     /* ------------------------------ 交互 ------------------------------ */
+
+    const newVmBtn = host.querySelector('#vm-new');
+    if (newVmBtn) newVmBtn.addEventListener('click', () => {
+      if (state.provider === 'esx') { renderCreateForm(); return; }
+      renderWsCreateForm();
+    });
 
     host.querySelectorAll('.vm-provider').forEach((node) => node.addEventListener('click', async () => {
       host.querySelectorAll('.vm-provider').forEach((item) => item.classList.toggle('active', item === node));

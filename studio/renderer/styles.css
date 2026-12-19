@@ -974,3 +974,6 @@ button svg { vertical-align: -2px; }
 .palette-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; font-size: 12.5px; cursor: pointer; }
 .palette-row.active, .palette-row:hover { background: var(--accent-soft); }
 .palette-hint { font-size: 10.5px; color: var(--text-3); letter-spacing: .05em; }
+
+.vm-dir-row { display: flex; gap: 6px; align-items: center; }
+.vm-dir-row input { flex: 1; }
