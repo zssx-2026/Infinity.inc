@@ -459,7 +459,7 @@ async function pollinationsRelay(body, headers) {
  */
 
 const WORKERS_AI_MODELS = {
-  fast: '@cf/meta/llama-3.1-8b-instruct',
+  fast: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
   smart: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
 };
 
