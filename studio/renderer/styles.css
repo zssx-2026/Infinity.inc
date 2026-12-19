@@ -977,3 +977,26 @@ button svg { vertical-align: -2px; }
 
 .vm-dir-row { display: flex; gap: 6px; align-items: center; }
 .vm-dir-row input { flex: 1; }
+
+.cc-outline-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.cc-outline-head input { height: 24px; flex: 1; font-size: 11.5px; }
+.cc-outline-count { font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.cc-outline-list { overflow: auto; }
+.cc-outline { display: flex; align-items: center; gap: 6px; }
+.cc-outline.active { background: var(--accent-soft); }
+.cc-outline-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-outline-line { font-size: 10px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.cc-kind.cls, .cc-kind.iface, .cc-kind.struct { color: #f0a63c; }
+.cc-kind.fn { color: #4f9cf9; }
+.cc-refs-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.cc-refs-word { font-family: ui-monospace, monospace; font-size: 11.5px; color: var(--accent); }
+.cc-refs-count { font-size: 10.5px; color: var(--text-3); }
+.cc-refs-list { overflow: auto; }
+.cc-refs-file { display: flex; align-items: center; gap: 6px; padding: 5px 8px; font-size: 11.5px; color: var(--text-2); background: var(--layer-2); position: sticky; top: 0; }
+.cc-refs-file-name { font-weight: 600; color: var(--text); }
+.cc-refs-file-dir { flex: 1; font-size: 10.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-refs-file i { font-style: normal; font-size: 10px; color: var(--text-3); }
+.cc-refs-hit { display: flex; gap: 8px; padding: 3px 8px; font: 11.5px ui-monospace, monospace; cursor: pointer; }
+.cc-refs-hit:hover { background: var(--accent-soft); }
+.cc-refs-line { color: var(--text-3); min-width: 26px; text-align: right; font-variant-numeric: tabular-nums; }
+.cc-refs-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

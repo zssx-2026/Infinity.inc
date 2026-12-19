@@ -79,7 +79,7 @@
               <div class="cc-empty" id="cc-empty">
                 <div class="cc-empty-icon">${icon('code', 22)}</div>
                 <div class="cc-empty-title">打开文件开始编辑</div>
-                <div class="cc-empty-keys"><span>Ctrl+Shift+P 命令面板</span><span>Ctrl+P 快速打开</span><span>Ctrl+Shift+F 工作区搜索</span><span>F12 跳转定义</span></div>
+                <div class="cc-empty-keys"><span>Ctrl+Shift+P 命令面板</span><span>Ctrl+P 快速打开</span><span>Ctrl+Shift+F 工作区搜索</span><span>F12 跳转定义</span><span>Shift+F12 查找引用</span></div>
               </div>
               <div class="cc-find" id="cc-find" hidden>
                 <input id="find-q" placeholder="查找" spellcheck="false">
@@ -537,6 +537,7 @@
       if (mod && lower === '/') { event.preventDefault(); toggleComment(); return; }
       if (mod && event.shiftKey && lower === 'k') { event.preventDefault(); deleteLines(); return; }
       if (mod && lower === 'g') { event.preventDefault(); gotoLine(); return; }
+      if (event.key === 'F12' && event.shiftKey) { event.preventDefault(); showReferences(); return; }
       if (event.key === 'F12') { event.preventDefault(); gotoDefinition(); return; }
       if (event.key === 'F5') { event.preventDefault(); startDebug(); return; }
       if (event.key === 'F10' && debug.session) { event.preventDefault(); sendDebug('Debugger.stepOver').catch(() => null); return; }
@@ -1111,23 +1112,64 @@
       sideTitle.textContent = '大纲';
       if (!activePath) { sideBody.innerHTML = '<div class="side-empty">没有打开的文件</div>'; return; }
       const symbols = symbolsOf();
-      sideBody.innerHTML = symbols.length
-        ? symbols.map((symbol) => `<div class="tree-row cc-outline" data-line="${symbol.line}" style="padding-left:${8 + (symbol.level ? (symbol.level - 1) * 12 : 0)}px">
-            <span class="cc-kind">${symbol.kind === 'fn' ? 'ƒ' : symbol.kind === 'cls' ? 'C' : symbol.kind === 'var' ? 'v' : symbol.kind === 'md' ? '§' : '◦'}</span>${esc(symbol.name)}
-          </div>`).join('')
-        : '<div class="side-empty">未解析到符号</div>';
-      sideBody.querySelectorAll('[data-line]').forEach((node) => node.addEventListener('click', () => {
-        const offset = offsetOfLineCol(Number(node.dataset.line), 0);
+      const current = symbolAtLine(code.value.slice(0, code.selectionStart).split('\n').length - 1);
+      const currentLine = code.value.slice(0, code.selectionStart).split('\n').length - 1;
+      const kindBadge = (kind) => (kind === 'fn' ? 'ƒ' : kind === 'cls' ? 'C' : kind === 'var' ? 'v' : kind === 'md' ? '§' : kind === 'iface' ? 'I' : kind === 'struct' ? 'S' : '◦');
+      sideBody.innerHTML = `
+        <div class="cc-outline-head">
+          <input id="outline-filter" placeholder="过滤符号" spellcheck="false">
+          <span class="cc-outline-count" id="outline-count">${symbols.length}</span>
+        </div>
+        <div class="cc-outline-list" id="outline-list"></div>`;
+      const listEl = sideBody.querySelector('#outline-list');
+      const filterEl = sideBody.querySelector('#outline-filter');
+      const countEl = sideBody.querySelector('#outline-count');
+      const paintOutline = () => {
+        const query = filterEl.value.trim().toLowerCase();
+        const visible = query ? symbols.filter((symbol) => symbol.name.toLowerCase().includes(query)) : symbols;
+        countEl.textContent = String(visible.length);
+        listEl.innerHTML = visible.length
+          ? visible.map((symbol) => {
+            const active = symbol === current || (current && symbol.line === current.line);
+            return `<div class="tree-row cc-outline ${active ? 'active' : ''}" data-line="${symbol.line}" style="padding-left:${8 + (symbol.level ? (symbol.level - 1) * 12 : 0)}px">
+              <span class="cc-kind ${symbol.kind}">${kindBadge(symbol.kind)}</span>
+              <span class="cc-outline-name">${esc(symbol.name)}</span>
+              <span class="cc-outline-line">${symbol.line + 1}</span>
+            </div>`;
+          }).join('')
+          : `<div class="side-empty">${symbols.length ? '没有匹配的符号' : '未解析到符号'}</div>`;
+        listEl.querySelectorAll('[data-line]').forEach((node) => node.addEventListener('click', () => {
+          jumpToLine(Number(node.dataset.line));
+        }));
+      };
+      filterEl.addEventListener('input', paintOutline);
+      filterEl.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          const first = listEl.querySelector('[data-line]');
+          if (first) jumpToLine(Number(first.dataset.line));
+        }
+      });
+      paintOutline();
+      scrollToActiveOutline();
+
+      function jumpToLine(lineIndex) {
+        const offset = offsetOfLineCol(lineIndex, 0);
         code.focus();
         code.setSelectionRange(offset, offset);
-        code.scrollTop = Math.max(0, Number(node.dataset.line) * LINE_H - code.clientHeight / 2);
+        code.scrollTop = Math.max(0, lineIndex * LINE_H - code.clientHeight / 2);
         hl.scrollTop = code.scrollTop;
         gutter.scrollTop = code.scrollTop;
         updatePos();
         paintDeco();
         renderGutter();
         renderCrumbs();
-      }));
+      }
+
+      function scrollToActiveOutline() {
+        const active = listEl.querySelector('.cc-outline.active');
+        if (active) active.scrollIntoView({ block: 'nearest' });
+      }
+
     };
 
     /* ---------- 进程工具 ---------- */
@@ -1545,6 +1587,7 @@
       { label: '查看问题面板', run: () => setPanel('problems') },
       { label: '大纲', run: () => showOutline() },
       { label: '跳转到定义 (F12)', run: () => gotoDefinition() },
+      { label: '查找所有引用 (Shift+F12)', run: () => showReferences() },
       { label: '重命名符号 (F2)', run: () => renameSymbol() },
       { label: '工作区搜索 (Ctrl+Shift+F)', run: () => showSearch() },
       { label: '源代码管理状态', run: () => showScm() },
@@ -1975,6 +2018,66 @@
         fullRepaint();
         toast(`已重命名 ${count} 处`);
       });
+    };
+
+    const showReferences = async () => {
+      const target = identifyAt();
+      if (!target) { toast('光标位置没有符号', 'bad'); return; }
+      treeState.view = 'references';
+      sideTitle.textContent = '引用';
+      const word = target.word;
+      const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const matcher = new RegExp(`(?<![\\w$])${escaped}(?![\\w$])`, 'g');
+      sideBody.innerHTML = `<div class="cc-refs-head">
+          <span class="cc-refs-word">${esc(word)}</span>
+          <span class="cc-refs-count" id="refs-count">搜索中…</span>
+          <span style="flex:1"></span>
+          <button class="mini" id="refs-refresh" title="重新搜索">⟳</button>
+        </div>
+        <div class="cc-refs-list" id="refs-list"><div class="side-empty">正在扫描工作区…</div></div>`;
+      const listEl = sideBody.querySelector('#refs-list');
+      const countEl = sideBody.querySelector('#refs-count');
+
+      const scan = async () => {
+        const files = await buildIndex(false);
+        const groups = [];
+        const ordered = activePath
+          ? [activePath, ...files.map((file) => file.path).filter((item) => item !== activePath)]
+          : files.map((file) => file.path);
+        for (const filePath of ordered) {
+          const content = filePath === activePath
+            ? code.value
+            : (files.find((file) => file.path === filePath) || {}).content;
+          if (!content || !content.includes(word)) continue;
+          const hits = [];
+          content.split('\n').forEach((line, index) => {
+            matcher.lastIndex = 0;
+            if (!matcher.test(line)) return;
+            hits.push({ line: index, text: line.trim().slice(0, 160) });
+          });
+          if (hits.length) groups.push({ path: filePath, hits });
+        }
+        const total = groups.reduce((sum, group) => sum + group.hits.length, 0);
+        countEl.textContent = `${total} 处 / ${groups.length} 个文件`;
+        listEl.innerHTML = groups.length
+          ? groups.map((group, fileIndex) => `
+            <div class="cc-refs-file">
+              <span class="cc-refs-file-name">${esc(baseName(group.path))}</span>
+              <span class="cc-refs-file-dir">${esc(String(group.path).replace(folderRoot || '', '').replace(/^[\\/]/, ''))}</span>
+              <i>${group.hits.length}</i>
+            </div>
+            ${group.hits.slice(0, 60).map((hit, hitIndex) => `<div class="cc-refs-hit" data-f="${fileIndex}" data-h="${hitIndex}">
+              <span class="cc-refs-line">${hit.line + 1}</span>
+              <span class="cc-refs-text">${esc(hit.text)}</span>
+            </div>`).join('')}`).join('')
+          : `<div class="side-empty">没有找到 ${esc(word)} 的其他引用</div>`;
+        listEl.querySelectorAll('[data-f]').forEach((node) => node.addEventListener('click', () => {
+          const hit = groups[Number(node.dataset.f)].hits[Number(node.dataset.h)];
+          jumpTo(groups[Number(node.dataset.f)].path, hit.line, Math.max(0, hit.text.indexOf(word)));
+        }));
+      };
+      sideBody.querySelector('#refs-refresh').addEventListener('click', () => { listEl.innerHTML = '<div class="side-empty">正在扫描工作区…</div>'; scan(); });
+      await scan();
     };
 
     const showScm = async () => {
