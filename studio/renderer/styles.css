@@ -1009,3 +1009,8 @@ button svg { vertical-align: -2px; }
 .cc-scm-commit input { flex: 1; height: 26px; font-size: 11.5px; }
 
 .oc-chart-types { flex-wrap: wrap; }
+
+.pc-adjust { display: grid; gap: 6px; padding: 8px; }
+.pc-adjust label { display: grid; grid-template-columns: 46px 1fr 32px; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-2); }
+.pc-adjust b { font-size: 11px; color: var(--text-3); text-align: right; font-variant-numeric: tabular-nums; }
+.pc-adjust-actions { display: flex; gap: 6px; margin-top: 2px; }

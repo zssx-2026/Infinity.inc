@@ -120,6 +120,24 @@
                 <button class="pc-mini-btn" id="pc-crop">裁剪到选区</button>
                 <button class="pc-mini-btn" id="pc-deselect">取消选区</button>
               </div>
+              <div class="pc-panel-head">变换</div>
+              <div class="pc-canvas-info">
+                <button class="pc-mini-btn" id="pc-flip-h">水平翻转</button>
+                <button class="pc-mini-btn" id="pc-flip-v">垂直翻转</button>
+                <button class="pc-mini-btn" id="pc-rotate-cw">顺时针 90°</button>
+                <button class="pc-mini-btn" id="pc-rotate-ccw">逆时针 90°</button>
+              </div>
+              <div class="pc-panel-head">图像调整</div>
+              <div class="pc-adjust">
+                <label>亮度 <input type="range" id="pc-adj-bright" min="20" max="200" value="100"><b id="pc-adj-bright-val">100</b></label>
+                <label>对比度 <input type="range" id="pc-adj-contrast" min="20" max="200" value="100"><b id="pc-adj-contrast-val">100</b></label>
+                <label>饱和度 <input type="range" id="pc-adj-sat" min="0" max="200" value="100"><b id="pc-adj-sat-val">100</b></label>
+                <label>色相 <input type="range" id="pc-adj-hue" min="-180" max="180" value="0"><b id="pc-adj-hue-val">0</b></label>
+                <div class="pc-adjust-actions">
+                  <button class="pc-mini-btn primary" id="pc-adj-apply">应用到图层</button>
+                  <button class="pc-mini-btn" id="pc-adj-reset">复位</button>
+                </div>
+              </div>
             </div>
             <div class="pc-panel pc-hint" id="pc-hint"></div>
           </aside>
@@ -744,6 +762,135 @@
       composite();
       renderLayers();
       markDirty();
+    });
+
+    /* 画布 / 图层变换 */
+    const transformActive = (mode) => {
+      const layer = activeLayer();
+      if (!layer) return;
+      pushHistory();
+      const rotate = mode === 'rotate-cw' || mode === 'rotate-ccw';
+      if (rotate) {
+        const oldWidth = state.width;
+        const oldHeight = state.height;
+        const snapshots = state.layers.map((item) => {
+          const copy = document.createElement('canvas');
+          copy.width = oldWidth;
+          copy.height = oldHeight;
+          copy.getContext('2d').drawImage(item.canvas, 0, 0);
+          return copy;
+        });
+        state.width = oldHeight;
+        state.height = oldWidth;
+        state.layers.forEach((item, index) => {
+          const next = document.createElement('canvas');
+          next.width = state.width;
+          next.height = state.height;
+          const nctx = next.getContext('2d');
+          if (item === layer) {
+            nctx.save();
+            if (mode === 'rotate-cw') {
+              nctx.translate(state.width, 0);
+              nctx.rotate(Math.PI / 2);
+            } else {
+              nctx.translate(0, state.height);
+              nctx.rotate(-Math.PI / 2);
+            }
+            nctx.drawImage(snapshots[index], 0, 0);
+            nctx.restore();
+          } else {
+            nctx.drawImage(snapshots[index], 0, 0);
+          }
+          item.canvas = next;
+        });
+        $('#pc-w').value = String(state.width);
+        $('#pc-h').value = String(state.height);
+      } else {
+        const snapshot = document.createElement('canvas');
+        snapshot.width = state.width;
+        snapshot.height = state.height;
+        snapshot.getContext('2d').drawImage(layer.canvas, 0, 0);
+        const ctx = layer.canvas.getContext('2d');
+        ctx.save();
+        ctx.clearRect(0, 0, state.width, state.height);
+        ctx.translate(mode === 'flip-h' ? state.width : 0, mode === 'flip-v' ? state.height : 0);
+        ctx.scale(mode === 'flip-h' ? -1 : 1, mode === 'flip-v' ? -1 : 1);
+        ctx.drawImage(snapshot, 0, 0);
+        ctx.restore();
+      }
+      state.selection = null;
+      composite();
+      renderLayers();
+      applyZoom();
+      markDirty();
+      toast(mode === 'flip-h' ? '已水平翻转当前图层' : mode === 'flip-v' ? '已垂直翻转当前图层' : mode === 'rotate-cw' ? '已顺时针旋转 90°' : '已逆时针旋转 90°');
+    };
+    $('#pc-flip-h').addEventListener('click', () => transformActive('flip-h'));
+    $('#pc-flip-v').addEventListener('click', () => transformActive('flip-v'));
+    $('#pc-rotate-cw').addEventListener('click', () => transformActive('rotate-cw'));
+    $('#pc-rotate-ccw').addEventListener('click', () => transformActive('rotate-ccw'));
+
+    const adjustState = { bright: 100, contrast: 100, sat: 100, hue: 0 };
+    const adjustFilter = () => `brightness(${adjustState.bright}%) contrast(${adjustState.contrast}%) saturate(${adjustState.sat}%) hue-rotate(${adjustState.hue}deg)`;
+    const previewAdjust = () => {
+      const layer = activeLayer();
+      if (!layer) return;
+      const ctx = layer.canvas.getContext('2d');
+      if (!layer.__adjustSource) {
+        const source = document.createElement('canvas');
+        source.width = state.width;
+        source.height = state.height;
+        source.getContext('2d').drawImage(layer.canvas, 0, 0);
+        layer.__adjustSource = source;
+      }
+      ctx.save();
+      ctx.clearRect(0, 0, state.width, state.height);
+      ctx.filter = adjustFilter();
+      ctx.drawImage(layer.__adjustSource, 0, 0);
+      ctx.restore();
+      composite();
+    };
+    ['bright', 'contrast', 'sat', 'hue'].forEach((key) => {
+      const input = $(`#pc-adj-${key}`);
+      input.addEventListener('input', () => {
+        adjustState[key] = Number(input.value);
+        $(`#pc-adj-${key}-val`).textContent = String(adjustState[key]);
+        previewAdjust();
+      });
+    });
+    $('#pc-adj-apply').addEventListener('click', () => {
+      const layer = activeLayer();
+      if (!layer) return;
+      previewAdjust();
+      pushHistory();
+      layer.__adjustSource = null;
+      Object.assign(adjustState, { bright: 100, contrast: 100, sat: 100, hue: 0 });
+      $('#pc-adj-bright').value = '100';
+      $('#pc-adj-contrast').value = '100';
+      $('#pc-adj-sat').value = '100';
+      $('#pc-adj-hue').value = '0';
+      $('#pc-adj-bright-val').textContent = '100';
+      $('#pc-adj-contrast-val').textContent = '100';
+      $('#pc-adj-sat-val').textContent = '100';
+      $('#pc-adj-hue-val').textContent = '0';
+      renderLayers();
+      markDirty();
+      toast('已应用到当前图层');
+    });
+    $('#pc-adj-reset').addEventListener('click', () => {
+      const layer = activeLayer();
+      Object.assign(adjustState, { bright: 100, contrast: 100, sat: 100, hue: 0 });
+      ['bright', 'contrast', 'sat', 'hue'].forEach((key) => {
+        $(`#pc-adj-${key}`).value = key === 'hue' ? '0' : '100';
+        $(`#pc-adj-${key}-val`).textContent = $(`#pc-adj-${key}`).value;
+      });
+      if (layer && layer.__adjustSource) {
+        const ctx = layer.canvas.getContext('2d');
+        ctx.clearRect(0, 0, state.width, state.height);
+        ctx.drawImage(layer.__adjustSource, 0, 0);
+        layer.__adjustSource = null;
+        composite();
+      }
     });
 
     /* 画布尺寸 / 清空 */
