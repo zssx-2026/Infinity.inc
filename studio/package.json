@@ -7,6 +7,6 @@
   "scripts": {
     "start": "electron .",
     "dist": "node build.mjs",
-    "test": "node test/download-resume.mjs"
+    "test": "node test/static-check.mjs && node test/download-resume.mjs"
   }
 }
