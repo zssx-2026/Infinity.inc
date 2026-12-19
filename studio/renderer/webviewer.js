@@ -179,6 +179,12 @@
       });
       view.addEventListener('did-navigate', (event) => {
         tab.url = event.url || tab.url;
+        const remembered = zoomMap[hostOf(tab.url)];
+        if (remembered && remembered !== tab.zoom) {
+          tab.zoom = remembered;
+          try { view.setZoomFactor(remembered); } catch { /* 忽略 */ }
+          if (tab.id === activeId) updateZoomLabel();
+        }
         if (tab.id === activeId) urlInput.value = tab.url === HOME ? '' : tab.url;
         $('#bv-lock').textContent = /^https:/i.test(tab.url) ? '🔒' : (tab.url === HOME ? '⌂' : '⚠');
         paintTabs();
@@ -286,12 +292,24 @@
     });
 
     /* ---------------- 缩放 ---------------- */
-    const applyZoom = (factor) => {
+    const ZOOM_KEY = 'studio.browser.zoom';
+    const zoomMap = (() => {
+      try { return JSON.parse(localStorage.getItem(ZOOM_KEY) || '{}'); } catch { return {}; }
+    })();
+    const hostOf = (url) => {
+      try { return new URL(url).hostname || 'local'; } catch { return 'local'; }
+    };
+
+    const applyZoom = (factor, persist) => {
       const tab = activeTab();
       if (!tab) return;
       tab.zoom = Math.max(0.25, Math.min(5, Math.round(factor * 100) / 100));
       try { tab.view.setZoomFactor(tab.zoom); } catch { /* 忽略 */ }
       updateZoomLabel();
+      if (persist !== false) {
+        zoomMap[hostOf(tab.url)] = tab.zoom;
+        try { localStorage.setItem(ZOOM_KEY, JSON.stringify(zoomMap)); } catch { /* 忽略 */ }
+      }
     };
     $('#bv-zoom-label').addEventListener('click', () => applyZoom(1));
 

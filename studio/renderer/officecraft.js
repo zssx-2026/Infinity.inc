@@ -382,6 +382,8 @@
       widths: new Map(),
       col: 0,
       row: 0,
+      freeze: true,
+      widths: new Map(),
       anchor: { r: 0, c: 0 },
       focus: { r: 0, c: 0 },
       editing: false,
@@ -442,6 +444,43 @@
 
     const recompute = () => { memo.clear(); };
 
+    const barWidth = (r, c) => {
+      let max = 0;
+      for (let row = 0; row < ROWS; row += 1) {
+        const value = num(evalRef(row, c), null);
+        if (value !== null && !Number.isNaN(value)) max = Math.max(max, Math.abs(value));
+      }
+      const mine = Math.abs(num(evalRef(r, c), 0));
+      return max ? Math.round((mine / max) * 100) : 0;
+    };
+
+    const bindColumnResize = () => {
+      if (!grid) return;
+      grid.querySelectorAll('[data-resize]').forEach((handle) => {
+        handle.addEventListener('pointerdown', (event) => {
+          event.stopPropagation();
+          event.preventDefault();
+          const col = Number(handle.dataset.resize);
+          const startX = event.clientX;
+          const startWidth = sheet.widths.get(col) || 84;
+          const move = (moveEvent) => {
+            const width = Math.max(48, Math.min(420, startWidth + (moveEvent.clientX - startX)));
+            sheet.widths.set(col, width);
+            const header = grid.querySelector(`th[data-col="${col}"]`);
+            if (header) { header.style.width = `${width}px`; header.style.minWidth = `${width}px`; }
+            grid.querySelectorAll(`td[data-c="${col}"]`).forEach((cell) => { cell.style.minWidth = `${width}px`; });
+          };
+          const up = () => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', up);
+            markDirty();
+          };
+          window.addEventListener('pointermove', move);
+          window.addEventListener('pointerup', up);
+        });
+      });
+    };
+
     const refreshValues = () => {
       if (!grid) return;
       const cells = grid.querySelectorAll('td[data-r]');
@@ -487,7 +526,10 @@
     const renderSheet = () => {
       subbar.innerHTML = '<span class="oc-name" id="oc-name">A1</span><span class="oc-fx">fx</span><input id="oc-fx" spellcheck="false">';
       let html = '<div class="oc-gridwrap"><table class="oc-grid"><thead><tr><th class="oc-corner"></th>';
-      for (let c = 0; c < COLS; c += 1) html += `<th data-col="${c}">${colName(c)}</th>`;
+      for (let c = 0; c < COLS; c += 1) {
+        const width = sheet.widths.get(c) || 84;
+        html += `<th data-col="${c}" style="min-width:${width}px;width:${width}px">${colName(c)}<span class="oc-col-resize" data-resize="${c}"></span></th>`;
+      }
       html += '</tr></thead><tbody>';
       for (let r = 0; r < ROWS; r += 1) {
         html += `<tr><th data-row="${r}">${r + 1}</th>`;
@@ -502,8 +544,12 @@
             style.u ? 'text-decoration:underline' : '',
           ].filter(Boolean).join(';');
           const cellValue = evalRef(r, c);
-          const cellClass = typeof cellValue === 'number' && !style.align ? ' class="num"' : '';
-          html += `<td data-r="${r}" data-c="${c}"${cellClass}${css ? ` style="${css}"` : ''}>${esc(displayOf(r, c))}</td>`;
+          const isNum = typeof cellValue === 'number';
+          const cellClass = isNum && !style.align ? ' class="num"' : '';
+          const bar = isNum && sheet.data.get(refOf(r, c)) && sheet.data.get(refOf(r, c)).bar
+            ? `;background-image:linear-gradient(90deg, rgba(61,90,254,.18) ${barWidth(r, c)}%, transparent ${barWidth(r, c)}%)`
+            : '';
+          html += `<td data-r="${r}" data-c="${c}"${cellClass}${css || bar ? ` style="${css}${bar}"` : ''}>${esc(displayOf(r, c))}</td>`;
         }
         html += '</tr>';
       }
@@ -546,6 +592,7 @@
       });
       grid.tabIndex = 0;
       grid.addEventListener('keydown', onGridKey);
+      bindColumnResize();
       updateStatus();
     };
 
@@ -937,6 +984,18 @@
         ['升序', () => sortRange(true)], ['降序', () => sortRange(false)],
         ['求和', () => insertFormula('SUM')], ['平均', () => insertFormula('AVERAGE')], ['计数', () => insertFormula('COUNT')],
         ['图表', () => openChartFromSelection()],
+        ['数据条', () => {
+          forSelection((r, c) => {
+            const ref = refOf(r, c);
+            const cell = sheet.data.get(ref);
+            if (!cell) return;
+            sheet.data.set(ref, { ...cell, bar: !cell.bar });
+          });
+          recompute();
+          markDirty();
+          renderSheetKeepFocus();
+        }],
+        ['冻结首行', () => { sheet.freeze = !sheet.freeze; renderSheetKeepFocus(); toast(sheet.freeze ? '已冻结首行' : '已取消冻结'); }],
         ['导入 CSV', importCsv], ['导出 CSV', exportCsv], ['清空选区', clearSelection],
       ],
       slides: [

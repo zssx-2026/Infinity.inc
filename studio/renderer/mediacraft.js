@@ -55,6 +55,12 @@
               <button id="mc-to-start" title="回到开头">⏮</button>
               <button id="mc-play">▶</button>
               <span class="mc-time" id="mc-time">00:00.00</span>
+              <select id="mc-speed" title="播放速度">
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2">2×</option>
+              </select>
               <input type="range" id="mc-seek" min="0" max="1000" value="0">
               <span class="mc-time" id="mc-duration">00:00.00</span>
               <button id="mc-frame">导出当前帧</button>
@@ -92,6 +98,7 @@
       playhead: 0,
       playing: false,
       zoom: 1,
+      speed: 1,
       duration: 30,
       history: [],
       future: [],
@@ -701,7 +708,7 @@
     let lastTick = 0;
     const loop = (now) => {
       if (!state.playing) return;
-      const delta = lastTick ? (now - lastTick) / 1000 : 0;
+      const delta = (lastTick ? (now - lastTick) / 1000 : 0) * (state.speed || 1);
       lastTick = now;
       state.playhead += delta;
       if (state.playhead >= timelineDuration()) { state.playhead = 0; }
@@ -718,6 +725,9 @@
       seek.value = String(Math.round((state.playhead / timelineDuration()) * 1000));
     };
 
+    host.querySelector('#mc-speed').addEventListener('change', (event) => {
+      state.speed = Number(event.target.value) || 1;
+    });
     host.querySelector('#mc-play').addEventListener('click', () => {
       state.playing = !state.playing;
       host.querySelector('#mc-play').textContent = state.playing ? '❚❚' : '▶';
