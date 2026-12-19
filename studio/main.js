@@ -6,6 +6,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const https = require('node:https');
+const http = require('node:http');
 
 let mainWindow = null;
 
@@ -138,6 +139,20 @@ ${command}
   });
   return { ok: true, id };
 });
+
+ipcMain.handle('debug:list', async (_event, spec = {}) => new Promise((resolve) => {
+  const port = Number(spec.port) || 9230;
+  const req = http.get({ hostname: '127.0.0.1', port, path: '/json/list', timeout: 4000 }, (res) => {
+    let data = '';
+    res.setEncoding('utf8');
+    res.on('data', (chunk) => { data += chunk; });
+    res.on('end', () => {
+      try { resolve({ ok: true, list: JSON.parse(data) }); } catch { resolve({ ok: false, list: [] }); }
+    });
+  });
+  req.on('error', (error) => resolve({ ok: false, list: [], error: String(error.message || error) }));
+  req.on('timeout', () => { req.destroy(); resolve({ ok: false, list: [] }); });
+}));
 
 ipcMain.handle('esx:request', async (_event, spec = {}) => new Promise((resolve) => {
   let url;

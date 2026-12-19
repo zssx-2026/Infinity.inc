@@ -912,3 +912,9 @@ button svg { vertical-align: -2px; }
 .oc-chart-types { display: flex; gap: 4px; }
 .oc-chart-types .oc-btn.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
 .oc-chart-canvas { display: block; border: 1px solid var(--line); border-radius: 6px; }
+
+/* 调试栏 */
+.cc-debugbar { display: flex; align-items: center; gap: 6px; padding: 4px 10px; background: var(--accent-soft); border-bottom: 1px solid var(--accent-border); font-size: 11.5px; color: var(--accent); }
+.cc-debug-state { font-weight: 600; }
+.cc-debug-stack { color: var(--text-3); font: 10.5px ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.cc-debugbar[hidden] { display: none !important; }

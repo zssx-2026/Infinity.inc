@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('studio', {
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   runProcess: (spec) => ipcRenderer.invoke('proc:run', spec),
   esxRequest: (spec) => ipcRenderer.invoke('esx:request', spec),
+  debugList: (spec) => ipcRenderer.invoke('debug:list', spec),
   stopProcess: (id) => ipcRenderer.invoke('proc:stop', id),
   onProcessOutput: (handler) => {
     const listener = (_event, payload) => handler(payload);

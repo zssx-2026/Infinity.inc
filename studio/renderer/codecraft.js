@@ -60,6 +60,15 @@
         <section class="edit-col">
           <div class="tabs" id="tabs"></div>
           <div class="crumbs" id="crumbs"></div>
+          <div class="cc-debugbar" id="cc-debugbar" hidden>
+            <span class="cc-debug-state" id="cc-debug-state">未启动</span>
+            <button class="mini" id="dbg-continue" title="继续 F5">继续</button>
+            <button class="mini" id="dbg-over" title="单步跳过 F10">单步</button>
+            <button class="mini" id="dbg-into" title="单步进入 F11">步入</button>
+            <button class="mini" id="dbg-out" title="跳出 Shift+F11">跳出</button>
+            <button class="mini" id="dbg-stop" title="停止调试">停止</button>
+            <span class="cc-debug-stack" id="cc-debug-stack"></span>
+          </div>
           <div class="cc-edit">
             <div class="cc-gutter" id="cc-gutter"></div>
             <div class="edit-host" id="edit-host">
@@ -518,6 +527,9 @@
       if (mod && event.shiftKey && lower === 'k') { event.preventDefault(); deleteLines(); return; }
       if (mod && lower === 'g') { event.preventDefault(); gotoLine(); return; }
       if (event.key === 'F12') { event.preventDefault(); gotoDefinition(); return; }
+      if (event.key === 'F5') { event.preventDefault(); startDebug(); return; }
+      if (event.key === 'F10' && debug.session) { event.preventDefault(); sendDebug('Debugger.stepOver').catch(() => null); return; }
+      if (event.key === 'F11' && debug.session) { event.preventDefault(); event.shiftKey ? sendDebug('Debugger.stepOut').catch(() => null) : sendDebug('Debugger.stepInto').catch(() => null); return; }
       if (event.key === 'F2') { event.preventDefault(); renameSymbol(); return; }
 
       if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
@@ -1330,6 +1342,135 @@
       toast('项目已保存');
     };
 
+    /* ---------- 调试（Node Inspector） ---------- */
+
+    const debug = { session: null, seq: 0, pending: new Map(), paused: false };
+
+    const debugLog = (text) => {
+      appendPanel(`${text}\n`);
+    };
+
+    const debugState = (text) => {
+      const el = host.querySelector('#cc-debug-state');
+      if (el) el.textContent = text;
+    };
+
+    const sendDebug = (method, params) => new Promise((resolve, reject) => {
+      const session = debug.session;
+      if (!session) { reject(new Error('没有调试会话')); return; }
+      const messageId = ++debug.seq;
+      debug.pending.set(messageId, { resolve, reject });
+      session.ws.send(JSON.stringify({ id: messageId, method, params: params || {} }));
+      setTimeout(() => {
+        if (debug.pending.has(messageId)) {
+          debug.pending.delete(messageId);
+          reject(new Error('调试请求超时'));
+        }
+      }, 8000);
+    });
+
+    const highlightDebugLine = (lineNumber) => {
+      const line = Math.max(0, (lineNumber || 1) - 1);
+      const offset = offsetOfLineCol(line, 0);
+      code.focus();
+      code.setSelectionRange(offset, offset);
+      code.scrollTop = Math.max(0, line * LINE_H - code.clientHeight / 2);
+      hl.scrollTop = code.scrollTop;
+      gutter.scrollTop = code.scrollTop;
+      updatePos();
+      paintDeco();
+      renderGutter();
+    };
+
+    const stopDebug = async (silent) => {
+      if (debug.session) {
+        try { debug.session.ws.close(); } catch { /* 忽略 */ }
+        const { procId } = debug.session;
+        debug.session = null;
+        if (procId) window.studio.stopProcess(procId).catch(() => null);
+      }
+      debug.paused = false;
+      host.querySelector('#cc-debugbar').hidden = true;
+      host.querySelector('#cc-debug-stack').textContent = '';
+      if (!silent) debugLog('[调试] 已停止');
+    };
+
+    const connectInspector = async (url) => {
+      const ws = new WebSocket(url);
+      await new Promise((resolve, reject) => {
+        ws.onopen = resolve;
+        ws.onerror = () => reject(new Error('无法连接调试器'));
+      });
+      debug.session = { ws, procId: debug.session ? debug.session.procId : null };
+      ws.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.id && debug.pending.has(message.id)) {
+          const entry = debug.pending.get(message.id);
+          debug.pending.delete(message.id);
+          if (message.error) entry.reject(new Error(message.error.message));
+          else entry.resolve(message.result);
+          return;
+        }
+        if (message.method === 'Debugger.paused') {
+          debug.paused = true;
+          const frame = message.params.callFrames[0];
+          const location = frame && frame.location ? frame.location : { lineNumber: 0 };
+          debugState(`已暂停 ${(frame && frame.functionName) || '(anonymous)'} · 行 ${(location.lineNumber || 0) + 1}`);
+          const stack = message.params.callFrames.slice(0, 6).map((item) => `${item.functionName || '(anonymous)'}:${item.location.lineNumber + 1}`).join(' ← ');
+          host.querySelector('#cc-debug-stack').textContent = stack;
+          debugLog(`[调试] 断在 ${baseName(activePath)}:${(location.lineNumber || 0) + 1}${stack ? ` · ${stack}` : ''}`);
+          if (activePath && location.lineNumber >= 0) highlightDebugLine(location.lineNumber + 1);
+        }
+        if (message.method === 'Debugger.resumed') {
+          debug.paused = false;
+          debugState('运行中');
+        }
+      };
+      await sendDebug('Runtime.enable');
+      await sendDebug('Debugger.enable');
+      host.querySelector('#cc-debugbar').hidden = false;
+      debugState('已连接');
+      debugLog('[调试] 已连接 Node Inspector');
+      await sendDebug('Runtime.runIfWaitingForDebugger');
+    };
+
+    const startDebug = async () => {
+      if (!activePath) { toast('先打开一个 JavaScript 文件', 'bad'); return; }
+      if (!/\.(js|mjs|cjs)$/i.test(activePath)) { toast('调试目前支持 JavaScript', 'bad'); return; }
+      await stopDebug(true);
+      const tab = tabs.find((item) => item.path === activePath);
+      if (tab && tab.dirty) await save(false);
+      const port = 9230 + Math.floor(Math.random() * 200);
+      host.querySelector('#cc-debugbar').hidden = false;
+      debugState(`启动 node --inspect-brk=:${port}`);
+      setPanel('output');
+      debugLog(`[调试] node --inspect-brk=${port} ${baseName(activePath)}`);
+      const quoted = activePath.includes(' ') ? `"${activePath}"` : activePath;
+      const result = await window.studio.runProcess({ command: `node --inspect-brk=${port} ${quoted}`, cwd: folderRoot || undefined });
+      if (!result || !result.ok) { debugState('启动失败'); return; }
+      debug.session = { ws: null, procId: result.id };
+      for (let attempt = 0; attempt < 60; attempt += 1) {
+        const info = await window.studio.debugList({ port });
+        if (info && info.ok && info.list && info.list.length && info.list[0].webSocketDebuggerUrl) {
+          try {
+            await connectInspector(info.list[0].webSocketDebuggerUrl);
+          } catch (error) {
+            debugState(`连接失败：${error.message}`);
+          }
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      debugState('调试端口未就绪');
+      toast('调试端口未就绪', 'bad');
+    };
+
+    host.querySelector('#dbg-continue').addEventListener('click', () => sendDebug('Debugger.resume').catch(() => null));
+    host.querySelector('#dbg-over').addEventListener('click', () => sendDebug('Debugger.stepOver').catch(() => null));
+    host.querySelector('#dbg-into').addEventListener('click', () => sendDebug('Debugger.stepInto').catch(() => null));
+    host.querySelector('#dbg-out').addEventListener('click', () => sendDebug('Debugger.stepOut').catch(() => null));
+    host.querySelector('#dbg-stop').addEventListener('click', () => stopDebug(false));
+
     /* ---------- 命令面板 ---------- */
     const palette = document.createElement('div');
     palette.className = 'palette';
@@ -1355,6 +1496,7 @@
       { label: '删除行', run: () => deleteLines() },
       { label: '复制行', run: () => duplicateLines() },
       { label: '运行当前文件', run: () => $('#cc-run').click() },
+      { label: '调试当前文件 (F5)', run: () => startDebug() },
       { label: '诊断当前文件', run: () => runDiagnostics(false) },
       { label: '查看问题面板', run: () => setPanel('problems') },
       { label: '大纲', run: () => showOutline() },
