@@ -301,7 +301,7 @@
               <button class="vm-btn" id="vm-off">关机</button>
               <button class="vm-btn" id="vm-suspend">挂起</button>
               <button class="vm-btn" id="vm-reset">重启</button>
-              ${isEsx ? '' : '<button class="vm-btn" id="vm-gui">控制台窗口</button><button class="vm-btn danger" id="vm-remove">移出列表</button>'}
+              ${isEsx ? '' : '<button class="vm-btn" id="vm-edit">编辑配置</button><button class="vm-btn" id="vm-gui">控制台窗口</button><button class="vm-btn danger" id="vm-remove">移出列表</button>'}
             </div>` : state.tab === 'snapshots' ? `
             <div class="vm-snap">
               <div class="vm-snap-bar">
@@ -336,6 +336,8 @@
         $('#vm-reset').addEventListener('click', () => (isEsx ? esxPower(vm.id, 'reset') : wsAction('reset')));
         const gui = $('#vm-gui');
         if (gui) gui.addEventListener('click', () => wsAction('gui'));
+        const edit = $('#vm-edit');
+        if (edit) edit.addEventListener('click', () => renderEditForm(vm));
         const remove = $('#vm-remove');
         if (remove) remove.addEventListener('click', () => {
           db.inventory = db.inventory.filter((item) => item.path !== vm.path);
@@ -490,6 +492,58 @@
         } else {
           log(`创建失败（${result.status}）：${String(result.body).slice(0, 160)}`);
         }
+      });
+    };
+
+    /* ------------------------------ Workstation 编辑配置 ------------------------------ */
+
+    const renderEditForm = async (vm) => {
+      let text = '';
+      try { text = await window.studio.readText(vm.path); } catch (error) { log(`读取 ${vm.path} 失败：${error.message || error}`); return; }
+      const readKey = (key) => {
+        const m = new RegExp('^\\s*' + key + '\\s*=\\s*"?([^"\\n]*)"?', 'm').exec(text);
+        return m ? m[1].trim() : '';
+      };
+      mainEl.innerHTML = `
+        <div class="vm-esx">
+          <h2>编辑虚拟机配置</h2>
+          <label class="vm-field"><span>显示名称</span><input id="edit-name" value="${readKey('displayName').replace(/"/g, '&quot;')}"></label>
+          <label class="vm-field"><span>内存 MB</span><input id="edit-mem" type="number" min="256" max="131072" step="256" value="${readKey('memsize') || 2048}"></label>
+          <label class="vm-field"><span>CPU 核数</span><input id="edit-cpu" type="number" min="1" max="32" value="${readKey('numvcpus') || 2}"></label>
+          <label class="vm-field"><span>固件</span><select id="edit-firmware">
+            <option value="efi"${readKey('firmware') === 'efi' ? ' selected' : ''}>EFI</option>
+            <option value="bios"${readKey('firmware') === 'bios' ? ' selected' : ''}>BIOS</option>
+          </select></label>
+          <label class="vm-field"><span>网络</span><select id="edit-net">
+            ${['nat', 'bridged', 'hostonly'].map((mode) => `<option value="${mode}"${readKey('ethernet0.connectionType') === mode ? ' selected' : ''}>${mode === 'nat' ? 'NAT' : mode === 'bridged' ? '桥接' : '仅主机'}</option>`).join('')}
+          </select></label>
+          <div class="vm-actions">
+            <button class="vm-btn primary" id="edit-save">保存到 .vmx</button>
+            <button class="vm-btn" id="edit-cancel">返回</button>
+          </div>
+          <p class="vm-hint">直接改写 <code>${vm.path}</code>。虚拟机需要处于关机状态，改动才会在下次启动生效。</p>
+        </div>`;
+      $('#edit-cancel').addEventListener('click', () => renderDetail());
+      $('#edit-save').addEventListener('click', async () => {
+        const setKey = (source, key, value) => {
+          const pattern = new RegExp('^\\s*' + key + '\\s*=\\s*.*$', 'm');
+          const line = key + ' = "' + value + '"';
+          if (pattern.test(source)) return source.replace(pattern, line);
+          return source.replace(/\n?$/, '\n') + line + '\n';
+        };
+        let next = text;
+        next = setKey(next, 'displayName', $('#edit-name').value.trim() || vm.name);
+        next = setKey(next, 'memsize', String(Math.max(256, Number($('#edit-mem').value) || 2048)));
+        next = setKey(next, 'numvcpus', String(Math.max(1, Number($('#edit-cpu').value) || 2)));
+        next = setKey(next, 'firmware', $('#edit-firmware').value);
+        next = setKey(next, 'ethernet0.connectionType', $('#edit-net').value);
+        await window.studio.writeText(vm.path, next);
+        const item = db.inventory.find((entry) => entry.path === vm.path);
+        if (item) item.name = $('#edit-name').value.trim() || item.name;
+        persist(db);
+        log(`已更新 ${vm.path}`);
+        await listWorkstation();
+        renderDetail();
       });
     };
 
