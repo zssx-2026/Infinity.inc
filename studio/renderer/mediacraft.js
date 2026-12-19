@@ -267,6 +267,8 @@
         <label class="mc-field"><span>缩放 ${Math.round(clip.scale * 100)}%</span><input type="range" id="f-scale" min="10" max="300" value="${Math.round(clip.scale * 100)}"></label>
         <label class="mc-field"><span>旋转 ${Math.round(clip.rotation)}°</span><input type="range" id="f-rot" min="-180" max="180" value="${Math.round(clip.rotation)}"></label>
         <label class="mc-field"><span>音量 ${Math.round(clip.volume * 100)}%</span><input type="range" id="f-vol" min="0" max="100" value="${Math.round(clip.volume * 100)}"></label>
+        ${clip.kind === 'audio' ? `<label class="mc-field"><span>音频淡入 ${(clip.audioFadeIn || 0).toFixed(2)}s</span><input type="range" id="f-audio-in" min="0" max="300" value="${Math.round((clip.audioFadeIn || 0) * 100)}"></label>
+        <label class="mc-field"><span>音频淡出 ${(clip.audioFadeOut || 0).toFixed(2)}s</span><input type="range" id="f-audio-out" min="0" max="300" value="${Math.round((clip.audioFadeOut || 0) * 100)}"></label>` : ''}
         ${clip.kind === 'text' ? `<label class="mc-field"><span>文字</span><input id="f-text" value="${(clip.text || '').replace(/"/g, '&quot;')}"></label>
           <label class="mc-field"><span>颜色</span><input type="color" id="f-color" value="${clip.color || '#ffffff'}"></label>
           <label class="mc-field"><span>字号 ${clip.size || 64}px</span><input type="range" id="f-size" min="16" max="180" value="${clip.size || 64}"></label>` : ''}
@@ -304,6 +306,16 @@
       bind('#f-scale', (event) => { clip.scale = Number(event.target.value) / 100; });
       bind('#f-rot', (event) => { clip.rotation = Number(event.target.value); });
       bind('#f-vol', (event) => { clip.volume = Number(event.target.value) / 100; });
+      bind('#f-audio-in', (event) => {
+        clip.audioFadeIn = Number(event.target.value) / 100;
+        event.target.parentElement.querySelector('span').textContent = '音频淡入 ' + clip.audioFadeIn.toFixed(2) + 's';
+        syncMedia();
+      });
+      bind('#f-audio-out', (event) => {
+        clip.audioFadeOut = Number(event.target.value) / 100;
+        event.target.parentElement.querySelector('span').textContent = '音频淡出 ' + clip.audioFadeOut.toFixed(2) + 's';
+        syncMedia();
+      });
       const easingEl = inspector.querySelector('#f-easing');
       if (easingEl) {
         easingEl.value = clip.easing || 'linear';
@@ -772,6 +784,17 @@
       ctx.restore();
     };
 
+    /* 音频淡入淡出：把片段的入点/出点包络算成 0..1 增益，播放与导出共用。 */
+    const audioGain = (clip, time) => {
+      const base = Math.max(0, Math.min(1, clip.volume == null ? 1 : clip.volume));
+      if (!clip.audioFadeIn && !clip.audioFadeOut) return base;
+      const local = time - clip.start;
+      const fadeIn = clip.audioFadeIn ? Math.min(1, Math.max(0, local / clip.audioFadeIn)) : 1;
+      const remaining = clip.duration - local;
+      const fadeOut = clip.audioFadeOut ? Math.min(1, Math.max(0, remaining / clip.audioFadeOut)) : 1;
+      return base * Math.min(fadeIn, fadeOut);
+    };
+
     const syncMedia = () => {
       for (const clip of state.clips) {
         if (clip.kind !== 'video' && clip.kind !== 'audio') continue;
@@ -781,7 +804,7 @@
         const inside = state.playhead >= clip.start && state.playhead < clip.start + clip.duration;
         if (inside) {
           if (Math.abs(element.currentTime - local) > 0.15) element.currentTime = Math.max(0, local);
-          element.volume = Math.max(0, Math.min(1, clip.volume == null ? 1 : clip.volume));
+          element.volume = audioGain(clip, state.playhead);
           if (state.playing && element.paused) element.play().catch(() => null);
           if (!state.playing && !element.paused) element.pause();
         } else if (!element.paused) {
