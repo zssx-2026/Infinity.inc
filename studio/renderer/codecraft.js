@@ -740,20 +740,20 @@
     };
 
     const gotoLine = () => {
-      const raw = window.prompt('跳转到行（可写 行:列）', String(pointOf(code.selectionStart, lineStartsOf(code.value)).line + 1));
-      if (!raw) return;
-      const [lineText, colText] = raw.split(':');
-      const line = Math.max(1, Number(lineText) || 1) - 1;
-      const col = Math.max(0, (Number(colText) || 1) - 1);
-      const offset = offsetOfLineCol(line, col);
-      code.focus();
-      code.setSelectionRange(offset, offset);
-      const target = offsetOfLineCol(line, 0);
-      code.scrollTop = Math.max(0, (line * LINE_H) - code.clientHeight / 2);
-      updatePos();
-      paintDeco();
-      renderGutter();
-      void target;
+      const current = pointOf(code.selectionStart, lineStartsOf(code.value)).line + 1;
+      askInput('跳转到行（可写 行:列）', String(current), (raw) => {
+        if (!raw) return;
+        const [lineText, colText] = raw.split(':');
+        const line = Math.max(1, Number(lineText) || 1) - 1;
+        const col = Math.max(0, (Number(colText) || 1) - 1);
+        const offset = offsetOfLineCol(line, col);
+        code.focus();
+        code.setSelectionRange(offset, offset);
+        code.scrollTop = Math.max(0, (line * LINE_H) - code.clientHeight / 2);
+        updatePos();
+        paintDeco();
+        renderGutter();
+      });
     };
 
     /* ---------- 查找 / 替换 ---------- */
@@ -1576,6 +1576,26 @@
       palInput.focus();
     };
 
+    const askInput = (placeholder, value, onSubmit) => {
+      palette.hidden = false;
+      palInput.value = value || '';
+      palInput.placeholder = placeholder;
+      palList.innerHTML = '';
+      palInput.oninput = null;
+      palInput.onkeydown = (event) => {
+        if (event.key === 'Escape') { palette.hidden = true; return; }
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          const text = palInput.value;
+          palette.hidden = true;
+          if (onSubmit) onSubmit(text);
+        }
+      };
+      palList.onclick = null;
+      palInput.focus();
+      palInput.select();
+    };
+
     const quickOpen = () => openPalette('commands');
     const quickFiles = () => openPalette('files');
 
@@ -1840,34 +1860,19 @@
     const renameSymbol = async () => {
       const target = identifyAt();
       if (!target) { toast('光标位置没有符号', 'bad'); return; }
-      const next = window.prompt(`重命名 ${target.word} 为`, target.word);
-      if (!next || next === target.word) return;
-      if (!/^[A-Za-z_$][\w$]*$/.test(next)) { toast('名称不合法', 'bad'); return; }
-      const matcher = new RegExp(`\\b${target.word.replace(/[$]/g, '\\$')}\\b`, 'g');
-      let count = 0;
-      pushHistory(true);
-      const updated = code.value.replace(matcher, () => { count += 1; return next; });
-      code.value = updated;
-      initialValue = updated;
-      markDirty();
-      fullRepaint();
-      const wholeWorkspace = window.confirm(`当前文件替换 ${count} 处。\n「确定」= 同时改整个工作区；「取消」= 只改当前文件。`);
-      if (!wholeWorkspace) { toast(`已重命名 ${count} 处`); return; }
-      const files = await buildIndex(false);
-      let changed = 0;
-      for (const file of files) {
-        if (file.path === activePath) continue;
-        matcher.lastIndex = 0;
-        if (!matcher.test(file.content)) continue;
-        matcher.lastIndex = 0;
-        const rewritten = file.content.replace(matcher, next);
-        await window.studio.writeText(file.path, rewritten);
-        const tab = tabs.find((item) => item.path === file.path);
-        if (tab) tab.content = rewritten;
-        changed += 1;
-      }
-      workspaceIndex = null;
-      toast(`已重命名 ${count} 处，另涉及 ${changed} 个文件`);
+      askInput(`重命名 ${target.word} 为`, target.word, (next) => {
+        if (!next || next === target.word) return;
+        if (!/^[A-Za-z_$][\w$]*$/.test(next)) { toast('名称不合法', 'bad'); return; }
+        const matcher = new RegExp(`\b${target.word.replace(/[$]/g, '\$')}\b`, 'g');
+        let count = 0;
+        pushHistory(true);
+        const updated = code.value.replace(matcher, () => { count += 1; return next; });
+        code.value = updated;
+        initialValue = updated;
+        markDirty();
+        fullRepaint();
+        toast(`已重命名 ${count} 处`);
+      });
     };
 
     const showScm = async () => {

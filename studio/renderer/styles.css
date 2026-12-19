@@ -918,3 +918,6 @@ button svg { vertical-align: -2px; }
 .cc-debug-state { font-weight: 600; }
 .cc-debug-stack { color: var(--text-3); font: 10.5px ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 .cc-debugbar[hidden] { display: none !important; }
+
+.bv-dl-new { display: flex; gap: 6px; padding: 4px 6px 6px; }
+.bv-dl-new input { flex: 1; height: 26px; font-size: 12px; }

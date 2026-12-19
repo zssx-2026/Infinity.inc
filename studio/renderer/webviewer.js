@@ -303,7 +303,10 @@
 
     const paintShelf = () => {
       shelf.hidden = false;
-      shelfBody.innerHTML = downloads.length ? downloads.map((task, index) => `
+      shelfBody.innerHTML = `<div class="bv-dl-new">
+        <input id="bv-dl-url" placeholder="粘贴下载地址后回车" spellcheck="false">
+        <button class="bv-mini" id="bv-dl-go">下载</button>
+      </div>` + (downloads.length ? downloads.map((task, index) => `
         <div class="bv-dl">
           <div class="bv-dl-main">
             <div class="bv-dl-name">${escapeHtml(task.name)}</div>
@@ -316,7 +319,17 @@
             ${task.state === 'running' || task.state === 'paused' ? `<button class="bv-mini" data-cancel="${index}">取消</button>` : ''}
             ${task.path ? `<button class="bv-mini" data-open="${index}">打开目录</button>` : ''}
           </div>
-        </div>`).join('') : '<div class="bv-empty">还没有下载</div>';
+        </div>`).join('') : '<div class="bv-empty">还没有下载</div>');
+      const urlInput = shelfBody.querySelector('#bv-dl-url');
+      const goBtn = shelfBody.querySelector('#bv-dl-go');
+      const submit = () => {
+        const value = urlInput.value.trim();
+        if (!value) return;
+        urlInput.value = '';
+        startDownload(value);
+      };
+      if (goBtn) goBtn.addEventListener('click', submit);
+      if (urlInput) urlInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); submit(); } });
       shelfBody.querySelectorAll('[data-pause]').forEach((node) => node.addEventListener('click', () => {
         const task = downloads[Number(node.dataset.pause)];
         if (task && task.controller) { task.state = 'paused'; task.controller.abort(); }
@@ -504,8 +517,9 @@
       if (action === 'history' || action === 'bookmarks' || action === 'settings') openOverlay(action);
       if (action === 'downloads') paintShelf();
       if (action === 'download-url') {
-        const url = window.prompt('下载地址', '');
-        if (url) { paintShelf(); startDownload(url.trim()); }
+        paintShelf();
+        const input = host.querySelector('#bv-dl-url');
+        if (input) { input.focus(); input.select(); }
       }
       if (action === 'zoom-in' && tab) applyZoom(tab.zoom + 0.1);
       if (action === 'zoom-out' && tab) applyZoom(tab.zoom - 0.1);
