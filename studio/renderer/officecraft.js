@@ -612,6 +612,63 @@
       const nameEl = host.querySelector('#oc-name');
       if (nameEl) nameEl.textContent = rangeText();
       updateStatus();
+      placeFillHandle();
+    };
+
+    const placeFillHandle = () => {
+      if (!grid) return;
+      const wrap = surface.querySelector('.oc-gridwrap');
+      const corner = grid.querySelector(`td[data-r="${Math.max(sheet.anchor.r, sheet.focus.r)}"][data-c="${Math.max(sheet.anchor.c, sheet.focus.c)}"]`);
+      if (!wrap || !corner) return;
+      let handle = wrap.querySelector('.oc-fill');
+      if (!handle) {
+        handle = document.createElement('div');
+        handle.className = 'oc-fill';
+        wrap.appendChild(handle);
+        bindFillDrag(handle);
+      }
+      handle.style.left = `${corner.offsetLeft + corner.offsetWidth + wrap.scrollLeft - 4}px`;
+      handle.style.top = `${corner.offsetTop + corner.offsetHeight + wrap.scrollTop - 4}px`;
+      handle.style.display = 'block';
+    };
+
+    const bindFillDrag = (handle) => {
+      handle.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
+        const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+        const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
+        const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+        let targetR = r1;
+        let targetC = c1;
+        const preview = () => {
+          grid.querySelectorAll('td.fill-ghost').forEach((cell) => cell.classList.remove('fill-ghost'));
+          for (let r = r0; r <= Math.max(targetR, r1); r += 1) {
+            for (let c = c0; c <= Math.max(targetC, c1); c += 1) {
+              const cell = grid.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+              if (cell && (r > r1 || c > c1)) cell.classList.add('fill-ghost');
+            }
+          }
+        };
+        const onMove = (moveEvent) => {
+          const cell = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY);
+          const td = cell && cell.closest ? cell.closest('td[data-r]') : null;
+          if (!td) return;
+          targetR = Math.max(r1, Number(td.dataset.r));
+          targetC = Math.max(c1, Number(td.dataset.c));
+          preview();
+        };
+        const onUp = () => {
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+          grid.querySelectorAll('td.fill-ghost').forEach((cell) => cell.classList.remove('fill-ghost'));
+          if (targetR === r1 && targetC === c1) return;
+          fillSeries(r0, r1, c0, c1, targetR, targetC);
+        };
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+      });
     };
 
     const updateStatus = () => {
@@ -629,6 +686,68 @@
         }
       }
       status.textContent = `${rangeText()} · 计数 ${count} · 求和 ${Math.round(sum * 1e6) / 1e6} · 平均 ${count ? Math.round((sum / count) * 1e6) / 1e6 : 0}`;
+    };
+
+    const shiftFormula = (raw, dr, dc) => {
+      if (!String(raw).trim().startsWith('=')) return raw;
+      return String(raw).replace(/(\$?)([A-Z]{1,2})(\$?)(\d{1,4})/g, (match, colLock, colRaw, rowLock, rowRaw) => {
+        const colIndex = [...colRaw].reduce((acc, ch) => acc * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
+        const rowIndex = Number(rowRaw) - 1;
+        const nextCol = colLock ? colIndex : colIndex + dc;
+        const nextRow = rowLock ? rowIndex : rowIndex + dr;
+        if (nextCol < 0 || nextRow < 0 || nextCol >= COLS || nextRow >= ROWS) return '#REF!';
+        return `${colLock}${colName(nextCol)}${rowLock}${nextRow + 1}`;
+      });
+    };
+
+    const numericSeries = (values) => {
+      const nums = values.map((value) => (String(value).trim() !== '' && !String(value).startsWith('=') && !Number.isNaN(Number(value)) ? Number(value) : null));
+      const filled = nums.filter((value) => value !== null);
+      if (filled.length < 2) return null;
+      const a = filled[filled.length - 2];
+      const b = filled[filled.length - 1];
+      return b - a;
+    };
+
+    const fillSeries = (r0, r1, c0, c1, targetR1, targetC1) => {
+      const colFill = targetC1 > c1;
+      const rowFill = targetR1 > r1;
+      if (colFill) {
+        const pattern = [];
+        for (let r = r0; r <= r1; r += 1) pattern.push(rawOf(r, c1));
+        const step = numericSeries(pattern);
+        for (let c = c1 + 1; c <= targetC1; c += 1) {
+          for (let r = r0; r <= Math.max(r1, targetR1); r += 1) {
+            const offset = c - c1;
+            const baseRaw = rawOf(r, c0 + ((offset - 1) % Math.max(1, c1 - c0 + 1)));
+            const sourceRaw = rawOf(r0 + ((r - r0) % Math.max(1, r1 - r0 + 1)), c1);
+            if (String(baseRaw).trim().startsWith('=')) setCell(r, c, shiftFormula(baseRaw, 0, offset));
+            else if (step !== null && sourceRaw !== '' && !Number.isNaN(Number(sourceRaw))) setCell(r, c, String(Number(sourceRaw) + step * offset));
+            else setCell(r, c, sourceRaw === '' ? '' : sourceRaw);
+          }
+        }
+      }
+      if (rowFill) {
+        const pattern = [];
+        for (let c = c0; c <= c1; c += 1) pattern.push(rawOf(r1, c));
+        const step = numericSeries(pattern);
+        for (let r = r1 + 1; r <= targetR1; r += 1) {
+          for (let c = c0; c <= Math.max(c1, targetC1); c += 1) {
+            const offset = r - r1;
+            const sourceCol = c0 + ((offset - 1) % Math.max(1, c1 - c0 + 1));
+            const sourceRaw = rawOf(r1, c0 + ((c - c0) % Math.max(1, c1 - c0 + 1)));
+            const baseRaw = rawOf(r1, sourceCol);
+            if (String(baseRaw).trim().startsWith('=')) setCell(r, c, shiftFormula(baseRaw, offset, 0));
+            else if (step !== null && sourceRaw !== '' && !Number.isNaN(Number(sourceRaw))) setCell(r, c, String(Number(sourceRaw) + step * offset));
+            else setCell(r, c, sourceRaw === '' ? '' : sourceRaw);
+          }
+        }
+      }
+      markDirty();
+      refreshValues();
+      sheet.focus = { r: Math.max(targetR1, r1), c: Math.max(targetC1, c1) };
+      refreshValues();
+      paintSelection();
     };
 
     const setCell = (r, c, raw) => {

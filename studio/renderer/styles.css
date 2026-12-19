@@ -450,7 +450,9 @@ button.primary:hover { background: var(--accent-hover); }
 .oc-name { font: 11.5px ui-monospace, monospace; min-width: 54px; color: var(--text-2); }
 .oc-fx { font-style: italic; color: var(--text-3); font-size: 12px; }
 .oc-subbar input { flex: 1; height: 24px; font: 12.5px ui-monospace, monospace; }
-.oc-gridwrap { padding: 0; }
+.oc-gridwrap { padding: 0; position: relative; }
+.oc-fill { position: absolute; width: 7px; height: 7px; background: var(--accent); border: 1px solid var(--layer); border-radius: 1px; cursor: crosshair; z-index: 4; }
+.oc-grid td.fill-ghost { background: var(--accent-soft); outline: 1px dashed var(--accent-border); outline-offset: -1px; }
 .oc-grid { border-collapse: collapse; font: 12.5px ui-monospace, monospace; table-layout: fixed; }
 .oc-grid th { background: var(--layer-2); color: var(--text-3); font-weight: 500; font-size: 11px; border: 1px solid var(--line); padding: 2px 4px; position: sticky; top: 0; z-index: 2; }
 .oc-grid tbody th { position: sticky; left: 0; z-index: 1; background: var(--layer-2); }
