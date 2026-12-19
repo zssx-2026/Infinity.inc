@@ -1,5 +1,25 @@
 # Infinity 工作进度（2026-12-13 续跑记录）
 
+## 快照 2026-12-19 · 补齐"待办清单"里的每一项，并加上真实验证闸门
+
+这一轮不再新增占位，只把此前挂在"未完成"里的条目逐条做实，并给出可复现的验证方式。
+
+- **OfficeCraft 填充柄**：选区右下角真实出现填充柄，拖拽时预览虚线框；松手按列/行计算序列——纯数字走等差（识别最后两值步长），公式走相对引用平移（`$` 锁定、越界变 `#REF!`），文本按周期复制。新增 `shiftFormula / numericSeries / fillSeries`。单元格同时支持按下拖拽框选。
+- **OfficeCraft 图表**：从单系列三类型扩到多系列七类型（柱状 / 堆积 / 折线 / 面积 / 饼图 / 环形 / 散点），自动识别选区表头（首行文字→系列名、首列文字→分类标签），带图例、刻度轴、拥挤时 30° 旋转标签，PNG 导出沿用同一画布。
+- **CodeCraft 源代码管理**：从"只能提交全部"改为真实的暂存区模型——已暂存 / 更改 两组分列，`git add -- <path>` 与 `git restore --staged -- <path>` 逐文件切换，点击行展示 `git diff --cached` 与 `git diff` 两段差异，提交时优先提交已暂存内容，新增推送按钮（输出进输出面板）。
+- **CodeCraft 大纲与引用**：大纲支持过滤、符号计数、当前符号高亮（按光标行匹配）；新增 `Shift+F12` 查找所有引用，按文件分组列出命中行，点击跳转，附带重扫按钮。
+- **MediaCraft 转场预设库**：11 种转场（淡化 / 溶解 / 四向擦除 / 左右滑入 / 放大缩小进入 / 百叶窗）在预览与 WebM 导出共用的 `drawFrame` 里生效，时长可调，字幕同样支持；关键帧新增缓入 / 缓出 / 缓入缓出 / 保持四种插值。
+- **PaintCraft 变换与图像调整**：水平/垂直翻转、顺/逆时针 90°（旋转同时交换画布尺寸并重建所有图层画布）、亮度/对比度/饱和度/色相实时预览与应用。
+- **VMCraft 新建 Workstation 虚拟机**：真实走 `mkdir` → `vmware-vdiskmanager -c -s <GB>GB -a lsilogic -t 0` 建盘 → 生成 `.vmx`（EFI、e1000e NAT、lsilogic、共享文件夹上限）→ 写入本机清单并可立即启动；找不到 vdiskmanager 时降级为无磁盘虚拟机并在日志里说明。
+- **WebViewer 下载引擎**：把下载逻辑抽成 `renderer/download-engine.js`（浏览器与 Node 共用），支持 Range 续传、暂停恢复、服务器不支持 Range 时自动回退重下。新增 `studio/test/download-resume.mjs`：本地 HTTP 服务故意在半途断流，续传后 2,097,929 字节 SHA-256 与源文件一致（实测输出：`中断于 614400 字节，Range 续传后 2097929 字节，SHA-256 一致`）。
+- **命令面板**：`Ctrl+K` / `Ctrl+Shift+P` 打开全局命令面板，覆盖打开各组件、新建项目、切换主题、分屏，以及从组件真实按钮注册的操作（诊断、运行、导出 WebM、导出 PNG、保存表格…）。
+- **静态闸门**：新增 `studio/test/static-check.mjs`，检查 11 个渲染文件语法、`alert/confirm/prompt/dialog.show*` 零出现、`index.html` 脚本引用存在、每个组件挂载函数已定义。`npm test` 串联两项检查，当前全绿。
+- **分发管道**：新增 `studio/build.mjs`，复用本机 Electron 运行时（无网络依赖）打出 `studio/release/Infinity Studio/Infinity Studio.exe`（270 MB）与 `InfinityStudio-win32-x64.zip`（110 MB）；`npm run dist` 一条命令复现。
+
+> 记录人：Infinity Main（EasyAgent 项目内的 Agent 身份，`agt_965305b8dcc7`）
+> 工作目录：`D:\dev\DeepSeekHarnessWorkspace\Infinity.inc`
+> 远端：Gitee `zssx2026/Infinity.inc`（`a59543f`）；GitHub 同一提交待推（API 限流 02:29Z 解除后补推）
+
 ## 快照 2026-12-17 · MediaCraft 音视频与组件中心
 
 - **MediaCraft**：音频片段自动落 A1 轨并在导入时用 `decodeAudioData` 解出峰值数组，时间线按片段入点/时长绘制真实波形；播放引擎把音频元素纳入同步（seek/播放/暂停/音量），视频取消静音；每片段新增淡入/淡出（参与合成 alpha，字幕同样生效）；SRT 字幕真实解析生成 v2 字幕片段并可导出合法 SRT；导出 WebM 时把音频元素接入 `MediaStreamDestination` 与画布流混录；新增「打开项目」（.is-mcp）与媒体池/预览区拖放导入。
