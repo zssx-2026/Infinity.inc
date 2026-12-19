@@ -270,13 +270,21 @@
         ${clip.kind === 'text' ? `<label class="mc-field"><span>文字</span><input id="f-text" value="${(clip.text || '').replace(/"/g, '&quot;')}"></label>
           <label class="mc-field"><span>颜色</span><input type="color" id="f-color" value="${clip.color || '#ffffff'}"></label>
           <label class="mc-field"><span>字号 ${clip.size || 64}px</span><input type="range" id="f-size" min="16" max="180" value="${clip.size || 64}"></label>` : ''}
-        <label class="mc-field"><span>转场</span><select id="f-transition">
-          <option value="0">无</option>
-          <option value="0.3">淡化 0.3s</option>
-          <option value="0.5">淡化 0.5s</option>
-          <option value="1">淡化 1s</option>
-          <option value="1.5">淡化 1.5s</option>
+        <label class="mc-field"><span>转场类型</span><select id="f-transition">
+          <option value="none">无</option>
+          <option value="fade">淡化</option>
+          <option value="dissolve">溶解</option>
+          <option value="wipe-left">从左擦除</option>
+          <option value="wipe-right">从右擦除</option>
+          <option value="wipe-up">从下擦除</option>
+          <option value="wipe-down">从上擦除</option>
+          <option value="slide-left">左滑入</option>
+          <option value="slide-right">右滑入</option>
+          <option value="zoom-in">放大进入</option>
+          <option value="zoom-out">缩小进入</option>
+          <option value="blinds">百叶窗</option>
         </select></label>
+        <label class="mc-field"><span>转场时长 ${(clip.transitionDur || 0.4).toFixed(2)}s</span><input type="range" id="f-transition-dur" min="3" max="200" value="${Math.round((clip.transitionDur || 0.4) * 100)}"></label>
         <label class="mc-field"><span>淡入 ${(clip.fadeIn || 0).toFixed(2)}s</span><input type="range" id="f-fade-in" min="0" max="300" value="${Math.round((clip.fadeIn || 0) * 100)}"></label>
         <label class="mc-field"><span>淡出 ${(clip.fadeOut || 0).toFixed(2)}s</span><input type="range" id="f-fade-out" min="0" max="300" value="${Math.round((clip.fadeOut || 0) * 100)}"></label>
         <div class="mc-insp-actions"><button id="f-key">打关键帧</button><button id="f-key-clear">清除</button><span class="mc-insp-sub" id="f-keys">${(clip.keys || []).length} 个关键帧</span></div>
@@ -291,16 +299,20 @@
       bind('#f-vol', (event) => { clip.volume = Number(event.target.value) / 100; });
       const transitionEl = inspector.querySelector('#f-transition');
       if (transitionEl) {
-        transitionEl.value = String(clip.fadeIn || 0);
+        transitionEl.value = clip.transition || 'none';
         transitionEl.addEventListener('change', (event) => {
-          const value = Number(event.target.value) || 0;
-          clip.fadeIn = value;
-          clip.fadeOut = value;
-          paintInspector();
+          clip.transition = event.target.value;
+          if (clip.transition !== 'none' && !clip.transitionDur) clip.transitionDur = 0.4;
+          if (clip.transition !== 'none' && !clip.fadeIn) { clip.fadeIn = clip.transitionDur; clip.fadeOut = clip.transitionDur; }
           drawFrame();
-          toast(value ? `已应用 ${value}s 淡化转场` : '已移除转场');
+          toast(clip.transition === 'none' ? '已移除转场' : `已应用${transitionLabel(clip.transition)} · ${clip.transitionDur.toFixed(2)}s`);
         });
       }
+      bind('#f-transition-dur', (event) => {
+        clip.transitionDur = Number(event.target.value) / 100;
+        event.target.parentElement.querySelector('span').textContent = `转场时长 ${clip.transitionDur.toFixed(2)}s`;
+        drawFrame();
+      });
       bind('#f-fade-in', (event) => {
         clip.fadeIn = Number(event.target.value) / 100;
         event.target.parentElement.querySelector('span').textContent = `淡入 ${clip.fadeIn.toFixed(2)}s`;
@@ -640,6 +652,48 @@
       return keys[keys.length - 1];
     };
 
+    const TRANSITION_LABELS = {
+      none: '无', fade: '淡化', dissolve: '溶解', 'wipe-left': '左擦除', 'wipe-right': '右擦除',
+      'wipe-up': '下擦除', 'wipe-down': '上擦除', 'slide-left': '左滑入', 'slide-right': '右滑入',
+      'zoom-in': '放大进入', 'zoom-out': '缩小进入', blinds: '百叶窗',
+    };
+    const transitionLabel = (kind) => TRANSITION_LABELS[kind] || kind;
+
+    const transitionProgress = (layer, local) => {
+      const kind = layer.transition && layer.transition !== 'none' ? layer.transition : null;
+      if (!kind) return { kind: null, progress: 1, exit: false };
+      const dur = Math.max(0.05, layer.transitionDur || 0.4);
+      if (local < dur) return { kind, progress: Math.max(0, local / dur), exit: false };
+      const remaining = layer.duration - local;
+      if (remaining < dur) return { kind, progress: Math.max(0, remaining / dur), exit: true };
+      return { kind: null, progress: 1, exit: false };
+    };
+
+    const applyTransition = (context, kind, progress, width, height) => {
+      const p = Math.max(0, Math.min(1, progress));
+      if (kind === 'fade' || kind === 'dissolve') {
+        context.globalAlpha *= p;
+        return;
+      }
+      if (kind === 'wipe-left') { context.beginPath(); context.rect(0, 0, width * p, height); context.clip(); return; }
+      if (kind === 'wipe-right') { context.beginPath(); context.rect(width * (1 - p), 0, width * p, height); context.clip(); return; }
+      if (kind === 'wipe-down') { context.beginPath(); context.rect(0, 0, width, height * p); context.clip(); return; }
+      if (kind === 'wipe-up') { context.beginPath(); context.rect(0, height * (1 - p), width, height * p); context.clip(); return; }
+      if (kind === 'slide-left') { context.translate(-width * (1 - p), 0); return; }
+      if (kind === 'slide-right') { context.translate(width * (1 - p), 0); return; }
+      if (kind === 'zoom-in') { context.globalAlpha *= p; const factor = 0.7 + 0.3 * p; context.translate(width / 2, height / 2); context.scale(factor, factor); context.translate(-width / 2, -height / 2); return; }
+      if (kind === 'zoom-out') { context.globalAlpha *= p; const factor = 1.3 - 0.3 * p; context.translate(width / 2, height / 2); context.scale(factor, factor); context.translate(-width / 2, -height / 2); return; }
+      if (kind === 'blinds') {
+        context.beginPath();
+        const bands = 10;
+        const bandHeight = height / bands;
+        for (let index = 0; index < bands; index += 1) {
+          context.rect(0, index * bandHeight, width, bandHeight * p);
+        }
+        context.clip();
+      }
+    };
+
     const drawFrame = () => {
       ctx.save();
       ctx.fillStyle = '#000';
@@ -656,8 +710,10 @@
           const scaleValue = keyed ? keyed.scale : layer.scale;
           const offsetX = keyed ? keyed.x : layer.x;
           const offsetY = keyed ? keyed.y : layer.y;
+          const transition = transitionProgress(layer, local);
           ctx.save();
           ctx.globalAlpha = opacity * Math.max(0, Math.min(1, fadeIn, fadeOut));
+          applyTransition(ctx, transition.kind, transition.progress, canvas.width, canvas.height);
           ctx.filter = layer.filter && layer.filter !== 'none' ? layer.filter : 'none';
           const scale = scaleValue;
           ctx.translate(canvas.width / 2 + offsetX, canvas.height / 2 + offsetY);
@@ -675,8 +731,10 @@
           const fi = clip.fadeIn ? Math.min(1, localText / clip.fadeIn) : 1;
           const fo = clip.fadeOut ? Math.min(1, (clip.duration - localText) / clip.fadeOut) : 1;
           const keyedText = keysAt(clip, state.playhead);
+          const textTransition = transitionProgress(clip, localText);
           ctx.save();
           ctx.globalAlpha = (keyedText ? keyedText.opacity : clip.opacity) * Math.max(0, Math.min(1, fi, fo));
+          applyTransition(ctx, textTransition.kind, textTransition.progress, canvas.width, canvas.height);
           ctx.fillStyle = clip.color || '#fff';
           ctx.font = `${Math.max(8, (clip.size || 64) * (keyedText ? keyedText.scale : clip.scale || 1))}px "Microsoft YaHei UI", sans-serif`;
           ctx.textAlign = 'center';
