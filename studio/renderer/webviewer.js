@@ -507,12 +507,52 @@
         return;
       }
       const items = readList(kind === 'history' ? HISTORY_KEY : BOOKMARK_KEY);
-      overlayBody.innerHTML = items.length
-        ? items.map((item, index) => `<div class="bv-row" data-url="${escapeHtml(item.url)}">
-            <div class="bv-row-main"><div class="bv-row-title">${escapeHtml(item.title || item.url)}</div><div class="bv-row-url">${escapeHtml(item.url)}</div></div>
-            <button class="bv-mini" data-del="${index}">删除</button>
-          </div>`).join('')
-        : '<div class="bv-empty">这里还是空的</div>';
+      const dayKey = (time) => {
+        const date = new Date(time || Date.now());
+        const today = new Date();
+        const sameDay = date.toDateString() === today.toDateString();
+        const yesterday = new Date(today.getTime() - 86400000).toDateString();
+        if (sameDay) return '今天';
+        if (date.toDateString() === yesterday) return '昨天';
+        return `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
+      };
+      let filter = '';
+      const paintRows = () => {
+        const visible = items
+          .map((item, index) => ({ item, index }))
+          .filter(({ item }) => !filter || `${item.title || ''} ${item.url}`.toLowerCase().includes(filter.toLowerCase()));
+        let lastGroup = '';
+        overlayBody.innerHTML = visible.length
+          ? visible.map(({ item, index }) => {
+            const group = kind === 'history' ? dayKey(item.at) : '';
+            const header = group && group !== lastGroup ? `<div class="bv-group">${group}</div>` : '';
+            lastGroup = group || lastGroup;
+            return `${header}<div class="bv-row" data-url="${escapeHtml(item.url)}">
+              <div class="bv-row-main"><div class="bv-row-title">${escapeHtml(item.title || item.url)}</div><div class="bv-row-url">${escapeHtml(item.url)}</div></div>
+              <button class="bv-mini" data-del="${index}">删除</button>
+            </div>`;
+          }).join('')
+          : '<div class="bv-empty">没有匹配的记录</div>';
+        overlayBody.querySelectorAll('[data-url]').forEach((node) => node.addEventListener('click', (event) => {
+          if (event.target.dataset.del !== undefined) return;
+          overlay.hidden = true;
+          navigate(node.dataset.url);
+        }));
+        overlayBody.querySelectorAll('[data-del]').forEach((node) => node.addEventListener('click', (event) => {
+          event.stopPropagation();
+          items.splice(Number(node.dataset.del), 1);
+          writeList(kind === 'history' ? HISTORY_KEY : BOOKMARK_KEY, items);
+          openOverlay(kind);
+        }));
+      };
+      if (kind === 'history') {
+        const search = document.createElement('input');
+        search.className = 'bv-overlay-search';
+        search.placeholder = '筛选历史记录';
+        search.addEventListener('input', () => { filter = search.value; paintRows(); });
+        overlayBody.appendChild(search);
+      }
+      paintRows();
       overlayBody.querySelectorAll('[data-url]').forEach((node) => node.addEventListener('click', (event) => {
         if (event.target.dataset.del !== undefined) return;
         overlay.hidden = true;

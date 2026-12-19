@@ -1358,6 +1358,7 @@
         tab.dirty = false;
       }
       renderTabs(); renderCrumbs(); setLanguage();
+      saveTabSession();
       if (folderRoot) treeCache = await window.studio.listTree(folderRoot, 5);
       toast('已保存');
       runDiagnostics(true);
@@ -1997,10 +1998,23 @@
           <input id="scm-msg" placeholder="提交信息">
           <button id="scm-commit">提交全部</button>
         </div>`;
-      sideBody.querySelectorAll('[data-idx]').forEach((node) => node.addEventListener('click', () => {
+      sideBody.querySelectorAll('[data-idx]').forEach((node) => node.addEventListener('click', async () => {
         const row = rows[Number(node.dataset.idx)];
         const full = `${folderRoot}\\${row.path.replace(/\//g, '\\')}`;
-        openFile(full);
+        await openFile(full);
+        const diff = await runCapture(`git diff -- "${row.path}"`, folderRoot);
+        if (!diff.out.trim()) {
+          const staged = await runCapture(`git diff --cached -- "${row.path}"`, folderRoot);
+          setPanel('output');
+          appendPanel(`\n$ git diff --cached -- ${row.path}\n${staged.out.trim() || '（无差异：新文件或已暂存为空）'}\n`);
+          return;
+        }
+        setPanel('output');
+        appendPanel(`\n$ git diff -- ${row.path}\n`);
+        diff.out.replace(/\r/g, '').split('\n').forEach((line) => {
+          if (line.startsWith('+') && !line.startsWith('+++')) appendPanel(`${line}\n`);
+          else if (line.startsWith('-') && !line.startsWith('---')) appendPanel(`${line}\n`);
+        });
       }));
       sideBody.querySelector('#scm-commit').addEventListener('click', async () => {
         const msg = sideBody.querySelector('#scm-msg').value.trim();
@@ -2039,6 +2053,27 @@
       toast(marks.has(line) ? `断点 line ${line + 1}` : `取消断点 line ${line + 1}`);
     });
 
+    const TABS_KEY = 'studio.cc.tabs';
+    const saveTabSession = () => {
+      if (!activePath) return;
+      const dir = activePath.replace(/[\\/][^\\/]*$/, '');
+      try {
+        localStorage.setItem(TABS_KEY, JSON.stringify({ dir, paths: tabs.map((tab) => tab.path).slice(0, 20) }));
+      } catch { /* 忽略 */ }
+    };
+    const restoreTabSession = async () => {
+      let data = null;
+      try { data = JSON.parse(localStorage.getItem(TABS_KEY) || 'null'); } catch { data = null; }
+      if (!data || !Array.isArray(data.paths) || !data.paths.length) return;
+      setPanel('output');
+      appendPanel(`[session] 恢复 ${data.paths.length} 个标签页…\n`);
+      for (const filePath of data.paths) {
+        try { await openFile(filePath); } catch { /* 跳过已不存在的文件 */ }
+      }
+      if (tabs.length) activate(tabs[0].path);
+    };
+    window.addEventListener('beforeunload', saveTabSession);
+
     /* ---------- 拖放打开 ---------- */
     host.addEventListener('dragover', (event) => event.preventDefault());
     host.addEventListener('drop', async (event) => {
@@ -2053,6 +2088,7 @@
     fullRepaint();
     setEmptyState();
     setPanel('terminal');
+    restoreTabSession();
     renderProblems();
     showExplorer();
     if (window.studio && window.studio.onOpenPath) {
