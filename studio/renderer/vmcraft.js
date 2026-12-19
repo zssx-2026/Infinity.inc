@@ -417,8 +417,16 @@
         const result = await run(vmrun(`listSharedFolders "${vm.path}"`));
         const rows = result.out.replace(/\r/g, '').split('\n').map((line) => line.trim()).filter((line) => line && !/^Shared folders:/i.test(line));
         list.innerHTML = rows.length
-          ? rows.map((row) => `<div class="vm-shared-row"><span class="vm-shared-name">${row.split(/\s+/)[0]}</span><span class="vm-shared-path">${row.split(/\s+/).slice(1).join(' ')}</span></div>`).join('')
+          ? rows.map((row) => {
+            const shareName = row.split(/\s+/)[0].replace(/^\/shared\//, '').replace(/^\//, '');
+            return `<div class="vm-shared-row"><span class="vm-shared-name">${shareName}</span><span class="vm-shared-path">${row.split(/\s+/).slice(1).join(' ')}</span><button class="vm-mini" data-share-del="${shareName}">移除</button></div>`;
+          }).join('')
           : '<div class="vm-empty-small">还没有共享文件夹（需要虚拟机正在运行）</div>';
+        list.querySelectorAll('[data-share-del]').forEach((node) => node.addEventListener('click', async () => {
+          const out = await run(vmrun(`removeSharedFolder "${vm.path}" "${node.dataset.shareDel}"`));
+          log(out.out.trim() || `已移除共享 ${node.dataset.shareDel}`);
+          paintShared();
+        }));
       };
       $('#vm-share-browse').addEventListener('click', async () => {
         const dir = await dirDialog('shared');

@@ -350,6 +350,10 @@
     $('#bv-find-open').addEventListener('click', openFind);
     $('#bv-find-next').addEventListener('click', () => doFind(true));
     $('#bv-find-prev').addEventListener('click', () => doFind(false));
+    $('#bv-findbar').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); doFind(!event.shiftKey); }
+      if (event.key === 'Escape') { event.preventDefault(); closeFind(); }
+    });
     $('#bv-find-close').addEventListener('click', closeFind);
 
     /* ---------------- 下载管理器 ---------------- */
