@@ -1018,3 +1018,12 @@ button svg { vertical-align: -2px; }
 .oc-find { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--layer-2); }
 .oc-find input { height: 26px; font-size: 12px; flex: 1; max-width: 220px; }
 .oc-find-count { font-size: 11px; color: var(--text-3); }
+
+.side-root { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.side-actions { display: flex; gap: 3px; }
+.side-actions .mini { height: 18px; padding: 0 5px; font-size: 10.5px; }
+.cc-ctx { position: fixed; z-index: 120; min-width: 132px; padding: 4px; background: var(--layer); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 16px 40px rgba(0, 0, 0, .38); }
+.cc-ctx-item { padding: 6px 10px; font-size: 12px; border-radius: 5px; cursor: pointer; color: var(--text-2); }
+.cc-ctx-item:hover { background: var(--accent-soft); color: var(--text); }
+.cc-ctx-item.danger { color: #e5484d; }
+.cc-ctx-item.danger:hover { background: rgba(229, 72, 77, .14); }

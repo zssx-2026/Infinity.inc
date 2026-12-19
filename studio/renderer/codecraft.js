@@ -1032,13 +1032,90 @@
       sideTitle.textContent = '资源管理器';
       if (!folderRoot) { sideBody.innerHTML = '<div class="side-empty">尚未打开文件夹</div>'; return; }
       if (root || !treeCache.length) treeCache = await window.studio.listTree(folderRoot, 5);
-      sideBody.innerHTML = `<div class="side-root">${esc(baseName(folderRoot))}</div>${renderTree(treeCache)}`;
+      sideBody.innerHTML = `<div class="side-root"><span>${esc(baseName(folderRoot))}</span>
+          <span class="side-actions">
+            <button class="mini" id="tree-new-file" title="新建文件">＋文件</button>
+            <button class="mini" id="tree-new-dir" title="新建文件夹">＋目录</button>
+            <button class="mini" id="tree-refresh" title="刷新">⟳</button>
+          </span>
+        </div>${renderTree(treeCache)}`;
       sideBody.querySelectorAll('[data-path]').forEach((node) => node.addEventListener('click', () => openFile(node.dataset.path)));
       sideBody.querySelectorAll('[data-dir]').forEach((node) => node.addEventListener('click', () => {
         const dir = node.dataset.dir;
         if (treeState.collapsed.has(dir)) treeState.collapsed.delete(dir);
         else treeState.collapsed.add(dir);
         showExplorer();
+      }));
+      sideBody.querySelectorAll('[data-path], [data-dir]').forEach((node) => node.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        openTreeMenu(event, node.dataset.path || node.dataset.dir, Boolean(node.dataset.dir));
+      }));
+      sideBody.querySelector('#tree-refresh').addEventListener('click', () => { treeCache = []; showExplorer(); });
+      sideBody.querySelector('#tree-new-file').addEventListener('click', () => {
+        askInput('新建文件名', 'untitled.js', async (name) => {
+          if (!name) return;
+          const target = `${folderRoot}\\${name}`;
+          try {
+            await window.studio.writeText(target, '');
+            treeCache = [];
+            showExplorer();
+            await openFile(target);
+            toast(`已新建 ${name}`);
+          } catch (error) { toast(`新建失败：${error.message || error}`, 'bad'); }
+        });
+      });
+      sideBody.querySelector('#tree-new-dir').addEventListener('click', () => {
+        askInput('新建文件夹名', 'new-folder', async (name) => {
+          if (!name) return;
+          const result = await runCapture(`mkdir "${folderRoot}\\${name}"`, folderRoot);
+          if (result.code !== 0 && !/exists/i.test(result.out)) toast('创建目录失败', 'bad');
+          treeCache = [];
+          showExplorer();
+        });
+      });
+    };
+
+    const openTreeMenu = (event, target, isDir) => {
+      host.querySelectorAll('.cc-ctx').forEach((node) => node.remove());
+      const menu = document.createElement('div');
+      menu.className = 'cc-ctx';
+      menu.style.left = `${event.clientX}px`;
+      menu.style.top = `${event.clientY}px`;
+      menu.innerHTML = `
+        <div class="cc-ctx-item" data-act="rename">重命名</div>
+        ${isDir ? '' : '<div class="cc-ctx-item" data-act="copy">复制路径</div>'}
+        <div class="cc-ctx-item danger" data-act="delete">删除</div>`;
+      document.body.appendChild(menu);
+      const close = () => menu.remove();
+      setTimeout(() => document.addEventListener('mousedown', close, { once: true }), 0);
+      menu.querySelectorAll('[data-act]').forEach((node) => node.addEventListener('click', async () => {
+        const action = node.dataset.act;
+        menu.remove();
+        if (action === 'copy') {
+          try { await navigator.clipboard.writeText(target); toast('已复制路径'); } catch { toast('复制失败', 'bad'); }
+          return;
+        }
+        if (action === 'rename') {
+          askInput('新名字', baseName(target), async (name) => {
+            if (!name || name === baseName(target)) return;
+            const dir = String(target).replace(/[\\/][^\\/]*$/, '');
+            const result = await runCapture(`move "${target}" "${dir}\\${name}"`, folderRoot);
+            if (result.code !== 0) { toast('重命名失败', 'bad'); return; }
+            treeCache = [];
+            showExplorer();
+            toast('已重命名');
+          });
+          return;
+        }
+        if (action === 'delete') {
+          const command = isDir ? `rmdir /s /q "${target}"` : `del /f /q "${target}"`;
+          const result = await runCapture(command, folderRoot);
+          if (result.code !== 0) { toast('删除失败', 'bad'); return; }
+          if (!isDir && activePath === target) closeTab(target);
+          treeCache = [];
+          showExplorer();
+          toast('已删除');
+        }
       }));
     };
 
