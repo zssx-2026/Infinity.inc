@@ -592,10 +592,18 @@
         });
         cell.addEventListener('dblclick', () => startEdit());
       });
+      surface.querySelectorAll('th[data-col]').forEach((th) => th.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        openHeaderMenu(event, "col", Number(th.dataset.col));
+      }));
       surface.querySelectorAll('th[data-col]').forEach((th) => th.addEventListener('click', () => {
         sheet.anchor = { r: 0, c: Number(th.dataset.col) };
         sheet.focus = { r: ROWS - 1, c: Number(th.dataset.col) };
         paintSelection();
+      }));
+      surface.querySelectorAll('th[data-row]').forEach((th) => th.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        openHeaderMenu(event, "row", Number(th.dataset.row));
       }));
       surface.querySelectorAll('th[data-row]').forEach((th) => th.addEventListener('click', () => {
         sheet.anchor = { r: Number(th.dataset.row), c: 0 };
@@ -674,6 +682,33 @@
       markDirty();
       refreshValues();
       paintSelection();
+    };
+
+    const openHeaderMenu = (event, axis, index) => {
+      host.querySelectorAll('.oc-ctx').forEach((node) => node.remove());
+      const menu = document.createElement('div');
+      menu.className = 'oc-ctx';
+      menu.style.left = event.clientX + 'px';
+      menu.style.top = event.clientY + 'px';
+      menu.innerHTML = axis === "row"
+        ? `<div class="oc-ctx-item" data-act="before">在上方插入行</div><div class="oc-ctx-item" data-act="after">在下方插入行</div><div class="oc-ctx-item danger" data-act="delete">删除这一行</div>`
+        : `<div class="oc-ctx-item" data-act="before">在左侧插入列</div><div class="oc-ctx-item" data-act="after">在右侧插入列</div><div class="oc-ctx-item danger" data-act="delete">删除这一列</div>`;
+      document.body.appendChild(menu);
+      const close = () => menu.remove();
+      setTimeout(() => document.addEventListener('mousedown', close, { once: true }), 0);
+      menu.querySelectorAll('[data-act]').forEach((node) => node.addEventListener('click', () => {
+        const act = node.dataset.act;
+        menu.remove();
+        if (axis === "row") {
+          if (act === "before") shiftRows(index, 1);
+          else if (act === "after") shiftRows(index + 1, 1);
+          else shiftRows(index, -1);
+        } else {
+          if (act === "before") shiftCols(index, 1);
+          else if (act === "after") shiftCols(index + 1, 1);
+          else shiftCols(index, -1);
+        }
+      }));
     };
 
     const openCellMenu = (event, row, col) => {

@@ -199,7 +199,8 @@
         const lane = document.createElement('div');
         lane.className = 'mc-lane';
         lane.dataset.track = track.id;
-        lane.innerHTML = `<span class="mc-lane-label">${track.label}</span>`;
+        const muted = trackMuted().has(track.id);
+        lane.innerHTML = `<span class="mc-lane-label">${track.label}</span><button class="mc-lane-mute${muted ? ' on' : ''}" data-track-mute="${track.id}" title="${muted ? '取消静音' : '静音轨道'}">${muted ? '🔇' : '🔊'}</button>`;
         for (const clip of state.clips.filter((item) => item.track === track.id)) {
           const node = document.createElement('div');
           node.className = `mc-clip ${(state.selectedIds || []).includes(clip.id) ? 'selected' : ''} ${clip.kind}`;
@@ -908,7 +909,30 @@
     });
 
     const timelineEl = host.querySelector('.mc-timeline');
-      timelineEl.addEventListener('contextmenu', (event) => {
+      const trackMuted = () => {
+      const muted = localStorage.getItem('studio.mc.mutedTracks');
+      return new Set(muted ? muted.split(',') : []);
+    };
+    const setTrackMuted = (track, muted) => {
+      const set = trackMuted();
+      if (muted) set.add(track); else set.delete(track);
+      localStorage.setItem('studio.mc.mutedTracks', [...set].join(','));
+      for (const clip of state.clips) {
+        if (clip.track !== track) continue;
+        const element = clip.media ? elementFor(clip.media) : null;
+        if (element) element.muted = muted || Boolean(clip.muted);
+      }
+      drawFrame();
+      paintTracks();
+      toast(muted ? `已静音 ${track.toUpperCase()} 轨` : `已取消静音 ${track.toUpperCase()} 轨`);
+    };
+    host.querySelectorAll('[data-track-mute]').forEach((node) => node.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const track = node.dataset.trackMute;
+      setTrackMuted(track, !trackMuted().has(track));
+    }));
+
+    timelineEl.addEventListener('contextmenu', (event) => {
         const clipEl = event.target.closest ? event.target.closest('[data-clip]') : null;
         if (!clipEl) return;
         event.preventDefault();

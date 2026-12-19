@@ -1033,3 +1033,7 @@ button svg { vertical-align: -2px; }
 .oc-ctx-item:hover, .mc-ctx-item:hover { background: var(--accent-soft); color: var(--text); }
 .oc-ctx-item.danger, .mc-ctx-item.danger { color: #e5484d; }
 .oc-ctx-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+
+.mc-lane-mute { position: absolute; right: 6px; top: 4px; z-index: 3; width: 18px; height: 18px; line-height: 1; font-size: 11px; border: 1px solid var(--line); border-radius: 4px; background: var(--layer-2); color: var(--text-3); cursor: pointer; }
+.mc-lane-mute:hover { color: var(--text); border-color: var(--accent-border); }
+.mc-lane-mute.on { color: #e5484d; border-color: rgba(229, 72, 77, .5); }
