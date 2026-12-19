@@ -387,6 +387,7 @@
       anchor: { r: 0, c: 0 },
       focus: { r: 0, c: 0 },
       editing: false,
+      findCursor: 0,
       values: new Map(),
     };
 
@@ -769,6 +770,84 @@
       paintSelection();
     };
 
+    const showFindReplace = () => {
+      const existing = host.querySelector('.oc-find');
+      if (existing) existing.remove();
+      const bar = document.createElement('div');
+      bar.className = 'oc-find';
+      bar.innerHTML = `
+        <input id="oc-find-text" placeholder="查找内容" spellcheck="false">
+        <input id="oc-find-repl" placeholder="替换为" spellcheck="false">
+        <button class="oc-btn" id="oc-find-next">查找下一个</button>
+        <button class="oc-btn primary" id="oc-find-all">全部替换</button>
+        <span class="oc-find-count" id="oc-find-count"></span>
+        <button class="oc-btn" id="oc-find-close">关闭</button>`;
+      host.insertBefore(bar, host.querySelector('.oc-surface'));
+      const findText = bar.querySelector('#oc-find-text');
+      const replText = bar.querySelector('#oc-find-repl');
+      const countEl = bar.querySelector('#oc-find-count');
+
+      const hits = () => {
+        const query = findText.value;
+        if (!query) return [];
+        const out = [];
+        for (const [ref, cell] of sheet.data.entries()) {
+          if (String(cell.raw).toLowerCase().includes(query.toLowerCase())) out.push({ ref, raw: String(cell.raw) });
+        }
+        return out;
+      };
+      const report = () => { countEl.textContent = findText.value ? `${hits().length} 处` : ''; };
+      findText.addEventListener('input', report);
+      bar.querySelector('#oc-find-next').addEventListener('click', () => {
+        const list = hits();
+        if (!list.length) { toast('没有匹配的单元格', 'bad'); return; }
+        const next = list[sheet.findCursor % list.length];
+        sheet.findCursor = (sheet.findCursor + 1) % list.length;
+        const m = /^([A-Z]+)(\d+)$/.exec(next.ref);
+        if (!m) return;
+        const col = [...m[1]].reduce((acc, ch) => acc * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
+        const row = Number(m[2]) - 1;
+        sheet.anchor = { r: row, c: col };
+        sheet.focus = { r: row, c: col };
+        paintSelection();
+        refreshValues();
+        const cell = grid.querySelector(`td[data-r="${row}"][data-c="${col}"]`);
+        if (cell) cell.scrollIntoView({ block: 'center', inline: 'center' });
+      });
+      bar.querySelector('#oc-find-all').addEventListener('click', () => {
+        const query = findText.value;
+        if (!query) { toast('先输入查找内容', 'bad'); return; }
+        const replacement = replText.value;
+        const list = hits();
+        if (!list.length) { toast('没有匹配的单元格', 'bad'); return; }
+        const replaceLiteral = (text) => {
+          const lowerText = text.toLowerCase();
+          const lowerQuery = query.toLowerCase();
+          let index = lowerText.indexOf(lowerQuery);
+          let output = '';
+          let cursor = 0;
+          while (index >= 0) {
+            output += text.slice(cursor, index) + replacement;
+            cursor = index + query.length;
+            index = lowerText.indexOf(lowerQuery, cursor);
+          }
+          return output + text.slice(cursor);
+        };
+        for (const hit of list) {
+          const m = /^([A-Z]+)(\d+)$/.exec(hit.ref);
+          if (!m) continue;
+          const col = [...m[1]].reduce((acc, ch) => acc * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
+          setCell(Number(m[2]) - 1, col, replaceLiteral(hit.raw));
+        }
+        markDirty();
+        refreshValues();
+        report();
+        toast(`已替换 ${list.length} 个单元格`);
+      });
+      bar.querySelector('#oc-find-close').addEventListener('click', () => bar.remove());
+      findText.focus();
+    };
+
     const setCell = (r, c, raw) => {
       const ref = refOf(r, c);
       if (raw === '' || raw == null) sheet.data.delete(ref);
@@ -1119,7 +1198,7 @@
         ['加粗', () => applyStyle({ b: true })], ['斜体', () => applyStyle({ i: true })], ['下划线', () => applyStyle({ u: true })],
         ['左', () => applyStyle({ align: 'left' })], ['中', () => applyStyle({ align: 'center' })], ['右', () => applyStyle({ align: 'right' })],
         ['数字', () => applyStyle({ numFmt: '#,##0' })], ['两位小数', () => applyStyle({ numFmt: '0.00' })], ['百分比', () => applyStyle({ numFmt: '0.0%' })], ['货币', () => applyStyle({ numFmt: '¥#,##0' })],
-        ['升序', () => sortRange(true)], ['降序', () => sortRange(false)],
+        ['升序', () => sortRange(true)], ['降序', () => sortRange(false)], ['查找替换', () => showFindReplace()],
         ['求和', () => insertFormula('SUM')], ['平均', () => insertFormula('AVERAGE')], ['计数', () => insertFormula('COUNT')],
         ['图表', () => openChartFromSelection()],
         ['数据条', () => {
