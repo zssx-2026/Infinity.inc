@@ -10,6 +10,10 @@ const http = require('node:http');
 
 let mainWindow = null;
 
+dialog.showErrorBox = () => {};
+process.on('uncaughtException', (error) => { console.error('[studio] uncaught', error); });
+process.on('unhandledRejection', (error) => { console.error('[studio] rejection', error); });
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1360,
@@ -40,30 +44,6 @@ ipcMain.handle('app:info', () => ({
   electron: process.versions.electron,
   platform: process.platform,
 }));
-
-ipcMain.handle('dialog:openFile', async (_event, options = {}) => {
-  const result = await dialog.showOpenDialog(mainWindow, {
-    properties: ['openFile'],
-    filters: options.filters || [{ name: '所有文件', extensions: ['*'] }],
-  });
-  if (result.canceled || !result.filePaths.length) return null;
-  return result.filePaths[0];
-});
-
-ipcMain.handle('dialog:openDirectory', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
-  if (result.canceled || !result.filePaths.length) return null;
-  return result.filePaths[0];
-});
-
-ipcMain.handle('dialog:saveFile', async (_event, options = {}) => {
-  const result = await dialog.showSaveDialog(mainWindow, {
-    defaultPath: options.defaultPath || undefined,
-    filters: options.filters || PROJECT_FILTERS,
-  });
-  if (result.canceled || !result.filePath) return null;
-  return result.filePath;
-});
 
 ipcMain.handle('fs:readText', async (_event, filePath) => fsp.readFile(filePath, 'utf8'));
 ipcMain.handle('fs:readBase64', async (_event, filePath) => (await fsp.readFile(filePath)).toString('base64'));
@@ -189,12 +169,6 @@ ipcMain.handle('proc:stop', async (_event, id) => {
   try { child.kill(); } catch { /* 忽略 */ }
   runningProcesses.delete(String(id));
   return { ok: true };
-});
-
-ipcMain.handle('dialog:saveDirectory', async (_event, defaultPath) => {
-  const result = await dialog.showSaveDialog(mainWindow, { defaultPath, buttonLabel: '选择这个文件夹' });
-  if (result.canceled || !result.filePath) return null;
-  return result.filePath;
 });
 
 ipcMain.handle('shell:openExternal', async (_event, url) => {

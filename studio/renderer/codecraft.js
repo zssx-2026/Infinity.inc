@@ -1014,11 +1014,11 @@
     };
 
     $('#open-folder').addEventListener('click', async () => {
-      const root = await window.studio.openDirectory();
+      const root = await dirDialog();
       if (root) { treeCache = []; treeState.collapsed.clear(); showExplorer(root); }
     });
     $('#open-file').addEventListener('click', async () => {
-      const filePath = await window.studio.openFile({ filters: [{ name: '文本与代码', extensions: ['txt', 'md', 'json', 'js', 'mjs', 'cjs', 'ts', 'c', 'h', 'cpp', 'hpp', 'cs', 'java', 'py', 'rs', 'fs', 'go', 'html', 'css', 'yml', 'yaml', 'sh', 'ps1', 'sql', 'iss'] }] });
+      const filePath = await openFileDialog({ filters: [{ name: '文本与代码', extensions: ['txt', 'md', 'json', 'js', 'mjs', 'cjs', 'ts', 'c', 'h', 'cpp', 'hpp', 'cs', 'java', 'py', 'rs', 'fs', 'go', 'html', 'css', 'yml', 'yaml', 'sh', 'ps1', 'sql', 'iss'] }] });
       if (filePath) openFile(filePath);
     });
 
@@ -1320,7 +1320,7 @@
       if (!activePath) { toast('没有打开的文件', 'bad'); return; }
       let target = activePath;
       if (asNew) {
-        target = await window.studio.saveFile({ defaultPath: baseName(activePath) });
+        target = await saveFileDialog({ defaultPath: baseName(activePath) });
         if (!target) return;
       }
       await window.studio.writeText(target, code.value);
@@ -1346,7 +1346,7 @@
         cursors,
         files: tabs.map((tab) => ({ path: tab.path, content: tab.content, dirty: tab.dirty })),
       };
-      const filePath = await window.studio.saveFile({ defaultPath: 'project.is-ccp', filters: [{ name: 'CodeCraft 项目', extensions: ['is-ccp', 'is-ccpx'] }] });
+      const filePath = await saveFileDialog({ defaultPath: 'project.is-ccp', filters: [{ name: 'CodeCraft 项目', extensions: ['is-ccp', 'is-ccpx'] }] });
       if (!filePath) return;
       await window.studio.writeText(filePath, JSON.stringify(payload, null, 2));
       toast('项目已保存');

@@ -781,14 +781,14 @@
         }
         lines.push(row.join(','));
       }
-      const filePath = await window.studio.saveFile({ defaultPath: 'sheet.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
+      const filePath = await saveFileDialog({ defaultPath: 'sheet.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] });
       if (!filePath) return;
       await window.studio.writeText(filePath, lines.join('\r\n'));
       toast('已导出 CSV');
     };
 
     const importCsv = async () => {
-      const filePath = await window.studio.openFile({ filters: [{ name: 'CSV', extensions: ['csv'] }] });
+      const filePath = await openFileDialog({ filters: [{ name: 'CSV', extensions: ['csv'] }] });
       if (!filePath) return;
       const text = await window.studio.readText(filePath);
       const rows = text.replace(/\r/g, '').split('\n').filter((line) => line.length);
@@ -922,7 +922,7 @@
         ['项目符号', () => exec('insertUnorderedList')], ['编号', () => exec('insertOrderedList')],
         ['插入表格', () => insertIntoDoc('<table border="1" cellpadding="6"><tr><td>列 1</td><td>列 2</td></tr><tr><td></td><td></td></tr></table>')],
         ['插入图片', async () => {
-          const filePath = await window.studio.openFile({ filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
+          const filePath = await openFileDialog({ filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
           if (!filePath) return;
           const base64 = await window.studio.readBase64(filePath);
           const ext = filePath.split('.').pop().toLowerCase();
@@ -990,7 +990,7 @@
           style: Array.from(sheet.style.entries()),
         },
       };
-      const filePath = await window.studio.saveFile({ defaultPath: 'document.is-ocp', filters: [{ name: 'OfficeCraft 项目', extensions: ['is-ocp', 'is-ocpx'] }] });
+      const filePath = await saveFileDialog({ defaultPath: 'document.is-ocp', filters: [{ name: 'OfficeCraft 项目', extensions: ['is-ocp', 'is-ocpx'] }] });
       if (!filePath) return;
       await window.studio.writeText(filePath, JSON.stringify(payload, null, 2));
       state.dirty = false;
@@ -999,7 +999,7 @@
     });
 
     host.querySelector('#oc-open').addEventListener('click', async () => {
-      const filePath = await window.studio.openFile({ filters: [{ name: 'OfficeCraft 项目', extensions: ['is-ocp', 'is-ocpx', 'json'] }] });
+      const filePath = await openFileDialog({ filters: [{ name: 'OfficeCraft 项目', extensions: ['is-ocp', 'is-ocpx', 'json'] }] });
       if (!filePath) return;
       try {
         const payload = JSON.parse(await window.studio.readText(filePath));
@@ -1024,14 +1024,14 @@
       if (state.mode === 'sheet') { await exportCsv(); return; }
       if (state.mode === 'doc') {
         const html = `<!doctype html><meta charset="utf-8"><title>文档</title><style>body{font:16px/1.8 "Microsoft YaHei UI",sans-serif;max-width:760px;margin:40px auto;padding:0 24px}</style>${state.doc.html}`;
-        const filePath = await window.studio.saveFile({ defaultPath: 'document.html', filters: [{ name: '网页', extensions: ['html'] }] });
+        const filePath = await saveFileDialog({ defaultPath: 'document.html', filters: [{ name: '网页', extensions: ['html'] }] });
         if (!filePath) return;
         await window.studio.writeText(filePath, html);
         toast('已导出 HTML');
         return;
       }
       const html = `<html><body>${state.slides.map((slide) => `<section><h1>${esc(slide.title)}</h1><p>${esc(slide.body).replace(/\n/g, '<br>')}</p></section>`).join('')}</body></html>`;
-      const filePath = await window.studio.saveFile({ defaultPath: 'slides.html', filters: [{ name: '网页', extensions: ['html'] }] });
+      const filePath = await saveFileDialog({ defaultPath: 'slides.html', filters: [{ name: '网页', extensions: ['html'] }] });
       if (!filePath) return;
       await window.studio.writeText(filePath, html);
       toast('已导出演示文稿');
@@ -1187,7 +1187,7 @@
       }));
       overlay.querySelector('#oc-chart-close').addEventListener('click', () => overlay.remove());
       overlay.querySelector('#oc-chart-export').addEventListener('click', async () => {
-        const filePath = await window.studio.saveFile({ defaultPath: 'chart.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
+        const filePath = await saveFileDialog({ defaultPath: 'chart.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
         if (!filePath) return;
         await window.studio.writeBase64(filePath, canvasEl.toDataURL('image/png').split(',')[1]);
         toast('图表已导出');

@@ -94,7 +94,7 @@
     };
 
     const paintTabs = () => {
-      tabstrip.innerHTML = tabs.map((tab) => `<div class="bv-tab ${tab.id === activeId ? 'active' : ''}" data-tab="${tab.id}">
+      tabstrip.innerHTML = tabs.map((tab) => `<div class="bv-tab ${tab.id === activeId ? 'active' : ''}" data-tab="${tab.id}" draggable="true">
           ${tab.loading ? '<span class="bv-spinner"></span>' : ''}
           <span class="bv-tab-title">${escapeHtml(tab.title || '新建标签页')}</span>
           <button class="bv-tab-close" data-close="${tab.id}">×</button>
@@ -109,6 +109,28 @@
       }));
       const add = tabstrip.querySelector('#bv-tab-add');
       if (add) add.addEventListener('click', () => createTab(HOME));
+      let dragId = null;
+      tabstrip.querySelectorAll('[data-tab]').forEach((node) => {
+        node.addEventListener('dragstart', (event) => {
+          dragId = node.dataset.tab;
+          event.dataTransfer.effectAllowed = 'move';
+          try { event.dataTransfer.setData('text/plain', dragId); } catch { /* 忽略 */ }
+          node.classList.add('dragging');
+        });
+        node.addEventListener('dragend', () => { node.classList.remove('dragging'); dragId = null; });
+        node.addEventListener('dragover', (event) => { if (dragId) event.preventDefault(); });
+        node.addEventListener('drop', (event) => {
+          if (!dragId || dragId === node.dataset.tab) return;
+          event.preventDefault();
+          const from = tabs.findIndex((tab) => tab.id === dragId);
+          const to = tabs.findIndex((tab) => tab.id === node.dataset.tab);
+          if (from < 0 || to < 0) return;
+          const [moved] = tabs.splice(from, 1);
+          tabs.splice(to, 0, moved);
+          paintTabs();
+          persistSession();
+        });
+      });
     };
 
     const paintStage = () => {
@@ -142,6 +164,7 @@
       const view = document.createElement('webview');
       view.setAttribute('src', url || HOME);
       view.setAttribute('allowpopups', 'true');
+      view.setAttribute('webpreferences', 'disableDialogs=yes');
       view.style.width = '100%';
       view.style.height = '100%';
       view.style.background = '#fff';
@@ -391,7 +414,7 @@
             const separator = dir.includes('\\') ? '\\' : '/';
             task.path = `${dir.replace(/[\\/]$/, '')}${separator}${task.name.replace(/[\\/:*?"<>|]/g, '_')}`;
           } else {
-            const filePath = await window.studio.saveFile({ defaultPath: task.name });
+            const filePath = await saveFileDialog({ defaultPath: task.name });
             if (!filePath) { task.state = 'cancelled'; task.status = '已取消保存'; paintShelf(); return; }
             task.path = filePath;
           }
@@ -445,7 +468,7 @@
           <div class="bv-setting"><label>下载目录</label><span class="bv-dir"><input id="bv-set-dir" value="${escapeHtml(localStorage.getItem('studio.browser.downloadDir') || '')}" placeholder="未设置时每次询问"><button class="bv-mini" id="bv-pick-dir">选择…</button></span></div>
           <div class="bv-setting"><label>清除浏览数据</label><button class="bv-mini" id="bv-clear">清除历史与下载记录</button></div>`;
         overlayBody.querySelector('#bv-pick-dir').addEventListener('click', async () => {
-          const dir = await window.studio.saveDirectory('downloads');
+          const dir = await dirDialog('downloads');
           if (!dir) return;
           localStorage.setItem('studio.browser.downloadDir', dir);
           overlayBody.querySelector('#bv-set-dir').value = dir;

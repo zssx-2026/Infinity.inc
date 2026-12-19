@@ -261,6 +261,13 @@
         ${clip.kind === 'text' ? `<label class="mc-field"><span>文字</span><input id="f-text" value="${(clip.text || '').replace(/"/g, '&quot;')}"></label>
           <label class="mc-field"><span>颜色</span><input type="color" id="f-color" value="${clip.color || '#ffffff'}"></label>
           <label class="mc-field"><span>字号 ${clip.size || 64}px</span><input type="range" id="f-size" min="16" max="180" value="${clip.size || 64}"></label>` : ''}
+        <label class="mc-field"><span>转场</span><select id="f-transition">
+          <option value="0">无</option>
+          <option value="0.3">淡化 0.3s</option>
+          <option value="0.5">淡化 0.5s</option>
+          <option value="1">淡化 1s</option>
+          <option value="1.5">淡化 1.5s</option>
+        </select></label>
         <label class="mc-field"><span>淡入 ${(clip.fadeIn || 0).toFixed(2)}s</span><input type="range" id="f-fade-in" min="0" max="300" value="${Math.round((clip.fadeIn || 0) * 100)}"></label>
         <label class="mc-field"><span>淡出 ${(clip.fadeOut || 0).toFixed(2)}s</span><input type="range" id="f-fade-out" min="0" max="300" value="${Math.round((clip.fadeOut || 0) * 100)}"></label>
         <div class="mc-insp-actions"><button id="f-key">打关键帧</button><button id="f-key-clear">清除</button><span class="mc-insp-sub" id="f-keys">${(clip.keys || []).length} 个关键帧</span></div>
@@ -273,6 +280,18 @@
       bind('#f-scale', (event) => { clip.scale = Number(event.target.value) / 100; });
       bind('#f-rot', (event) => { clip.rotation = Number(event.target.value); });
       bind('#f-vol', (event) => { clip.volume = Number(event.target.value) / 100; });
+      const transitionEl = inspector.querySelector('#f-transition');
+      if (transitionEl) {
+        transitionEl.value = String(clip.fadeIn || 0);
+        transitionEl.addEventListener('change', (event) => {
+          const value = Number(event.target.value) || 0;
+          clip.fadeIn = value;
+          clip.fadeOut = value;
+          paintInspector();
+          drawFrame();
+          toast(value ? `已应用 ${value}s 淡化转场` : '已移除转场');
+        });
+      }
       bind('#f-fade-in', (event) => {
         clip.fadeIn = Number(event.target.value) / 100;
         event.target.parentElement.querySelector('span').textContent = `淡入 ${clip.fadeIn.toFixed(2)}s`;
@@ -391,7 +410,7 @@
     };
 
     host.querySelector('#mc-import').addEventListener('click', async () => {
-      const filePath = await window.studio.openFile({ filters: [{ name: '媒体', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'webm', 'mov', 'mp3', 'wav', 'ogg', 'm4a'] }] });
+      const filePath = await openFileDialog({ filters: [{ name: '媒体', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'webm', 'mov', 'mp3', 'wav', 'ogg', 'm4a'] }] });
       await importMedia(filePath);
     });
 
@@ -711,7 +730,7 @@
     });
 
     host.querySelector('#mc-frame').addEventListener('click', async () => {
-      const filePath = await window.studio.saveFile({ defaultPath: 'frame.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
+      const filePath = await saveFileDialog({ defaultPath: 'frame.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
       if (filePath) await window.studio.writeBase64(filePath, canvas.toDataURL('image/png'));
     });
 
@@ -743,7 +762,7 @@
       recorder.onstop = async () => {
         const blob = new Blob(chunks, { type: 'video/webm' });
         const base64 = await new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.readAsDataURL(blob); });
-        const filePath = await window.studio.saveFile({ defaultPath: 'export.webm', filters: [{ name: 'WebM', extensions: ['webm'] }] });
+        const filePath = await saveFileDialog({ defaultPath: 'export.webm', filters: [{ name: 'WebM', extensions: ['webm'] }] });
         if (filePath) { await window.studio.writeBase64(filePath, base64); toast('已导出'); }
       };
       state.playhead = 0;
@@ -799,7 +818,7 @@
     };
 
     host.querySelector('#mc-srt-import').addEventListener('click', async () => {
-      const filePath = await window.studio.openFile({ filters: [{ name: '字幕', extensions: ['srt', 'vtt', 'txt'] }] });
+      const filePath = await openFileDialog({ filters: [{ name: '字幕', extensions: ['srt', 'vtt', 'txt'] }] });
       await importSrt(filePath);
     });
 
@@ -807,14 +826,14 @@
       const captions = state.clips.filter((clip) => clip.kind === 'text').sort((a, b) => a.start - b.start);
       if (!captions.length) { toast('时间线里没有字幕片段', 'bad'); return; }
       const body = captions.map((clip, index) => `${index + 1}\n${srtTime(clip.start)} --> ${srtTime(clip.start + clip.duration)}\n${clip.text || ''}\n`).join('\n');
-      const filePath = await window.studio.saveFile({ defaultPath: 'subtitles.srt', filters: [{ name: 'SRT 字幕', extensions: ['srt'] }] });
+      const filePath = await saveFileDialog({ defaultPath: 'subtitles.srt', filters: [{ name: 'SRT 字幕', extensions: ['srt'] }] });
       if (!filePath) return;
       await window.studio.writeText(filePath, body);
       toast(`已导出 ${captions.length} 条字幕`);
     });
 
     host.querySelector('#mc-open').addEventListener('click', async () => {
-      const filePath = await window.studio.openFile({ filters: [{ name: 'MediaCraft 项目', extensions: ['is-mcp', 'is-mcpx', 'json'] }] });
+      const filePath = await openFileDialog({ filters: [{ name: 'MediaCraft 项目', extensions: ['is-mcp', 'is-mcpx', 'json'] }] });
       if (!filePath) return;
       try {
         const payload = JSON.parse(await window.studio.readText(filePath));
@@ -834,7 +853,7 @@
 
     host.querySelector('#mc-save').addEventListener('click', async () => {
       const payload = { app: 'infinity-studio', component: 'mediacraft', savedAt: new Date().toISOString(), clips: state.clips, media: state.media };
-      const filePath = await window.studio.saveFile({ defaultPath: 'project.is-mcp', filters: [{ name: 'MediaCraft 项目', extensions: ['is-mcp', 'is-mcpx'] }] });
+      const filePath = await saveFileDialog({ defaultPath: 'project.is-mcp', filters: [{ name: 'MediaCraft 项目', extensions: ['is-mcp', 'is-mcpx'] }] });
       if (filePath) await window.studio.writeText(filePath, JSON.stringify(payload));
     });
 

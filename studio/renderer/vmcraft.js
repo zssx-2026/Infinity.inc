@@ -295,6 +295,7 @@
               <div class="vm-kv-wide"><span>${isEsx ? 'MoId' : '路径'}</span><b>${vm.path}</b></div>
             </div>
             <div class="vm-actions">
+              ${isEsx ? '<button class="vm-btn" id="vm-create-toggle">新建虚拟机</button>' : ''}
               <button class="vm-btn primary" id="vm-on">启动</button>
               <button class="vm-btn" id="vm-off">关机</button>
               <button class="vm-btn" id="vm-suspend">挂起</button>
@@ -326,6 +327,8 @@
       }));
 
       if (state.tab === 'overview') {
+        const createToggle = $('#vm-create-toggle');
+        if (createToggle) createToggle.addEventListener('click', () => renderCreateForm());
         $('#vm-on').addEventListener('click', () => (isEsx ? esxPower(vm.id, 'start') : wsAction('start')));
         $('#vm-off').addEventListener('click', () => (isEsx ? esxPower(vm.id, 'stop') : wsAction('stop')));
         $('#vm-suspend').addEventListener('click', () => (isEsx ? esxPower(vm.id, 'suspend') : wsAction('suspend')));
@@ -415,7 +418,7 @@
           : '<div class="vm-empty-small">还没有共享文件夹（需要虚拟机正在运行）</div>';
       };
       $('#vm-share-browse').addEventListener('click', async () => {
-        const dir = await window.studio.saveDirectory('shared');
+        const dir = await dirDialog('shared');
         if (dir) $('#vm-share-path').value = dir;
       });
       $('#vm-share-add').addEventListener('click', async () => {
@@ -427,6 +430,66 @@
         paintShared();
       });
       paintShared();
+    };
+
+    /* ------------------------------ ESXi 新建虚拟机 ------------------------------ */
+
+    const renderCreateForm = () => {
+      mainEl.innerHTML = `
+        <div class="vm-esx">
+          <h2>新建虚拟机</h2>
+          <label class="vm-field"><span>名称</span><input id="create-name" placeholder="vm-name"></label>
+          <label class="vm-field"><span>CPU</span><input id="create-cpu" type="number" min="1" max="64" value="2"></label>
+          <label class="vm-field"><span>内存</span><input id="create-mem" type="number" min="256" max="262144" value="2048"></label>
+          <label class="vm-field"><span>系统</span><select id="create-os">
+            <option value="UBUNTU_64">Ubuntu 64 位</option>
+            <option value="RHEL_8_64">RHEL 8 64 位</option>
+            <option value="OTHER_LINUX_64">其他 Linux 64 位</option>
+            <option value="WINDOWS_9_64">Windows 10/11 64 位</option>
+            <option value="OTHER_64">其他 64 位</option>
+          </select></label>
+          <div class="vm-actions">
+            <button class="vm-btn primary" id="create-submit">创建</button>
+            <button class="vm-btn" id="create-cancel">返回</button>
+          </div>
+          <p class="vm-hint">调用 vSphere REST <code>POST /api/vcenter/vm</code>，自动挑选第一个虚拟机文件夹与主机作为放置位置。</p>
+        </div>`;
+      $('#create-cancel').addEventListener('click', () => renderDetail());
+      $('#create-submit').addEventListener('click', async () => {
+        const name = $('#create-name').value.trim();
+        if (!name) { log('请填写虚拟机名称'); return; }
+        const cpu = Number($('#create-cpu').value) || 2;
+        const memory = Number($('#create-mem').value) || 2048;
+        const guestOs = $('#create-os').value;
+
+        const folders = await esxCall('/api/vcenter/folder?filter_type=VIRTUAL_MACHINE');
+        const hosts = await esxCall('/api/vcenter/host');
+        const folderId = Array.isArray(folders) && folders[0] ? folders[0].folder : null;
+        const hostId = Array.isArray(hosts) && hosts[0] ? hosts[0].host : null;
+        const placement = {};
+        if (folderId) placement.folder = folderId;
+        if (hostId) placement.host = hostId;
+
+        const body = JSON.stringify({
+          name,
+          guest_os: guestOs,
+          placement,
+          hardware: { cpu: { count: cpu }, memory: { size_MiB: memory } },
+          power_on: false,
+        });
+        const result = await window.studio.esxRequest({
+          url: `https://${state.esx.host}/api/vcenter/vm`,
+          method: 'POST',
+          headers: { 'vmware-api-session-id': state.sessionId || '', 'Content-Type': 'application/json' },
+          body,
+        });
+        if (result.status === 200 || result.status === 201) {
+          log(`已创建虚拟机 ${name}${result.body ? ` · ${unquote(result.body)}` : ''}`);
+          await listEsx();
+        } else {
+          log(`创建失败（${result.status}）：${String(result.body).slice(0, 160)}`);
+        }
+      });
     };
 
     /* ------------------------------ 交互 ------------------------------ */
@@ -507,7 +570,7 @@
       await listWorkstation();
     });
     $('#vm-toolpath').addEventListener('click', async () => {
-      const picked = await window.studio.openFile({ filters: [{ name: 'vmrun', extensions: ['exe', 'cmd', 'bat'] }] });
+      const picked = await openFileDialog({ filters: [{ name: 'vmrun', extensions: ['exe', 'cmd', 'bat'] }] });
       if (!picked) return;
       localStorage.setItem('studio.vmcraft.vmrunPath', picked);
       log(`vmrun 路径已设为 ${picked}`);
@@ -515,7 +578,7 @@
       await listWorkstation();
     });
     $('#vm-add-vmx').addEventListener('click', async () => {
-      const picked = await window.studio.openFile({ filters: [{ name: 'VMware 虚拟机', extensions: ['vmx'] }] });
+      const picked = await openFileDialog({ filters: [{ name: 'VMware 虚拟机', extensions: ['vmx'] }] });
       if (!picked) return;
       if (!db.inventory.some((item) => item.path === picked)) {
         db.inventory.push({ path: picked, name: picked.split('\\').pop().replace(/\.vmx$/i, '') });

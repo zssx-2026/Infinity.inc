@@ -387,7 +387,7 @@ const MOUNTERS = {
 /* ------------------------------------------------------------------ 通用工具 */
 
 async function saveText(defaultPath, filters, text) {
-  const filePath = await window.studio.saveFile({ defaultPath, filters });
+  const filePath = await saveFileDialog({ defaultPath, filters });
   if (!filePath) return null;
   await window.studio.writeText(filePath, text);
   toast('已保存');
@@ -395,7 +395,7 @@ async function saveText(defaultPath, filters, text) {
 }
 
 async function saveBase64(defaultPath, filters, dataUrl) {
-  const filePath = await window.studio.saveFile({ defaultPath, filters });
+  const filePath = await saveFileDialog({ defaultPath, filters });
   if (!filePath) return null;
   await window.studio.writeBase64(filePath, dataUrl);
   toast('已保存');

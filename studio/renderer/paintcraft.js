@@ -812,7 +812,7 @@
 
     /* 打开 / 导出 / 项目 */
     $('#pc-open').addEventListener('click', async () => {
-      const filePath = await window.studio.openFile({ filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }] });
+      const filePath = await openFileDialog({ filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }] });
       if (!filePath) return;
       const base64 = await window.studio.readBase64(filePath);
       const ext = filePath.split('.').pop().toLowerCase();
@@ -850,7 +850,7 @@
         ctx.drawImage(layer.canvas, 0, 0);
       }
       const dataUrl = flat.toDataURL('image/png');
-      const filePath = await window.studio.saveFile({ defaultPath: 'paint.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
+      const filePath = await saveFileDialog({ defaultPath: 'paint.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
       if (!filePath) return;
       await window.studio.writeBase64(filePath, dataUrl.split(',')[1]);
       toast('已导出 PNG');
@@ -862,7 +862,7 @@
         width: state.width, height: state.height, active: state.active,
         layers: snapshotLayers().map((layer) => ({ ...layer, data: layer.data })),
       };
-      const filePath = await window.studio.saveFile({ defaultPath: 'paint.is-pcp', filters: [{ name: 'PaintCraft 项目', extensions: ['is-pcp', 'is-pcpx'] }] });
+      const filePath = await saveFileDialog({ defaultPath: 'paint.is-pcp', filters: [{ name: 'PaintCraft 项目', extensions: ['is-pcp', 'is-pcpx'] }] });
       if (!filePath) return;
       await window.studio.writeText(filePath, JSON.stringify(payload));
       dirty = false;

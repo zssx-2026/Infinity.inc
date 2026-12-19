@@ -3,9 +3,6 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('studio', {
   info: () => ipcRenderer.invoke('app:info'),
-  openFile: (options) => ipcRenderer.invoke('dialog:openFile', options),
-  openDirectory: () => ipcRenderer.invoke('dialog:openDirectory'),
-  saveFile: (options) => ipcRenderer.invoke('dialog:saveFile', options),
   readText: (filePath) => ipcRenderer.invoke('fs:readText', filePath),
   readBase64: (filePath) => ipcRenderer.invoke('fs:readBase64', filePath),
   writeText: (filePath, text) => ipcRenderer.invoke('fs:writeText', filePath, text),
@@ -26,5 +23,4 @@ contextBridge.exposeInMainWorld('studio', {
     ipcRenderer.on('proc:exit', listener);
     return () => ipcRenderer.removeListener('proc:exit', listener);
   },
-  saveDirectory: (defaultPath) => ipcRenderer.invoke('dialog:saveDirectory', defaultPath),
 });
