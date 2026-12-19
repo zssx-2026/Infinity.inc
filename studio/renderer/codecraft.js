@@ -515,6 +515,28 @@
       renderGutter();
     };
 
+    const selectAllOccurrences = () => {
+      let range = null;
+      if (code.selectionStart !== code.selectionEnd) range = { start: code.selectionStart, end: code.selectionEnd };
+      else range = wordRangeAt(code.selectionStart);
+      if (!range) { toast("把光标放在一个词上", "bad"); return; }
+      const needle = code.value.slice(range.start, range.end);
+      if (!needle) return;
+      const matches = [];
+      let index = code.value.indexOf(needle);
+      while (index >= 0) {
+        matches.push({ anchor: index, head: index + needle.length });
+        index = code.value.indexOf(needle, index + needle.length);
+      }
+      if (!matches.length) return;
+      cursors = matches;
+      code.setSelectionRange(range.start, range.end);
+      paintDeco();
+      updatePos();
+      renderGutter();
+      toast(`已选中 ${matches.length} 处 ${needle}`);
+    };
+
     /* ---------- 键处理：自动缩进 / 括号配对 / 行操作 ---------- */
     const COMMENT = { javascript: '//', typescript: '//', c: '//', cpp: '//', csharp: '//', java: '//', go: '//', rust: '//', python: '#', bash: '#', powershell: '#', yaml: '#', sql: '--', ini: ';' };
 
@@ -888,6 +910,11 @@
       const mod = event.ctrlKey || event.metaKey;
       if (!mod) return;
       const lower = event.key.toLowerCase();
+      if (lower === 'l' && event.shiftKey) {
+        event.preventDefault();
+        selectAllOccurrences();
+        return;
+      }
       if (lower === 'g' && !event.shiftKey) {
         event.preventDefault();
         askInput("跳转到行", String(code.value.slice(0, code.selectionStart).split('\n').length), (value) => {
