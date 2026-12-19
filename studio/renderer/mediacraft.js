@@ -168,12 +168,17 @@
       const width = Math.max(total * pxPerSecond(), 400);
       ruler.style.width = `${width}px`;
       ruler.innerHTML = '';
-      const step = state.zoom >= 2 ? 0.5 : state.zoom >= 1 ? 1 : state.zoom >= 0.5 ? 2 : 5;
+      const pps = pxPerSecond();
+      const candidates = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120];
+      const step = candidates.find((value) => value * pps >= 78) || 120;
+      const label = (time) => (step >= 1
+        ? `${String(Math.floor(time / 60)).padStart(2, '0')}:${String(Math.floor(time % 60)).padStart(2, '0')}`
+        : fmt(time));
       for (let t = 0; t <= total; t += step) {
         const mark = document.createElement('span');
         mark.className = 'mc-tick';
-        mark.style.left = `${t * pxPerSecond()}px`;
-        mark.textContent = fmt(t);
+        mark.style.left = `${t * pps}px`;
+        mark.textContent = label(t);
         ruler.appendChild(mark);
       }
     };

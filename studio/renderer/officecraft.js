@@ -501,7 +501,9 @@
             style.fg ? `color:${style.fg}` : '',
             style.u ? 'text-decoration:underline' : '',
           ].filter(Boolean).join(';');
-          html += `<td data-r="${r}" data-c="${c}"${css ? ` style="${css}"` : ''}>${esc(displayOf(r, c))}</td>`;
+          const cellValue = evalRef(r, c);
+          const cellClass = typeof cellValue === 'number' && !style.align ? ' class="num"' : '';
+          html += `<td data-r="${r}" data-c="${c}"${cellClass}${css ? ` style="${css}"` : ''}>${esc(displayOf(r, c))}</td>`;
         }
         html += '</tr>';
       }

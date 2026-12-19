@@ -67,6 +67,11 @@
               <pre class="hl-pane" id="hl" aria-hidden="true"><code></code></pre>
               <textarea id="code" spellcheck="false" wrap="off" placeholder="打开文件后在此编辑 · Ctrl+Shift+P 命令面板"></textarea>
               <div class="cc-deco" id="cc-carets"></div>
+              <div class="cc-empty" id="cc-empty">
+                <div class="cc-empty-icon">${icon('code', 22)}</div>
+                <div class="cc-empty-title">打开文件开始编辑</div>
+                <div class="cc-empty-keys"><span>Ctrl+Shift+P 命令面板</span><span>Ctrl+P 快速打开</span><span>Ctrl+Shift+F 工作区搜索</span><span>F12 跳转定义</span></div>
+              </div>
               <div class="cc-find" id="cc-find" hidden>
                 <input id="find-q" placeholder="查找" spellcheck="false">
                 <span class="cc-count" id="find-count">0/0</span>
@@ -88,7 +93,7 @@
               <button data-panel="problems">问题 <span id="cc-problems-badge" class="badge-dot" hidden></span></button>
               <span style="flex:1"></span>
               <button id="cc-check" title="对当前文件跑真实编译器/解释器语法检查">${icon('check', 13)} 诊断</button>
-              <button id="cc-run" class="primary">${icon('play', 13)} 运行当前文件</button>
+              <button id="cc-run" class="primary" title="运行当前文件">${icon('play', 13)} 运行</button>
             </div>
             <pre class="cc-panel-body" id="cc-terminal">$ 就绪（真实终端，命令在打开的项目目录执行）
 </pre>
@@ -119,6 +124,8 @@
     const gutter = $('#cc-gutter');
     const deco = $('#cc-deco');
     const caretLayer = $('#cc-carets');
+    const emptyState = $('#cc-empty');
+    const setEmptyState = () => { if (emptyState) emptyState.hidden = Boolean(activePath); };
     const findBar = $('#cc-find');
     const findQ = $('#find-q');
     const findR = $('#find-r');
@@ -914,6 +921,7 @@
       setLanguage();
       fullRepaint();
       renderCrumbs();
+      setEmptyState();
       if (treeState.view === 'outline') showOutline();
       code.focus();
     };
@@ -938,6 +946,7 @@
           caretLayer.innerHTML = '';
           setLanguage();
           refreshDiagStatus();
+          setEmptyState();
         }
       } else renderTabs();
     };
@@ -1758,6 +1767,7 @@
     setLanguage();
     renderGutter();
     fullRepaint();
+    setEmptyState();
     setPanel('terminal');
     renderProblems();
     showExplorer();

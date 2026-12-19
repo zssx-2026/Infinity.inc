@@ -870,3 +870,37 @@ button svg { vertical-align: -2px; }
 .statusbar > span { white-space: nowrap; flex: 0 0 auto; }
 .bv-toolbar, .pc-bar, .mc-bar, .vm-bar, .oc-tabs, .oc-ribbon, .toolbar { flex-wrap: wrap; row-gap: 6px; }
 .bv-icon svg, .pc-icon svg { width: 16px; height: 16px; }
+
+/* 编辑器空状态 */
+.cc-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; pointer-events: none; color: var(--text-3); }
+.cc-empty[hidden] { display: none !important; }
+.cc-empty-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+.cc-empty-title { font-size: 13px; color: var(--text-2); }
+.cc-empty-keys { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; max-width: 520px; }
+.cc-empty-keys span { font-size: 11px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--layer); }
+
+/* 组件侧栏底部按钮单行 */
+.vm-list-foot { flex-wrap: nowrap; gap: 4px; }
+.vm-list-foot .vm-btn { flex: 1 1 0; min-width: 0; padding: 0 6px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vm-list-foot .vm-btn:hover { overflow: visible; }
+
+/* 表格数字右对齐与表头 */
+.oc-grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.oc-grid thead th { text-align: center; letter-spacing: .04em; }
+.oc-grid th[data-row] { text-align: right; padding-right: 6px; color: var(--text-3); }
+
+/* 时间线泳道标题浮在片段之上，避免被 0 秒片段压住 */
+.mc-lane-label { position: sticky; left: 0; z-index: 4; background: var(--layer-2); border-right: 1px solid var(--line); }
+
+/* 时间线：紧凑泳道与刻度 */
+.mc-ruler { height: 24px; background: var(--layer-2); border-bottom: 1px solid var(--line); }
+.mc-tick { font: 10px/24px ui-monospace, monospace; color: var(--text-3); padding-left: 3px; border-left: 1px solid var(--line); }
+.mc-lane { height: 46px; background: var(--layer); }
+.mc-lane:nth-child(even) { background: var(--layer-2); }
+.mc-lane-label { font-size: 10.5px; padding: 2px 6px; color: var(--text-3); }
+.mc-pool-item { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; font-size: 12px; }
+.mc-pool-item:hover { background: var(--layer-3); }
+.mc-effect { padding: 4px 8px; border-radius: 6px; font-size: 12px; }
+.mc-effect:hover { background: var(--layer-3); }
+.mc-insp-stack { gap: 8px; }
+.mc-field span { font-size: 11px; color: var(--text-3); }
