@@ -50,7 +50,8 @@ const stub = () => {
     readBase64: async () => '',
     writeText: async (filePath, text) => { window.__writes.push({ filePath, text }); return true; },
     writeBase64: async () => true,
-    listTree: async () => [],
+    listTree: async () => window.__tree || [],
+    readText: async (filePath) => `// ${filePath}\nconst answer = 42;\n`,
     openExternal: async () => true,
     runProcess: async () => ({ ok: true, id: 'behavior-1' }),
     stopProcess: async () => true,
@@ -156,6 +157,48 @@ const cases = [
       return { ok: /已选中 4 处 alice/.test(text), detail: `提示：${text || "（无提示）"}` };
     },
   },
+  {
+    name: 'CodeCraft 通过内嵌选择器打开文件',
+    async run() {
+      window.__tree = [{ name: 'demo.js', path: 'C:\\\\demo\\\\demo.js', dir: false }];
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;left:0;top:0;width:1000px;height:700px;';
+      document.body.appendChild(host);
+      window.mountCodeCraft(host);
+      host.querySelector('#open-file').click();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const row = document.querySelector('.fd-row.file');
+      if (!row) { host.remove(); return { ok: false, detail: '选择器没有列出文件' }; }
+      row.click();
+      const confirm = document.querySelector('#fd-confirm');
+      if (confirm) confirm.click();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const code = host.querySelector('#code');
+      const opened = code.value.includes('const answer = 42');
+      const tabs = host.querySelectorAll('.tab').length;
+      host.remove();
+      return { ok: opened && tabs === 1, detail: `编辑器内容命中=${opened} 标签数=${tabs}` };
+    },
+  },
+  {
+    name: 'VMCraft 切换 Workstation 后列表渲染',
+    async run() {
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;left:0;top:0;width:1000px;height:700px;';
+      document.body.appendChild(host);
+      window.mountVmCraft(host);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const providers = [...host.querySelectorAll('.vm-provider')];
+      const ws = providers.find((node) => node.dataset.provider === 'ws');
+      if (ws) ws.click();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const env = host.querySelector('#vm-env');
+      const empty = host.querySelector('.vm-empty, .vm-empty-small, .vm-item');
+      host.remove();
+      return { ok: Boolean(env && empty), detail: `环境行=${env ? env.textContent.trim().slice(0, 24) : '无'} 列表区=${Boolean(empty)}` };
+    },
+  },
+
 ];
 
 const run = async () => {
