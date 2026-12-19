@@ -383,6 +383,7 @@
       col: 0,
       row: 0,
       freeze: true,
+      freezeCol: false,
       widths: new Map(),
       anchor: { r: 0, c: 0 },
       focus: { r: 0, c: 0 },
@@ -530,7 +531,8 @@
       let html = '<div class="oc-gridwrap"><table class="oc-grid"><thead><tr><th class="oc-corner"></th>';
       for (let c = 0; c < COLS; c += 1) {
         const width = sheet.widths.get(c) || 84;
-        html += `<th data-col="${c}" style="min-width:${width}px;width:${width}px">${colName(c)}<span class="oc-col-resize" data-resize="${c}"></span></th>`;
+        const colStyle = sheet.freezeCol && c === 0 ? 'position:sticky;left:38px;z-index:3;' : '';
+        html += `<th data-col="${c}" style="${colStyle}min-width:${width}px;width:${width}px">${colName(c)}<span class="oc-col-resize" data-resize="${c}"></span></th>`;
       }
       html += '</tr></thead><tbody>';
       for (let r = 0; r < ROWS; r += 1) {

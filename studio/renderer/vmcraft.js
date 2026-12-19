@@ -301,7 +301,7 @@
               <button class="vm-btn" id="vm-off">关机</button>
               <button class="vm-btn" id="vm-suspend">挂起</button>
               <button class="vm-btn" id="vm-reset">重启</button>
-              ${isEsx ? '' : '<button class="vm-btn" id="vm-edit">编辑配置</button><button class="vm-btn" id="vm-gui">控制台窗口</button><button class="vm-btn danger" id="vm-remove">移出列表</button>'}
+              ${isEsx ? '' : '<button class="vm-btn" id="vm-clone">克隆</button><button class="vm-btn" id="vm-edit">编辑配置</button><button class="vm-btn" id="vm-gui">控制台窗口</button><button class="vm-btn danger" id="vm-remove">移出列表</button>'}
             </div>` : state.tab === 'snapshots' ? `
             <div class="vm-snap">
               <div class="vm-snap-bar">
@@ -336,6 +336,8 @@
         $('#vm-reset').addEventListener('click', () => (isEsx ? esxPower(vm.id, 'reset') : wsAction('reset')));
         const gui = $('#vm-gui');
         if (gui) gui.addEventListener('click', () => wsAction('gui'));
+        const clone = $('#vm-clone');
+        if (clone) clone.addEventListener('click', () => renderCloneForm(vm));
         const edit = $('#vm-edit');
         if (edit) edit.addEventListener('click', () => renderEditForm(vm));
         const remove = $('#vm-remove');
@@ -500,6 +502,48 @@
         } else {
           log(`创建失败（${result.status}）：${String(result.body).slice(0, 160)}`);
         }
+      });
+    };
+
+    /* ------------------------------ Workstation 克隆 ------------------------------ */
+    const renderCloneForm = (vm) => {
+      const baseName = vm.name.replace(/[\\/:*?"<>|]/g, "_");
+      mainEl.innerHTML = `
+        <div class="vm-esx">
+          <h2>克隆虚拟机</h2>
+          <label class="vm-field"><span>源</span><input value="${vm.path}" readonly></label>
+          <label class="vm-field"><span>新名称</span><input id="clone-name" value="${baseName}-clone"></label>
+          <label class="vm-field"><span>存放目录</span><span class="vm-dir-row"><input id="clone-dir" placeholder="留空则与源同目录"><button class="vm-btn" id="clone-pick">选择</button></span></label>
+          <label class="vm-field"><span>类型</span><select id="clone-type">
+            <option value="full">完整克隆（独立磁盘）</option>
+            <option value="linked">链接克隆（依赖快照，省空间）</option>
+          </select></label>
+          <div class="vm-actions">
+            <button class="vm-btn primary" id="clone-go">开始克隆</button>
+            <button class="vm-btn" id="clone-cancel">返回</button>
+          </div>
+          <p class="vm-hint">调用 <code>vmrun -T ws clone &lt;源.vmx&gt; &lt;目标.vmx&gt; full|linked</code>，要求源虚拟机处于关机状态。</p>
+        </div>`;
+      $('#clone-cancel').addEventListener('click', () => renderDetail());
+      $('#clone-pick').addEventListener('click', async () => {
+        const dir = await dirDialog('clone');
+        if (dir) $('#clone-dir').value = dir;
+      });
+      $('#clone-go').addEventListener('click', async () => {
+        const name = ($('#clone-name').value.trim() || baseName + '-clone').replace(/[\\/:*?"<>|]/g, '_');
+        const dir = $('#clone-dir').value.trim() || vm.path.replace(/[\\/][^\\/]*$/, '');
+        const type = $("#clone-type").value;
+        const target = `${dir}\\${name}\\${name}.vmx`;
+        log(`克隆到 ${target}（${type}）…`);
+        const result = await run(vmrun(`clone "${vm.path}" "${target}" ${type}`));
+        log(result.out.trim() || `退出码 ${result.code}`);
+        if (result.code === 0) {
+          db.inventory.push({ path: target, name });
+          persist(db);
+          state.selected = target;
+          await listWorkstation();
+        }
+        renderDetail();
       });
     };
 
