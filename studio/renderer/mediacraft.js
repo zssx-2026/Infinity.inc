@@ -287,6 +287,13 @@
         <label class="mc-field"><span>转场时长 ${(clip.transitionDur || 0.4).toFixed(2)}s</span><input type="range" id="f-transition-dur" min="3" max="200" value="${Math.round((clip.transitionDur || 0.4) * 100)}"></label>
         <label class="mc-field"><span>淡入 ${(clip.fadeIn || 0).toFixed(2)}s</span><input type="range" id="f-fade-in" min="0" max="300" value="${Math.round((clip.fadeIn || 0) * 100)}"></label>
         <label class="mc-field"><span>淡出 ${(clip.fadeOut || 0).toFixed(2)}s</span><input type="range" id="f-fade-out" min="0" max="300" value="${Math.round((clip.fadeOut || 0) * 100)}"></label>
+        <label class="mc-field"><span>关键帧插值</span><select id="f-easing">
+          <option value="linear">线性</option>
+          <option value="easeIn">缓入</option>
+          <option value="easeOut">缓出</option>
+          <option value="easeInOut">缓入缓出</option>
+          <option value="hold">保持（跳变）</option>
+        </select></label>
         <div class="mc-insp-actions"><button id="f-key">打关键帧</button><button id="f-key-clear">清除</button><span class="mc-insp-sub" id="f-keys">${(clip.keys || []).length} 个关键帧</span></div>
         <div class="mc-keys" id="f-key-list">${(clip.keys || []).map((key, index) => `<span class="mc-key-chip" data-key="${index}">${fmt(key.at)}</span>`).join('')}</div>
       </div>`;
@@ -297,6 +304,15 @@
       bind('#f-scale', (event) => { clip.scale = Number(event.target.value) / 100; });
       bind('#f-rot', (event) => { clip.rotation = Number(event.target.value); });
       bind('#f-vol', (event) => { clip.volume = Number(event.target.value) / 100; });
+      const easingEl = inspector.querySelector('#f-easing');
+      if (easingEl) {
+        easingEl.value = clip.easing || 'linear';
+        easingEl.addEventListener('change', (event) => {
+          clip.easing = event.target.value;
+          drawFrame();
+          toast(`关键帧插值：${event.target.selectedOptions[0].textContent}`);
+        });
+      }
       const transitionEl = inspector.querySelector('#f-transition');
       if (transitionEl) {
         transitionEl.value = clip.transition || 'none';
@@ -631,6 +647,15 @@
 
     const activeAt = (trackId, time) => state.clips.filter((clip) => clip.track === trackId && time >= clip.start && time < clip.start + clip.duration);
 
+    const EASINGS = {
+      linear: (t) => t,
+      easeIn: (t) => t * t,
+      easeOut: (t) => 1 - (1 - t) * (1 - t),
+      easeInOut: (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2),
+      hold: () => 0,
+    };
+    const easingOf = (clip) => EASINGS[clip.easing] || EASINGS.linear;
+
     const keysAt = (clip, time) => {
       const keys = (clip.keys || []).filter((key) => Number.isFinite(key.at)).sort((a, b) => a.at - b.at);
       if (!keys.length) return null;
@@ -641,7 +666,7 @@
         const a = keys[i - 1];
         const b = keys[i];
         const span = Math.max(0.0001, b.at - a.at);
-        const t = (time - a.at) / span;
+        const t = easingOf(clip)(Math.max(0, Math.min(1, (time - a.at) / span)));
         return {
           opacity: a.opacity + (b.opacity - a.opacity) * t,
           scale: a.scale + (b.scale - a.scale) * t,
