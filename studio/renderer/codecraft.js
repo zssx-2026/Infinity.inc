@@ -457,6 +457,7 @@
       markDirty();
       fullRepaint();
       updateFindMatches(true);
+      scheduleLint();
     });
 
     code.addEventListener('scroll', () => {
@@ -920,7 +921,33 @@
       const symbol = symbolAtLine(pointOf(code.selectionStart, lineStartsOf(code.value)).line);
       const html = parts.map((part, index) => `<span class="${index === parts.length - 1 ? 'last' : ''}">${esc(part)}</span>`).join('<span class="sep">›</span>');
       crumbsEl.innerHTML = symbol ? `${html}<span class="sep">›</span><span class="cc-sym">${esc(symbol.name)}</span>` : html;
+      crumbsEl.style.cursor = 'pointer';
+      crumbsEl.title = '点击列出文件符号';
     };
+
+    crumbsEl.addEventListener('click', () => {
+      if (!activePath) return;
+      const symbols = symbolsOf();
+      if (!symbols.length) { toast('当前文件没有解析到符号', 'bad'); return; }
+      const menu = document.createElement('div');
+      menu.className = 'cc-sym-menu';
+      menu.innerHTML = symbols.map((symbol, index) => `<div class="cc-sym-item" data-index="${index}">
+        <span class="cc-kind">${symbol.kind === 'fn' ? 'ƒ' : symbol.kind === 'cls' ? 'C' : 'v'}</span>
+        <span>${esc(symbol.name)}</span>
+        <span class="cc-sym-line">${symbol.line + 1}</span>
+      </div>`).join('');
+      const rect = crumbsEl.getBoundingClientRect();
+      menu.style.left = `${Math.max(8, rect.left)}px`;
+      menu.style.top = `${rect.bottom + 4}px`;
+      document.body.appendChild(menu);
+      const close = () => menu.remove();
+      menu.querySelectorAll('[data-index]').forEach((node) => node.addEventListener('click', () => {
+        const symbol = symbols[Number(node.dataset.index)];
+        close();
+        jumpTo(activePath, symbol.line, 0);
+      }));
+      setTimeout(() => document.addEventListener('click', close, { once: true }), 0);
+    });
 
     const markDirty = () => {
       const tab = tabs.find((item) => item.path === activePath);
@@ -1628,6 +1655,80 @@
         });
       });
     });
+
+    /* ---------- 实时轻量诊断 ---------- */
+
+    const lintSource = (text) => {
+      const problems = [];
+      const pairs = { '(': ')', '[': ']', '{': '}' };
+      const closing = { ')': '(', ']': '[', '}': '{' };
+      const stack = [];
+      let line = 1;
+      let inString = null;
+      let inLineComment = false;
+      let inBlockComment = false;
+      const NL = String.fromCharCode(10);
+      const BS = String.fromCharCode(92);
+      const starts = lineStartsOf(text);
+      const pointAt = (offset) => {
+        let lo = 0;
+        let hi = starts.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (starts[mid] <= offset) lo = mid; else hi = mid - 1;
+        }
+        return { line: lo + 1, col: offset - starts[lo] + 1 };
+      };
+      for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i];
+        const next = text[i + 1];
+        if (ch === NL) { inLineComment = false; line += 1; continue; }
+        if (inLineComment) continue;
+        if (inBlockComment) {
+          if (ch === '*' && next === '/') { inBlockComment = false; i += 1; }
+          continue;
+        }
+        if (inString) {
+          if (ch === BS) { i += 1; continue; }
+          if (ch === inString) inString = null;
+          continue;
+        }
+        if (ch === '/' && next === '/') { inLineComment = true; i += 1; continue; }
+        if (ch === '/' && next === '*') { inBlockComment = true; i += 1; continue; }
+        if (ch === '"' || ch === "'" || ch === '`') { inString = ch; continue; }
+        if (pairs[ch]) { stack.push({ ch, index: i }); continue; }
+        if (closing[ch]) {
+          const top = stack.pop();
+          if (!top || top.ch !== closing[ch]) {
+            const point = pointAt(i);
+            problems.push({ line: point.line, col: point.col, severity: 'error', message: `多余的 ${ch}`, source: 'lint' });
+          }
+        }
+      }
+      for (const open of stack.slice(-3)) {
+        const point = pointAt(open.index);
+        problems.push({ line: point.line, col: point.col, severity: 'warning', message: `${open.ch} 未闭合`, source: 'lint' });
+      }
+      if (inString) {
+        problems.push({ line: text.split('\n').length, col: 1, severity: 'warning', message: `${inString} 字符串未闭合`, source: 'lint' });
+      }
+      return problems.slice(0, 20);
+    };
+
+    let lintTimer = 0;
+    const scheduleLint = () => {
+      clearTimeout(lintTimer);
+      lintTimer = setTimeout(() => {
+        if (!activePath) return;
+        const compilerDiags = (diags.get(activePath) || []).filter((item) => item.source !== 'lint');
+        const live = lintSource(code.value);
+        const merged = [...live, ...compilerDiags.filter((item) => item.line)];
+        diags.set(activePath, merged);
+        renderGutter();
+        refreshDiagStatus();
+        if (panelMode === 'problems') renderProblems();
+      }, 420);
+    };
 
     /* ---------- 工作区索引：跨文件搜索 / 跳转定义 / 重命名 ---------- */
 
