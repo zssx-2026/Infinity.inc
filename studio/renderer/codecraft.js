@@ -135,6 +135,15 @@
     const caretLayer = $('#cc-carets');
     const emptyState = $('#cc-empty');
     const setEmptyState = () => { if (emptyState) emptyState.hidden = Boolean(activePath); };
+
+    const bpKey = (filePath) => `studio.cc.bp:${filePath}`;
+    const loadBreakpoints = (filePath) => {
+      try { return new Set(JSON.parse(localStorage.getItem(bpKey(filePath)) || '[]')); } catch { return new Set(); }
+    };
+    const saveBreakpoints = (filePath, lines) => {
+      try { localStorage.setItem(bpKey(filePath), JSON.stringify([...lines])); } catch { /* 忽略 */ }
+    };
+    const breakpoints = new Map();
     const findBar = $('#cc-find');
     const findQ = $('#find-q');
     const findR = $('#find-r');
@@ -191,8 +200,9 @@
       for (const item of diags.get(activePath) || []) if (item.line) badLines.add(item.line - 1);
       const caret = pointOf(code.selectionStart, lineStartsOf(code.value)).line;
       let html = '';
+      const marks = activePath ? breakpoints.get(activePath) || new Set() : new Set();
       for (let i = 0; i < total; i += 1) {
-        html += `<div class="cc-ln${badLines.has(i) ? ' err' : ''}${i === caret ? ' cur' : ''}" data-line="${i}">${i + 1}</div>`;
+        html += `<div class="cc-ln${badLines.has(i) ? ' err' : ''}${i === caret ? ' cur' : ''}${marks.has(i) ? ' bp' : ''}" data-line="${i}">${i + 1}</div>`;
       }
       gutter.innerHTML = html;
       gutter.scrollTop = code.scrollTop;
@@ -1428,6 +1438,12 @@
       };
       await sendDebug('Runtime.enable');
       await sendDebug('Debugger.enable');
+      const fileUrl = `file:///${String(activePath).replace(/\\/g, '/')}`;
+      const marks = breakpoints.get(activePath) || loadBreakpoints(activePath);
+      breakpoints.set(activePath, marks);
+      for (const line of marks) {
+        try { await sendDebug('Debugger.setBreakpointByUrl', { lineNumber: line, url: fileUrl }); } catch { /* 忽略 */ }
+      }
       host.querySelector('#cc-debugbar').hidden = false;
       debugState('已连接');
       debugLog('[调试] 已连接 Node Inspector');
@@ -1896,6 +1912,26 @@
       const langs = Object.keys(LABELS).sort();
       sideBody.innerHTML = langs.map((lang) => `<div class="tree-row"><span class="cc-kind">◫</span>${esc(LABELS[lang])}</div>`).join('');
     };
+
+    gutter.addEventListener('click', (event) => {
+      const lineEl = event.target.closest('.cc-ln');
+      if (!lineEl || !activePath) return;
+      const line = Number(lineEl.dataset.line);
+      const marks = breakpoints.get(activePath) || loadBreakpoints(activePath);
+      if (marks.has(line)) marks.delete(line); else marks.add(line);
+      breakpoints.set(activePath, marks);
+      saveBreakpoints(activePath, marks);
+      renderGutter();
+      if (debug.session) {
+        const fileUrl = `file:///${activePath.replace(/\\/g, '/')}`;
+        if (marks.has(line)) {
+          sendDebug('Debugger.setBreakpointByUrl', { lineNumber: line, url: fileUrl }).catch(() => null);
+        } else {
+          sendDebug('Debugger.setBreakpointByUrl', { lineNumber: line, url: fileUrl, condition: 'false' }).catch(() => null);
+        }
+      }
+      toast(marks.has(line) ? `断点 line ${line + 1}` : `取消断点 line ${line + 1}`);
+    });
 
     /* ---------- 拖放打开 ---------- */
     host.addEventListener('dragover', (event) => event.preventDefault());
