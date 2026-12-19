@@ -30,6 +30,12 @@
           <button id="mc-srt-import" title="导入 SRT 字幕">导入字幕</button>
           <button id="mc-srt-export" title="导出 SRT 字幕">导出字幕</button>
           <span class="mc-spacer"></span>
+          <label class="mc-res">导出分辨率 <select id="mc-res">
+            <option value="640x360">640×360</option>
+            <option value="960x540" selected>960×540</option>
+            <option value="1280x720">1280×720</option>
+            <option value="1920x1080">1920×1080</option>
+          </select></label>
           <span class="mc-meta" id="mc-meta">25 fps · 1920×1080</span>
           <button id="mc-open">打开项目</button>
           <button id="mc-save">保存项目</button>
@@ -993,6 +999,14 @@
     host.querySelector('#mc-frame').addEventListener('click', async () => {
       const filePath = await saveFileDialog({ defaultPath: 'frame.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
       if (filePath) await window.studio.writeBase64(filePath, canvas.toDataURL('image/png'));
+    });
+
+    host.querySelector('#mc-res').addEventListener('change', (event) => {
+      const [width, height] = event.target.value.split('x').map(Number);
+      canvas.width = width;
+      canvas.height = height;
+      host.querySelector('#mc-meta').textContent = `25 fps · ${width}×${height}`;
+      drawFrame();
     });
 
     host.querySelector('#mc-export').addEventListener('click', async () => {
