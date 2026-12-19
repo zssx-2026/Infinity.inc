@@ -544,11 +544,15 @@ static int pci_display(u64 *fb, u32 *w, u32 *h, u32 *pitch, u32 *bpp)
                 }
                 if (vendor == 0x15AD && device >= 0x0405)
                 {
+                    /* SVGA-II: BAR0 = I/O ports, BAR1 = register MMIO, BAR2 = framebuffer */
                     u32 bar0 = pci_read32((u8)bus, (u8)dev, (u8)fn, 0x10) & 0xFFFFFFF0u;
                     u32 bar1 = pci_read32((u8)bus, (u8)dev, (u8)fn, 0x14) & 0xFFFFFFF0u;
-                    if (!bar0 || !bar1)
+                    u32 bar2 = pci_read32((u8)bus, (u8)dev, (u8)fn, 0x18) & 0xFFFFFFF0u;
+                    u32 reg_base = (bar1 && bar2) ? bar1 : bar0;
+                    u32 fb_base = (bar1 && bar2) ? bar2 : bar0;
+                    if (!reg_base)
                         continue;
-                    volatile u32 *regs = (volatile u32 *)bar0;
+                    volatile u32 *regs = (volatile u32 *)reg_base;
                     regs[0] = 1;
                     u32 en = regs[1];
                     if (!(en & 1))
@@ -568,7 +572,7 @@ static int pci_display(u64 *fb, u32 *w, u32 *h, u32 *pitch, u32 *bpp)
                     u32 voff = regs[1];
                     if (vw < 320 || vh < 200 || vbpp < 16)
                         continue;
-                    *fb = (u64)bar1 + voff;
+                    *fb = (u64)fb_base + voff;
                     *w = vw;
                     *h = vh;
                     *bpp = vbpp;
@@ -635,7 +639,10 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
     ser_hex("kern", klen);
     ser_hex("pay", plen);
     if (klen <= 0 || plen <= 0)
+    {
+        dbg_out("INFINITY ERROR: kernel/payload not found on the system partition ");
         return 6;
+    }
 
     BootInfo *bi = (BootInfo *)INFO_ADDR;
     for (unsigned i = 0; i < sizeof(BootInfo); i++)
@@ -658,11 +665,28 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
     map_size += 4096;
     void *map = NULL;
     if (g_bs->AllocatePool(2, map_size, &map) != 0)
+    {
+        dbg_out("INFINITY ERROR: out of memory for the boot map ");
         return 2;
-    if (g_bs->GetMemoryMap(&map_size, map, &key, &desc_size, &desc_ver) != 0)
-        return 3;
-    if (g_bs->ExitBootServices(image, key) != 0)
+    }
+    // firmware may move the memory map under us between the two calls, so a
+    // rejected ExitBootServices has to be retried with a fresh key
+    int exited = 0;
+    for (int attempt = 0; attempt < 8 && !exited; attempt++)
+    {
+        map_size = 0;
+        g_bs->GetMemoryMap(&map_size, NULL, &key, &desc_size, &desc_ver);
+        map_size += 8192;
+        if (g_bs->GetMemoryMap(&map_size, map, &key, &desc_size, &desc_ver) != 0)
+            continue;
+        if (g_bs->ExitBootServices(image, key) == 0)
+            exited = 1;
+    }
+    if (!exited)
+    {
+        dbg_out("INFINITY ERROR: exit boot services rejected ");
         return 4;
+    }
 
     jump_to_kernel(INFO_ADDR);
 }

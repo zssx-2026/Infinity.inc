@@ -617,16 +617,31 @@ void setup_frame(Surface *b)
                 if (g_step == 6)
                     ui_focus(1001);
             }
-            else if (g_step == 6 && ui_focused() == 1001)
-                ui_focus(1002);
-            else if (g_step == 6 && ui_focused() == 1002)
-                ui_focus(1003);
             else if (g_step == 6)
             {
-                if (!g_username[0] || !g_pass[0])
-                    snprintf(g_error, sizeof g_error, "请输入用户名和密码");
+                // validate on Enter regardless of which field has focus, so the
+                // focus dance can never leave a stale error on screen
+                g_error[0] = 0;
+                if (!g_username[0])
+                {
+                    snprintf(g_error, sizeof g_error, "请输入用户名");
+                    ui_focus(1001);
+                }
+                else if (strlen(g_pass) < 4)
+                {
+                    snprintf(g_error, sizeof g_error, "密码至少 4 个字符");
+                    ui_focus(1002);
+                }
+                else if (!g_pass2[0])
+                {
+                    snprintf(g_error, sizeof g_error, "请再输入一次密码");
+                    ui_focus(1003);
+                }
                 else if (strcmp(g_pass, g_pass2) != 0)
+                {
                     snprintf(g_error, sizeof g_error, "两次输入的密码不一致");
+                    ui_focus(1003);
+                }
                 else
                 {
                     make_hash(g_username, g_pass);

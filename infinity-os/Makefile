@@ -90,8 +90,8 @@ build/esp.img: build/BOOTX64.EFI $(KERNEL_BIN) build/payload.bin
 	rm -f $@
 	python3 tools/mkesp.py $@ build/espdir
 
-$(ISO): $(KERNEL_BIN) build/payload.bin tools/mkiso_uefi.sh build/BOOTX64.EFI
-	sh tools/mkiso_uefi.sh $(ISO)
+$(ISO): $(KERNEL_BIN) build/payload.bin tools/mkiso_win.sh build/BOOTX64.EFI
+	sh tools/mkiso_win.sh $(ISO)
 
 iso: $(ISO)
 

@@ -231,6 +231,20 @@ int disk_format_gpt_uefi(u32 esp_lba, u32 esp_secs, u32 ifs_lba, u32 ifs_secs)
     mbr[511] = 0xAA;
     if (ata_write(0, 1, mbr) < 0)
         return -1;
+
+    // backup GPT: entries then header at the end of the disk, as firmware checks
+    for (int i = 0; i < 32; i++)
+        if (ata_write(total - 33 + i, 1, entries + i * 512) < 0)
+            return -1;
+    u8 bh[512];
+    memcpy(bh, hdr, sizeof bh);
+    *(u64 *)(bh + 24) = total - 1;   // this header
+    *(u64 *)(bh + 32) = 1;           // alternate
+    *(u64 *)(bh + 72) = total - 33;  // entries
+    *(u32 *)(bh + 16) = 0;
+    *(u32 *)(bh + 16) = crc32(bh, 92);
+    if (ata_write(total - 1, 1, bh) < 0)
+        return -1;
     ata_flush();
     g_uefi_ifs_lba = ifs_lba;
     klog("[disk] UEFI GPT: ESP %u..%u, A: %u..%u\n", esp_lba, esp_lba + esp_secs - 1,
