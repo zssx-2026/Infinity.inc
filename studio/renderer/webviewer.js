@@ -572,6 +572,9 @@
       <button data-act="bookmarks">书签 <span>Ctrl+B</span></button>
       <button data-act="downloads">下载 <span>Ctrl+J</span></button>
       <button data-act="download-url">从地址下载…</button>
+      <button data-act="save-page">页面另存为 HTML</button>
+      <button data-act="copy-url">复制当前地址</button>
+      <button data-act="open-external">用系统浏览器打开</button>
       <div class="bv-menu-sep"></div>
       <button data-act="zoom-in">放大 <span>Ctrl+=</span></button>
       <button data-act="zoom-out">缩小 <span>Ctrl+-</span></button>
@@ -582,7 +585,7 @@
       <button data-act="settings">设置</button>`;
     host.appendChild(menu);
     $('#bv-menu').addEventListener('click', () => { menu.hidden = !menu.hidden; });
-    menu.addEventListener('click', (event) => {
+    menu.addEventListener('click', async (event) => {
       const act = event.target.closest('[data-act]');
       if (!act) return;
       menu.hidden = true;
@@ -591,6 +594,26 @@
       if (action === 'new-tab') createTab(HOME);
       if (action === 'history' || action === 'bookmarks' || action === 'settings') openOverlay(action);
       if (action === 'downloads') paintShelf();
+      if (action === 'save-page') {
+        const current = (tab && tab.url) || HOME;
+        const name = fileNameFor(current).replace(/[\\/:*?"<>|]/g, '_') || 'page.html';
+        const filePath = await saveFileDialog({ defaultPath: name, filters: [{ name: '网页', extensions: ['html'] }] });
+        if (!filePath) return;
+        try {
+          const response = await fetch(current);
+          const text = await response.text();
+          await window.studio.writeText(filePath, text);
+          toast('页面已保存');
+        } catch (error) { toast('保存失败：' + (error.message || error), 'bad'); }
+      }
+      if (action === 'copy-url') {
+        const current = (tab && tab.url) || HOME;
+        try { await navigator.clipboard.writeText(current); toast('已复制地址'); } catch { toast('复制失败', 'bad'); }
+      }
+      if (action === 'open-external') {
+        const current = (tab && tab.url) || HOME;
+        window.studio.openExternal ? window.studio.openExternal(current) : null;
+      }
       if (action === 'download-url') {
         paintShelf();
         const input = host.querySelector('#bv-dl-url');
