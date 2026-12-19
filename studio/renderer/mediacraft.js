@@ -64,6 +64,7 @@
               <input type="range" id="mc-seek" min="0" max="1000" value="0">
               <span class="mc-time" id="mc-duration">00:00.00</span>
               <button id="mc-frame">导出当前帧</button>
+              <label class="mc-snap-toggle"><input type="checkbox" id="mc-snap" checked> 吸附</label>
             </div>
           </div>
           <aside class="mc-inspector">
@@ -98,6 +99,7 @@
       playhead: 0,
       playing: false,
       zoom: 1,
+      snap: true,
       speed: 1,
       duration: 30,
       history: [],
@@ -559,6 +561,7 @@
     };
 
     const snapValue = (value, clip, tolerance) => {
+      if (state.snap === false) return value;
       let best = value;
       let bestDistance = tolerance;
       for (const target of snapTargets(clip)) {
@@ -724,6 +727,19 @@
       durationLabel.textContent = fmt(timelineDuration());
       seek.value = String(Math.round((state.playhead / timelineDuration()) * 1000));
     };
+
+    host.querySelector('#mc-snap').addEventListener('change', (event) => {
+      state.snap = event.target.checked;
+    });
+
+    const timelineEl = host.querySelector('.mc-timeline');
+    timelineEl.addEventListener('wheel', (event) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      state.zoom = Math.max(0.25, Math.min(8, state.zoom * (event.deltaY > 0 ? 0.9 : 1.1)));
+      paintRuler();
+      paintTracks();
+    }, { passive: false });
 
     host.querySelector('#mc-speed').addEventListener('change', (event) => {
       state.speed = Number(event.target.value) || 1;

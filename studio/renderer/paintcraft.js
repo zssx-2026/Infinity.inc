@@ -229,7 +229,7 @@
     const renderLayers = () => {
       layersEl.innerHTML = state.layers.slice().reverse().map((layer, index) => {
         const realIndex = state.layers.length - 1 - index;
-        return `<div class="pc-layer ${realIndex === state.active ? 'active' : ''}" data-i="${realIndex}">
+        return `<div class="pc-layer ${realIndex === state.active ? 'active' : ''}" data-i="${realIndex}" draggable="true">
           <button class="pc-eye" data-eye="${realIndex}" title="显示/隐藏">${layer.visible ? '◉' : '○'}</button>
           <canvas class="pc-thumb" data-thumb="${realIndex}" width="48" height="32"></canvas>
           <span class="pc-layer-name">${layer.name}</span>
@@ -250,6 +250,47 @@
         composite();
         markDirty();
       }));
+      let dragFrom = null;
+      layersEl.querySelectorAll('.pc-layer').forEach((node) => {
+        node.addEventListener('dragstart', (event) => {
+          if (event.target.dataset.eye !== undefined) { event.preventDefault(); return; }
+          dragFrom = Number(node.dataset.i);
+          try { event.dataTransfer.setData('text/plain', String(dragFrom)); } catch { /* 忽略 */ }
+        });
+        node.addEventListener('dragover', (event) => { if (dragFrom !== null) event.preventDefault(); });
+        node.addEventListener('drop', (event) => {
+          if (dragFrom === null) return;
+          event.preventDefault();
+          const to = Number(node.dataset.i);
+          if (to === dragFrom) return;
+          pushHistory();
+          const [moved] = state.layers.splice(dragFrom, 1);
+          state.layers.splice(to, 0, moved);
+          state.active = to;
+          dragFrom = null;
+          renderLayers();
+          composite();
+          markDirty();
+        });
+        node.addEventListener('dblclick', () => {
+          const index = Number(node.dataset.i);
+          const label = node.querySelector('.pc-layer-name');
+          if (!label) return;
+          label.setAttribute('contenteditable', 'true');
+          label.focus();
+          const finish = () => {
+            label.removeAttribute('contenteditable');
+            const name = label.textContent.trim().slice(0, 40);
+            if (name) state.layers[index].name = name;
+            renderLayers();
+            markDirty();
+          };
+          label.addEventListener('blur', finish, { once: true });
+          label.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') { event.preventDefault(); label.blur(); }
+          });
+        });
+      });
       layersEl.querySelectorAll('[data-thumb]').forEach((node) => {
         const index = Number(node.dataset.thumb);
         const ctx = node.getContext('2d');
