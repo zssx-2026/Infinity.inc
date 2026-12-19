@@ -1,12 +1,12 @@
 {
   "name": "infinity-studio-runtime",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "private": true,
   "description": "Infinity Studio 运行时：组件宿主（CodeCraft / ImageCraft / PaintCraft / AudioCraft / VideoCraft / 3DCraft / WebViewer / Office）",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "dist": "node build.mjs",
-    "test": "node test/static-check.mjs && node test/download-resume.mjs"
+    "test": "node test/static-check.mjs && node test/headless-smoke.mjs && node test/download-resume.mjs"
   }
 }
