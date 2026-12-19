@@ -888,6 +888,22 @@
       const mod = event.ctrlKey || event.metaKey;
       if (!mod) return;
       const lower = event.key.toLowerCase();
+      if (lower === 'g' && !event.shiftKey) {
+        event.preventDefault();
+        askInput("跳转到行", String(code.value.slice(0, code.selectionStart).split('\n').length), (value) => {
+          const line = Math.max(1, Math.min(code.value.split('\n').length, Number(value) || 1));
+          const offset = offsetOfLineCol(line - 1, 0);
+          code.focus();
+          code.setSelectionRange(offset, offset);
+          code.scrollTop = Math.max(0, (line - 1) * LINE_H - code.clientHeight / 2);
+          hl.scrollTop = code.scrollTop;
+          gutter.scrollTop = code.scrollTop;
+          updatePos();
+          paintDeco();
+          renderGutter();
+        });
+        return;
+      }
       if (lower === 's' && event.shiftKey && event.altKey) { event.preventDefault(); saveAll(); return; }
       if (lower === 's' && event.shiftKey) { event.preventDefault(); save(true); return; }
       if (lower === 's') { event.preventDefault(); save(false); return; }

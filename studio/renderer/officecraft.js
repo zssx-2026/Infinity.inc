@@ -388,6 +388,7 @@
       focus: { r: 0, c: 0 },
       editing: false,
       findCursor: 0,
+      merges: [],
       values: new Map(),
     };
 
@@ -550,7 +551,10 @@
           const bar = isNum && sheet.data.get(refOf(r, c)) && sheet.data.get(refOf(r, c)).bar
             ? `;background-image:linear-gradient(90deg, rgba(61,90,254,.18) ${barWidth(r, c)}%, transparent ${barWidth(r, c)}%)`
             : '';
-          html += `<td data-r="${r}" data-c="${c}"${cellClass}${css || bar ? ` style="${css}${bar}"` : ''}>${esc(displayOf(r, c))}</td>`;
+          const merge = sheet.merges.find((item) => r >= item.r0 && r <= item.r1 && c >= item.c0 && c <= item.c1);
+          if (merge && !(merge.r0 === r && merge.c0 === c)) continue;
+          const span = merge ? ` rowspan="${merge.r1 - merge.r0 + 1}" colspan="${merge.c1 - merge.c0 + 1}"` : "";
+          html += `<td data-r="${r}" data-c="${c}"${span}${cellClass}${css || bar ? ` style="${css}${bar}"` : ''}>${esc(displayOf(r, c))}</td>`;
         }
         html += '</tr>';
       }
@@ -886,6 +890,31 @@
       sheet.focus = { r: Math.max(targetR1, r1), c: Math.max(targetC1, c1) };
       refreshValues();
       paintSelection();
+    };
+
+    const mergeSelection = () => {
+      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
+      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
+      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+      if (r0 === r1 && c0 === c1) { toast("先框选要合并的区域", "bad"); return; }
+      sheet.merges = sheet.merges.filter((item) => item.r1 < r0 || item.r0 > r1 || item.c1 < c0 || item.c0 > c1);
+      sheet.merges.push({ r0, r1, c0, c1 });
+      markDirty();
+      renderSheet();
+      toast(`已合并 ${refOf(r0, c0)}:${refOf(r1, c1)}`);
+    };
+    const unmergeSelection = () => {
+      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
+      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
+      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+      const before = sheet.merges.length;
+      sheet.merges = sheet.merges.filter((item) => item.r1 < r0 || item.r0 > r1 || item.c1 < c0 || item.c0 > c1);
+      if (sheet.merges.length === before) { toast("选区没有合并单元格", "bad"); return; }
+      markDirty();
+      renderSheet();
+      toast("已取消合并");
     };
 
     const showFindReplace = () => {
@@ -1317,6 +1346,7 @@
         ['左', () => applyStyle({ align: 'left' })], ['中', () => applyStyle({ align: 'center' })], ['右', () => applyStyle({ align: 'right' })],
         ['数字', () => applyStyle({ numFmt: '#,##0' })], ['两位小数', () => applyStyle({ numFmt: '0.00' })], ['百分比', () => applyStyle({ numFmt: '0.0%' })], ['货币', () => applyStyle({ numFmt: '¥#,##0' })],
         ['升序', () => sortRange(true)], ['降序', () => sortRange(false)], ['查找替换', () => showFindReplace()],
+        ['合并单元格', () => mergeSelection()], ['取消合并', () => unmergeSelection()],
         ['求和', () => insertFormula('SUM')], ['平均', () => insertFormula('AVERAGE')], ['计数', () => insertFormula('COUNT')],
         ['图表', () => openChartFromSelection()],
         ['数据条', () => {
@@ -1382,6 +1412,7 @@
         sheet: {
           data: Array.from(sheet.data.entries()),
           style: Array.from(sheet.style.entries()),
+          merges: sheet.merges,
         },
       };
       const filePath = await saveFileDialog({ defaultPath: 'document.is-ocp', filters: [{ name: 'OfficeCraft 项目', extensions: ['is-ocp', 'is-ocpx'] }] });
@@ -1402,6 +1433,7 @@
         if (payload.sheet) {
           sheet.data = new Map(payload.sheet.data || []);
           sheet.style = new Map(payload.sheet.style || []);
+          sheet.merges = Array.isArray(payload.sheet.merges) ? payload.sheet.merges : [];
           recompute();
         }
         state.mode = payload.mode || 'doc';
