@@ -932,6 +932,31 @@
       setTrackMuted(track, !trackMuted().has(track));
     }));
 
+    /* 预览画面里直接拖动选中片段，改变它的位置偏移 */
+    canvas.addEventListener('pointerdown', (event) => {
+      const selectedId = (state.selected || [])[0] || (state.selectedIds || [])[0];
+      const clip = state.clips.find((item) => item.id === selectedId);
+      if (!clip || (clip.kind === 'text' && !clip.kind)) return;
+      const bounds = canvas.getBoundingClientRect();
+      const start = { x: event.clientX, y: event.clientY };
+      const origin = { x: clip.x || 0, y: clip.y || 0 };
+      canvas.setPointerCapture(event.pointerId);
+      const onMove = (moveEvent) => {
+        const scaleX = canvas.width / bounds.width;
+        const scaleY = canvas.height / bounds.height;
+        clip.x = origin.x + (moveEvent.clientX - start.x) * scaleX;
+        clip.y = origin.y + (moveEvent.clientY - start.y) * scaleY;
+        drawFrame();
+      };
+      const onUp = () => {
+        canvas.removeEventListener('pointermove', onMove);
+        canvas.removeEventListener('pointerup', onUp);
+        toast('位置已更新');
+      };
+      canvas.addEventListener('pointermove', onMove);
+      canvas.addEventListener('pointerup', onUp, { once: true });
+    });
+
     timelineEl.addEventListener('contextmenu', (event) => {
         const clipEl = event.target.closest ? event.target.closest('[data-clip]') : null;
         if (!clipEl) return;

@@ -53,6 +53,17 @@
             <label class="pc-color"><input type="color" id="pc-bg" value="#ffffff"><span>背景</span></label>
             <button class="pc-icon" id="pc-swap" title="交换颜色">${icon('refresh')}</button>
           </div>
+          <div class="pc-group pc-textopts">
+            <label>字体 <select id="pc-font">
+              <option value="Microsoft YaHei UI">微软雅黑</option>
+              <option value="SimSun">宋体</option>
+              <option value="SimHei">黑体</option>
+              <option value="KaiTi">楷体</option>
+              <option value="Consolas">Consolas</option>
+              <option value="Arial">Arial</option>
+            </select></label>
+            <label>字号 <input type="range" id="pc-fontsize" min="8" max="240" value="48"><b id="pc-fontsize-val">48</b></label>
+          </div>
           <div class="pc-group pc-sliders">
             <label>粗细 <input type="range" id="pc-size" min="1" max="200" value="18"><b id="pc-size-val">18</b></label>
             <label>硬度 <input type="range" id="pc-hard" min="0" max="100" value="70"><b id="pc-hard-val">70</b></label>
@@ -171,6 +182,8 @@
       layers: [],
       active: 0,
       selection: null,
+      font: 'Microsoft YaHei UI',
+      fontSize: 48,
       drawing: false,
       last: null,
       snapshot: null,
@@ -455,6 +468,14 @@
     $('#pc-alpha').addEventListener('input', (event) => { state.alpha = Number(event.target.value) / 100; updateBrush(); });
     $('#pc-fg').addEventListener('input', (event) => { state.fg = event.target.value; });
     $('#pc-bg').addEventListener('input', (event) => { state.bg = event.target.value; });
+    const fontEl = $('#pc-font');
+    const fontsizeEl = $('#pc-fontsize');
+    fontEl.addEventListener('change', () => { state.font = fontEl.value; });
+    fontsizeEl.addEventListener('input', () => {
+      state.fontSize = Number(fontsizeEl.value);
+      $('#pc-fontsize-val').textContent = fontsizeEl.value;
+    });
+
     $('#pc-swap').addEventListener('click', () => {
       const fg = state.fg;
       state.fg = state.bg;
@@ -713,9 +734,10 @@
         ctx.save();
         clipToSelection(ctx);
         ctx.fillStyle = state.fg;
-        ctx.font = `${Math.max(10, state.size * 2)}px "Microsoft YaHei UI", "PingFang SC", sans-serif`;
+        const fontPx = Math.max(10, state.fontSize || state.size * 2);
+        ctx.font = `${fontPx}px "${state.font || 'Microsoft YaHei UI'}", "PingFang SC", sans-serif`;
         text.split('\n').forEach((line, index) => {
-          ctx.fillText(line, textAnchor.x, textAnchor.y + index * Math.max(14, state.size * 2.4));
+          ctx.fillText(line, textAnchor.x, textAnchor.y + index * Math.max(14, fontPx * 1.25));
         });
         ctx.restore();
         composite();
