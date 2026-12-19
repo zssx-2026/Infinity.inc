@@ -1000,3 +1000,10 @@ button svg { vertical-align: -2px; }
 .cc-refs-hit:hover { background: var(--accent-soft); }
 .cc-refs-line { color: var(--text-3); min-width: 26px; text-align: right; font-variant-numeric: tabular-nums; }
 .cc-refs-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.cc-scm-row { display: flex; align-items: center; gap: 6px; position: relative; }
+.cc-scm-code.staged { color: #3ba55d; }
+.cc-scm-act { margin-left: auto; width: 16px; text-align: center; color: var(--text-3); border-radius: 3px; }
+.cc-scm-act:hover { background: var(--accent-soft); color: var(--accent); }
+.cc-scm-commit { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--line); }
+.cc-scm-commit input { flex: 1; height: 26px; font-size: 11.5px; }

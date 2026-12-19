@@ -1187,7 +1187,7 @@
       if (payload.id === liveId) { appendPanel(`\n[退出码 ${payload.code}]\n`); liveId = null; }
     });
 
-    const runCapture = async (command, cwd) => {
+    const runCapture = async (command, cwd, timeoutMs) => {
       const result = await window.studio.runProcess({ command, cwd: cwd || folderRoot || undefined });
       if (!result || !result.ok) return { code: -1, out: String((result && result.message) || '无法启动进程') };
       let out = ORPHANS.get(result.id) || '';
@@ -1198,7 +1198,7 @@
           if (!capture.has(result.id)) return;
           capture.delete(result.id);
           resolve({ code: -2, out: '超时' });
-        }, 40000);
+        }, timeoutMs || 40000);
       });
     };
 
@@ -2090,43 +2090,87 @@
         sideBody.innerHTML = `<div class="side-empty">${esc((status.out || 'git 不可用').trim().split('\n')[0])}<br>该目录可能不是 Git 仓库。</div>`;
         return;
       }
-      const rows = status.out.replace(/\r/g, '').split('\n').filter(Boolean).map((line) => ({ code: line.slice(0, 2), path: line.slice(3).trim() }));
-      const log = await runCapture('git log --oneline -6', folderRoot);
-      sideBody.innerHTML = `
-        <div class="cc-scm-group">更改 (${rows.length})</div>
-        ${rows.length ? rows.map((row, index) => `<div class="tree-row cc-scm-row" data-idx="${index}"><span class="cc-scm-code">${esc(row.code.trim() || 'M')}</span>${esc(baseName(row.path))}</div>`).join('') : '<div class="side-empty">工作区干净</div>'}
-        <div class="cc-scm-group">最近提交</div>
-        <div class="cc-scm-log">${esc((log.out || '').trim())}</div>
-        <div class="cc-scm-commit">
-          <input id="scm-msg" placeholder="提交信息">
-          <button id="scm-commit">提交全部</button>
-        </div>`;
-      sideBody.querySelectorAll('[data-idx]').forEach((node) => node.addEventListener('click', async () => {
-        const row = rows[Number(node.dataset.idx)];
-        const full = `${folderRoot}\\${row.path.replace(/\//g, '\\')}`;
-        await openFile(full);
-        const diff = await runCapture(`git diff -- "${row.path}"`, folderRoot);
-        if (!diff.out.trim()) {
-          const staged = await runCapture(`git diff --cached -- "${row.path}"`, folderRoot);
-          setPanel('output');
-          appendPanel(`\n$ git diff --cached -- ${row.path}\n${staged.out.trim() || '（无差异：新文件或已暂存为空）'}\n`);
-          return;
-        }
-        setPanel('output');
-        appendPanel(`\n$ git diff -- ${row.path}\n`);
-        diff.out.replace(/\r/g, '').split('\n').forEach((line) => {
-          if (line.startsWith('+') && !line.startsWith('+++')) appendPanel(`${line}\n`);
-          else if (line.startsWith('-') && !line.startsWith('---')) appendPanel(`${line}\n`);
-        });
+      const rows = status.out.replace(/\r/g, '').split('\n').filter(Boolean).map((line) => ({
+        code: line.slice(0, 2),
+        path: line.slice(3).trim().replace(/^"|"$/g, ''),
       }));
-      sideBody.querySelector('#scm-commit').addEventListener('click', async () => {
-        const msg = sideBody.querySelector('#scm-msg').value.trim();
-        if (!msg) { toast('先写提交信息', 'bad'); return; }
-        const safe = msg.replace(/"/g, "'");
-        const result = await runCapture(`git add -A && git commit -m "${safe}"`, folderRoot);
-        toast(result.code === 0 ? '已提交' : '提交失败', result.code === 0 ? '' : 'bad');
-        showScm();
-      });
+      const staged = rows.filter((row) => row.code[0] !== ' ' && row.code[0] !== '?');
+      const unstaged = rows.filter((row) => row.code[1] !== ' ' || row.code[0] === '?');
+      const log = await runCapture('git log --oneline -6', folderRoot);
+      const paintScm = () => {
+        sideBody.innerHTML = `
+          <div class="cc-scm-group">已暂存 (${staged.length})</div>
+          ${staged.length ? staged.map((row, index) => `<div class="tree-row cc-scm-row" data-staged="${index}"><span class="cc-scm-code staged">${esc(row.code.trim() || 'M')}</span>${esc(baseName(row.path))}<span class="cc-scm-act" data-unstage="${esc(row.path)}" title="取消暂存">−</span></div>`).join('') : '<div class="side-empty">没有已暂存更改</div>'}
+          <div class="cc-scm-group">更改 (${unstaged.length})</div>
+          ${unstaged.length ? unstaged.map((row, index) => `<div class="tree-row cc-scm-row" data-idx="${index}"><span class="cc-scm-code">${esc(row.code.trim() || 'M')}</span>${esc(baseName(row.path))}<span class="cc-scm-act" data-stage="${esc(row.path)}" title="暂存">＋</span></div>`).join('') : '<div class="side-empty">工作区干净</div>'}
+          <div class="cc-scm-group">最近提交</div>
+          <div class="cc-scm-log">${esc((log.out || '').trim())}</div>
+          <div class="cc-scm-commit">
+            <input id="scm-msg" placeholder="提交信息">
+            <button id="scm-commit">提交</button>
+            <button id="scm-push" title="推送到远端">推送</button>
+          </div>`;
+
+        const openDiff = async (row) => {
+          const full = `${folderRoot}\\${row.path.replace(/\//g, '\\')}`;
+          await openFile(full);
+          const stagedDiff = await runCapture(`git diff --cached -- "${row.path}"`, folderRoot);
+          const workDiff = await runCapture(`git diff -- "${row.path}"`, folderRoot);
+          setPanel('output');
+          appendPanel(`\n$ git diff --cached -- ${row.path}\n`);
+          if (stagedDiff.out.trim()) {
+            stagedDiff.out.replace(/\r/g, '').split('\n').forEach((line) => {
+              if ((line.startsWith('+') && !line.startsWith('+++')) || (line.startsWith('-') && !line.startsWith('---'))) appendPanel(`${line}\n`);
+            });
+          } else appendPanel('（无已暂存差异）\n');
+          appendPanel(`\n$ git diff -- ${row.path}\n`);
+          if (workDiff.out.trim()) {
+            workDiff.out.replace(/\r/g, '').split('\n').forEach((line) => {
+              if ((line.startsWith('+') && !line.startsWith('+++')) || (line.startsWith('-') && !line.startsWith('---'))) appendPanel(`${line}\n`);
+            });
+          } else appendPanel('（无未暂存差异）\n');
+        };
+
+        sideBody.querySelectorAll('[data-idx]').forEach((node) => node.addEventListener('click', (event) => {
+          if (event.target.dataset.stage !== undefined) return;
+          openDiff(unstaged[Number(node.dataset.idx)]);
+        }));
+        sideBody.querySelectorAll('[data-staged]').forEach((node) => node.addEventListener('click', (event) => {
+          if (event.target.dataset.unstage !== undefined) return;
+          openDiff(staged[Number(node.dataset.staged)]);
+        }));
+        sideBody.querySelectorAll('[data-stage]').forEach((node) => node.addEventListener('click', async (event) => {
+          event.stopPropagation();
+          const result = await runCapture(`git add -- "${node.dataset.stage}"`, folderRoot);
+          if (result.code !== 0) toast('暂存失败', 'bad');
+          showScm();
+        }));
+        sideBody.querySelectorAll('[data-unstage]').forEach((node) => node.addEventListener('click', async (event) => {
+          event.stopPropagation();
+          const result = await runCapture(`git restore --staged -- "${node.dataset.unstage}"`, folderRoot);
+          if (result.code !== 0) toast('取消暂存失败', 'bad');
+          showScm();
+        }));
+        sideBody.querySelector('#scm-commit').addEventListener('click', async () => {
+          const msg = sideBody.querySelector('#scm-msg').value.trim();
+          if (!msg) { toast('先写提交信息', 'bad'); return; }
+          const safe = msg.replace(/"/g, "'");
+          const hasStaged = (await runCapture('git diff --cached --name-only', folderRoot)).out.trim().length > 0;
+          const command = hasStaged ? `git commit -m "${safe}"` : `git add -A && git commit -m "${safe}"`;
+          const result = await runCapture(command, folderRoot);
+          toast(result.code === 0 ? '已提交' : '提交失败', result.code === 0 ? '' : 'bad');
+          if (result.code !== 0) { setPanel('output'); appendPanel(`\n$ ${command}\n${result.out.trim()}\n`); }
+          showScm();
+        });
+        sideBody.querySelector('#scm-push').addEventListener('click', async () => {
+          setPanel('output');
+          appendPanel('\n$ git push\n');
+          const result = await runCapture('git push', folderRoot, 120000);
+          appendPanel(`${result.out.trim() || `（退出码 ${result.code}）`}\n`);
+          toast(result.code === 0 ? '已推送' : '推送失败', result.code === 0 ? '' : 'bad');
+        });
+      };
+      paintScm();
     };
 
     const showExtensions = () => {
