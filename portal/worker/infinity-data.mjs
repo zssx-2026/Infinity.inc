@@ -469,6 +469,15 @@ function workersAiModelFor(model) {
   return WORKERS_AI_MODELS.fast;
 }
 
+async function workersAiText(body, env) {
+  const response = await workersAiRelay({ ...body, stream: false }, env, {});
+  if (!response || response.status !== 200) return '';
+  try {
+    const data = await response.json();
+    return String(data.text || data.answer || (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '');
+  } catch { return ''; }
+}
+
 async function workersAiRelay(body, env, headers) {
   const token = env.CF_AI_TOKEN || '';
   const account = env.CF_ACCOUNT_ID || '';
@@ -610,7 +619,15 @@ async function aiRelay(request, env, headers) {
           text = result.answer;
           send({ choices: [{ delta: { content: result.answer } }] });
         }
-        if (!text) VIBEX_DOWN_UNTIL = Date.now() + 10 * 60 * 1000;
+        if (!text) {
+          VIBEX_DOWN_UNTIL = Date.now() + 10 * 60 * 1000;
+          const rescued = await workersAiText(body, env);
+          if (rescued) {
+            text = rescued;
+            send({ choices: [{ delta: { content: rescued } }] });
+            send({ type: 'model', model: 'cloudflare-workers-ai' });
+          }
+        }
         const usage = {
           prompt_tokens: Math.max(1, Math.ceil(prompt.length / 4)),
           completion_tokens: Math.max(1, Math.ceil(text.length / 4)),
