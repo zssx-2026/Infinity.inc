@@ -632,7 +632,90 @@
       const nameEl = host.querySelector('#oc-name');
       if (nameEl) nameEl.textContent = rangeText();
       updateStatus();
-      placeFillHandle();
+      surface.querySelectorAll('td[data-r]').forEach((cell) => {
+        cell.addEventListener('contextmenu', (event) => {
+          event.preventDefault();
+          const r = Number(cell.dataset.r);
+          const c = Number(cell.dataset.c);
+          if (!inRange(r, c)) { sheet.anchor = { r, c }; sheet.focus = { r, c }; paintSelection(); }
+          openCellMenu(event, r, c);
+        });
+      });
+      paintSelection();
+    };
+
+    const shiftRows = (fromRow, delta) => {
+      const next = new Map();
+      for (const [ref, cell] of sheet.data.entries()) {
+        const m = /^([A-Z]+)(\d+)$/.exec(ref);
+        const row = Number(m[2]) - 1;
+        const target = row >= fromRow ? row + delta : row;
+        if (target < 0 || target >= ROWS) continue;
+        next.set(refOf(target, [...m[1]].reduce((acc, ch) => acc * 26 + (ch.charCodeAt(0) - 64), 0) - 1), cell);
+      }
+      sheet.data = next;
+      recompute();
+      markDirty();
+      refreshValues();
+      paintSelection();
+    };
+
+    const shiftCols = (fromCol, delta) => {
+      const next = new Map();
+      for (const [ref, cell] of sheet.data.entries()) {
+        const m = /^([A-Z]+)(\d+)$/.exec(ref);
+        const col = [...m[1]].reduce((acc, ch) => acc * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
+        const target = col >= fromCol ? col + delta : col;
+        if (target < 0 || target >= COLS) continue;
+        next.set(refOf(Number(m[2]) - 1, target), cell);
+      }
+      sheet.data = next;
+      recompute();
+      markDirty();
+      refreshValues();
+      paintSelection();
+    };
+
+    const openCellMenu = (event, row, col) => {
+      host.querySelectorAll('.oc-ctx').forEach((node) => node.remove());
+      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
+      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
+      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+      const menu = document.createElement('div');
+      menu.className = 'oc-ctx';
+      menu.style.left = event.clientX + 'px';
+      menu.style.top = event.clientY + 'px';
+      menu.innerHTML = `
+        <div class="oc-ctx-item" data-act="row-above">上方插入行</div>
+        <div class="oc-ctx-item" data-act="row-below">下方插入行</div>
+        <div class="oc-ctx-item" data-act="row-delete">删除选中行</div>
+        <div class="oc-ctx-sep"></div>
+        <div class="oc-ctx-item" data-act="col-left">左侧插入列</div>
+        <div class="oc-ctx-item" data-act="col-right">右侧插入列</div>
+        <div class="oc-ctx-item" data-act="col-delete">删除选中列</div>
+        <div class="oc-ctx-sep"></div>
+        <div class="oc-ctx-item" data-act="clear">清空选区内容</div>`;
+      document.body.appendChild(menu);
+      const close = () => menu.remove();
+      setTimeout(() => document.addEventListener('mousedown', close, { once: true }), 0);
+      menu.querySelectorAll('[data-act]').forEach((node) => node.addEventListener('click', () => {
+        const act = node.dataset.act;
+        menu.remove();
+        if (act === 'row-above') shiftRows(r0, 1);
+        else if (act === 'row-below') shiftRows(r1 + 1, 1);
+        else if (act === 'row-delete') shiftRows(r0, -(r1 - r0 + 1));
+        else if (act === 'col-left') shiftCols(c0, 1);
+        else if (act === 'col-right') shiftCols(c1 + 1, 1);
+        else if (act === 'col-delete') shiftCols(c0, -(c1 - c0 + 1));
+        else if (act === 'clear') {
+          for (let r = r0; r <= r1; r += 1) for (let c = c0; c <= c1; c += 1) setCell(r, c, '');
+          refreshValues();
+          paintSelection();
+        }
+        void row;
+        void col;
+      }));
     };
 
     const placeFillHandle = () => {

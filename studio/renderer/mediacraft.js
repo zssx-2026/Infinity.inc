@@ -813,6 +813,75 @@
       }
     };
 
+    const openClipMenu = (event, clip) => {
+      host.querySelectorAll('.mc-ctx').forEach((node) => node.remove());
+      const menu = document.createElement('div');
+      menu.className = 'mc-ctx';
+      menu.style.left = event.clientX + 'px';
+      menu.style.top = event.clientY + 'px';
+      menu.innerHTML = `
+        <div class="mc-ctx-item" data-act="split">在播放头分割</div>
+        <div class="mc-ctx-item" data-act="duplicate">复制片段</div>
+        <div class="mc-ctx-item" data-act="mute">${clip.muted ? '取消静音' : '静音'}</div>
+        <div class="mc-ctx-item danger" data-act="delete">删除片段</div>`;
+      document.body.appendChild(menu);
+      const close = () => menu.remove();
+      setTimeout(() => document.addEventListener('mousedown', close, { once: true }), 0);
+      menu.querySelectorAll('[data-act]').forEach((node) => node.addEventListener('click', () => {
+        const act = node.dataset.act;
+        menu.remove();
+        if (act === 'split') {
+          splitAtPlayhead(clip);
+          return;
+        }
+        if (act === 'duplicate') {
+          const copy = { ...clip, id: uid(), start: clip.start + clip.duration, keys: (clip.keys || []).map((key) => ({ ...key, at: key.at + clip.duration })) };
+          state.clips.push(copy);
+          state.selected = [copy.id];
+          paintTracks();
+          toast('已复制片段');
+          return;
+        }
+        if (act === 'mute') {
+          clip.muted = !clip.muted;
+          const element = clip.media ? elementFor(clip.media) : null;
+          if (element) element.muted = Boolean(clip.muted);
+          drawFrame();
+          paintTracks();
+          toast(clip.muted ? '已静音' : '已取消静音');
+          return;
+        }
+        if (act === 'delete') {
+          state.clips = state.clips.filter((item) => item.id !== clip.id);
+          state.selected = [];
+          paintTracks();
+          drawFrame();
+          toast('已删除片段');
+        }
+      }));
+    };
+
+    const splitAtPlayhead = (clip) => {
+      const local = state.playhead;
+      if (local <= clip.start + 0.05 || local >= clip.start + clip.duration - 0.05) { toast('播放头不在片段内部', 'bad'); return; }
+      const leftDuration = local - clip.start;
+      const right = {
+        ...clip,
+        id: uid(),
+        start: local,
+        duration: clip.duration - leftDuration,
+        offset: (clip.offset || 0) + leftDuration * (clip.speed || 1),
+        keys: (clip.keys || []).filter((key) => key.at >= local).map((key) => ({ ...key, at: key.at - local })),
+      };
+      clip.duration = leftDuration;
+      clip.keys = (clip.keys || []).filter((key) => key.at < local);
+      state.clips.push(right);
+      state.selected = [clip.id, right.id];
+      paintTracks();
+      drawFrame();
+      toast('已在播放头分割');
+    };
+
     let raf = 0;
     let lastTick = 0;
     const loop = (now) => {
@@ -839,7 +908,18 @@
     });
 
     const timelineEl = host.querySelector('.mc-timeline');
-    timelineEl.addEventListener('wheel', (event) => {
+      timelineEl.addEventListener('contextmenu', (event) => {
+        const clipEl = event.target.closest ? event.target.closest('[data-clip]') : null;
+        if (!clipEl) return;
+        event.preventDefault();
+        const clip = state.clips.find((item) => item.id === clipEl.dataset.clip);
+        if (!clip) return;
+        state.selected = [clip.id];
+        paintTracks();
+        openClipMenu(event, clip);
+      });
+
+      timelineEl.addEventListener('wheel', (event) => {
       if (!(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
       state.zoom = Math.max(0.25, Math.min(8, state.zoom * (event.deltaY > 0 ? 0.9 : 1.1)));

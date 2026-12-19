@@ -1027,3 +1027,9 @@ button svg { vertical-align: -2px; }
 .cc-ctx-item:hover { background: var(--accent-soft); color: var(--text); }
 .cc-ctx-item.danger { color: #e5484d; }
 .cc-ctx-item.danger:hover { background: rgba(229, 72, 77, .14); }
+
+.oc-ctx, .mc-ctx { position: fixed; z-index: 140; min-width: 150px; padding: 4px; background: var(--layer); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 16px 40px rgba(0, 0, 0, .38); }
+.oc-ctx-item, .mc-ctx-item { padding: 6px 10px; font-size: 12px; border-radius: 5px; cursor: pointer; color: var(--text-2); }
+.oc-ctx-item:hover, .mc-ctx-item:hover { background: var(--accent-soft); color: var(--text); }
+.oc-ctx-item.danger, .mc-ctx-item.danger { color: #e5484d; }
+.oc-ctx-sep { height: 1px; margin: 4px 6px; background: var(--line); }
