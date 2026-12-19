@@ -904,3 +904,11 @@ button svg { vertical-align: -2px; }
 .mc-effect:hover { background: var(--layer-3); }
 .mc-insp-stack { gap: 8px; }
 .mc-field span { font-size: 11px; color: var(--text-3); }
+
+/* Office 图表浮层 */
+.oc-chart-overlay { position: absolute; inset: 0; background: rgba(12,16,23,.34); display: flex; align-items: center; justify-content: center; z-index: 40; }
+.oc-chart-card { background: var(--layer); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-3); padding: 12px; }
+.oc-chart-head { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; }
+.oc-chart-types { display: flex; gap: 4px; }
+.oc-chart-types .oc-btn.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+.oc-chart-canvas { display: block; border: 1px solid var(--line); border-radius: 6px; }

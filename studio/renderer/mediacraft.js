@@ -615,8 +615,8 @@
       ctx.save();
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      const layer = activeAt('v1', state.playhead).slice(-1)[0];
-      if (layer) {
+      const v1Layers = activeAt('v1', state.playhead);
+      for (const layer of v1Layers) {
         const element = layer.media ? elementFor(layer.media) : null;
         if (element) {
           const local = state.playhead - layer.start;

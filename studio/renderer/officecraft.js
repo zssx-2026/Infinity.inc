@@ -936,6 +936,7 @@
         ['数字', () => applyStyle({ numFmt: '#,##0' })], ['两位小数', () => applyStyle({ numFmt: '0.00' })], ['百分比', () => applyStyle({ numFmt: '0.0%' })], ['货币', () => applyStyle({ numFmt: '¥#,##0' })],
         ['升序', () => sortRange(true)], ['降序', () => sortRange(false)],
         ['求和', () => insertFormula('SUM')], ['平均', () => insertFormula('AVERAGE')], ['计数', () => insertFormula('COUNT')],
+        ['图表', () => openChartFromSelection()],
         ['导入 CSV', importCsv], ['导出 CSV', exportCsv], ['清空选区', clearSelection],
       ],
       slides: [
@@ -1044,6 +1045,155 @@
       event.preventDefault();
       pasteText(text);
     });
+
+    function openChartFromSelection() {
+      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
+      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
+      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+      const rows = [];
+      for (let r = r0; r <= r1; r += 1) {
+        let label = str(evalRef(r, c0));
+        let value = null;
+        for (let c = c0 + 1; c <= c1; c += 1) {
+          const raw = num(evalRef(r, c), null);
+          if (raw !== null && !Number.isNaN(raw)) { value = raw; break; }
+        }
+        if (value === null) {
+          const first = num(evalRef(r, c0), null);
+          if (first !== null && !Number.isNaN(first)) { value = first; label = colName(c0) + (r + 1); }
+        }
+        if (value !== null && !Number.isNaN(value)) rows.push({ label, value });
+      }
+      if (!rows.length) { toast('选区里没有可绘制的数值', 'bad'); return; }
+
+      const overlay = document.createElement('div');
+      overlay.className = 'oc-chart-overlay';
+      overlay.innerHTML = `
+        <div class="oc-chart-card">
+          <div class="oc-chart-head">
+            <strong>图表</strong>
+            <div class="oc-chart-types">
+              <button class="oc-btn active" data-kind="bar">柱状</button>
+              <button class="oc-btn" data-kind="line">折线</button>
+              <button class="oc-btn" data-kind="pie">饼图</button>
+            </div>
+            <span style="flex:1"></span>
+            <button class="oc-btn" id="oc-chart-export">导出 PNG</button>
+            <button class="oc-btn" id="oc-chart-close">关闭</button>
+          </div>
+          <canvas class="oc-chart-canvas" id="oc-chart-canvas" width="720" height="400"></canvas>
+        </div>`;
+      host.appendChild(overlay);
+      const canvasEl = overlay.querySelector('#oc-chart-canvas');
+      const cctx = canvasEl.getContext('2d');
+      let kind = 'bar';
+
+      const draw = () => {
+        const width = canvasEl.width;
+        const height = canvasEl.height;
+        const pad = { left: 56, right: 24, top: 28, bottom: 48 };
+        cctx.clearRect(0, 0, width, height);
+        cctx.fillStyle = '#ffffff';
+        cctx.fillRect(0, 0, width, height);
+        const max = Math.max(...rows.map((row) => row.value), 1);
+        const min = Math.min(0, ...rows.map((row) => row.value));
+        const plotW = width - pad.left - pad.right;
+        const plotH = height - pad.top - pad.bottom;
+        const palette = ['#3d5afe', '#00b8a9', '#f6a609', '#e5484d', '#7c5cff', '#12b886', '#ff8b3d'];
+
+        cctx.font = '11px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+        cctx.textBaseline = 'middle';
+        if (kind === 'pie') {
+          const total = rows.reduce((sum, row) => sum + Math.max(0, row.value), 0) || 1;
+          let angle = -Math.PI / 2;
+          const cx = width / 2 - 60;
+          const cy = height / 2;
+          const radius = Math.min(plotW, plotH) / 2;
+          rows.forEach((row, index) => {
+            const slice = (Math.max(0, row.value) / total) * Math.PI * 2;
+            cctx.beginPath();
+            cctx.moveTo(cx, cy);
+            cctx.arc(cx, cy, radius, angle, angle + slice);
+            cctx.closePath();
+            cctx.fillStyle = palette[index % palette.length];
+            cctx.fill();
+            angle += slice;
+          });
+          rows.forEach((row, index) => {
+            const y = pad.top + index * 20;
+            cctx.fillStyle = palette[index % palette.length];
+            cctx.fillRect(width - 150, y, 10, 10);
+            cctx.fillStyle = '#12182b';
+            cctx.fillText(`${row.label} ${Math.round((row.value / total) * 1000) / 10}%`, width - 134, y + 5);
+          });
+          return;
+        }
+
+        const steps = 4;
+        cctx.strokeStyle = '#e2e8f2';
+        cctx.fillStyle = '#8a94a6';
+        cctx.textAlign = 'right';
+        for (let i = 0; i <= steps; i += 1) {
+          const value = min + ((max - min) * i) / steps;
+          const y = pad.top + plotH - (plotH * i) / steps;
+          cctx.beginPath();
+          cctx.moveTo(pad.left, y);
+          cctx.lineTo(width - pad.right, y);
+          cctx.stroke();
+          cctx.fillText(String(Math.round(value * 100) / 100), pad.left - 8, y);
+        }
+        cctx.textAlign = 'center';
+        const slot = plotW / rows.length;
+        if (kind === 'bar') {
+          rows.forEach((row, index) => {
+            const barH = ((row.value - min) / ((max - min) || 1)) * plotH;
+            const x = pad.left + slot * index + slot * 0.18;
+            const barW = slot * 0.64;
+            cctx.fillStyle = palette[0];
+            cctx.fillRect(x, pad.top + plotH - barH, barW, barH);
+            cctx.fillStyle = '#4a5568';
+            cctx.fillText(row.label.slice(0, 8), pad.left + slot * (index + 0.5), height - pad.bottom + 14);
+          });
+        } else {
+          cctx.strokeStyle = palette[0];
+          cctx.lineWidth = 2;
+          cctx.beginPath();
+          rows.forEach((row, index) => {
+            const x = pad.left + slot * (index + 0.5);
+            const y = pad.top + plotH - ((row.value - min) / ((max - min) || 1)) * plotH;
+            if (index === 0) cctx.moveTo(x, y); else cctx.lineTo(x, y);
+          });
+          cctx.stroke();
+          cctx.lineWidth = 1;
+          rows.forEach((row, index) => {
+            const x = pad.left + slot * (index + 0.5);
+            const y = pad.top + plotH - ((row.value - min) / ((max - min) || 1)) * plotH;
+            cctx.beginPath();
+            cctx.arc(x, y, 3, 0, Math.PI * 2);
+            cctx.fillStyle = palette[0];
+            cctx.fill();
+            cctx.fillStyle = '#4a5568';
+            cctx.fillText(row.label.slice(0, 8), x, height - pad.bottom + 14);
+          });
+        }
+      };
+
+      draw();
+      overlay.querySelectorAll('[data-kind]').forEach((node) => node.addEventListener('click', () => {
+        overlay.querySelectorAll('[data-kind]').forEach((item) => item.classList.toggle('active', item === node));
+        kind = node.dataset.kind;
+        draw();
+      }));
+      overlay.querySelector('#oc-chart-close').addEventListener('click', () => overlay.remove());
+      overlay.querySelector('#oc-chart-export').addEventListener('click', async () => {
+        const filePath = await window.studio.saveFile({ defaultPath: 'chart.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
+        if (!filePath) return;
+        await window.studio.writeBase64(filePath, canvasEl.toDataURL('image/png').split(',')[1]);
+        toast('图表已导出');
+      });
+      overlay.addEventListener('click', (event) => { if (event.target === overlay) overlay.remove(); });
+    }
 
     renderMode();
   }
