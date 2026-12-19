@@ -395,33 +395,10 @@
 
     const runDownload = async (task) => {
       task.controller = new AbortController();
-      task.state = 'running';
-      const startedAt = Date.now();
-      let startBytes = task.received || 0;
       try {
-        const headers = startBytes ? { Range: `bytes=${startBytes}-` } : {};
-        const response = await fetch(task.url, { headers, signal: task.controller.signal });
-        if (!response.ok && response.status !== 206) throw new Error(`HTTP ${response.status}`);
-        const contentRange = response.headers.get('content-range');
-        const totalFromRange = contentRange ? Number(contentRange.split('/')[1]) : 0;
-        task.total = totalFromRange || Number(response.headers.get('content-length') || 0) || task.total || 0;
-        const reader = response.body.getReader();
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (!task.chunks) task.chunks = [];
-          task.chunks.push(value);
-          task.received = (task.received || 0) + value.length;
-          const elapsed = (Date.now() - startedAt) / 1000;
-          const speed = elapsed > 0 ? (task.received - startBytes) / elapsed : 0;
-          task.speed = speed > 1048576 ? `${(speed / 1048576).toFixed(1)} MB/s` : `${(speed / 1024).toFixed(0)} KB/s`;
-          task.percent = task.total ? Math.min(99, Math.round((task.received / task.total) * 100)) : Math.min(95, (task.percent || 0) + 2);
-          task.status = '下载中';
-          paintShelf();
-        }
-        const buffer = new Uint8Array(task.received);
-        let offset = 0;
-        for (const chunk of task.chunks) { buffer.set(chunk, offset); offset += chunk.length; }
+        const buffer = await window.DownloadEngine.transfer(task, {
+          onProgress: () => paintShelf(),
+        });
         let binary = '';
         const step = 0x8000;
         for (let i = 0; i < buffer.length; i += step) binary += String.fromCharCode.apply(null, buffer.subarray(i, i + step));
@@ -464,7 +441,7 @@
 
     const startDownload = (url) => {
       const name = fileNameFor(url);
-      const task = { name, url, received: 0, total: 0, percent: 0, status: '连接中', state: 'running', chunks: [] };
+      const task = window.DownloadEngine.createTask(url, name);
       downloads.unshift(task);
       paintShelf();
       runDownload(task);

@@ -5,6 +5,8 @@
   "description": "Infinity Studio 运行时：组件宿主（CodeCraft / ImageCraft / PaintCraft / AudioCraft / VideoCraft / 3DCraft / WebViewer / Office）",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "node build.mjs",
+    "test": "node test/download-resume.mjs"
   }
 }
