@@ -1356,11 +1356,35 @@
       } else appendPanel(`${(result && result.message) || '无法启动进程'}\n`);
     };
 
+    const commandHistory = [];
+    let commandCursor = 0;
     processInput.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowUp' && commandHistory.length) {
+        event.preventDefault();
+        commandCursor = Math.max(0, commandCursor - 1);
+        processInput.value = commandHistory[commandCursor] || '';
+        return;
+      }
+      if (event.key === 'ArrowDown' && commandHistory.length) {
+        event.preventDefault();
+        commandCursor = Math.min(commandHistory.length, commandCursor + 1);
+        processInput.value = commandHistory[commandCursor] || '';
+        return;
+      }
+      if (event.key.toLowerCase() === 'l' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        const panel = $('#cc-terminal');
+        if (panel) panel.textContent = '';
+        return;
+      }
       if (event.key !== 'Enter') return;
       event.preventDefault();
-      const command = processInput.value;
+      const command = processInput.value.trim();
+      if (!command) return;
       processInput.value = '';
+      if (commandHistory[commandHistory.length - 1] !== command) commandHistory.push(command);
+      if (commandHistory.length > 200) commandHistory.shift();
+      commandCursor = commandHistory.length;
       appendPanel(`${command}\n`);
       runCommand(command, true);
     });
