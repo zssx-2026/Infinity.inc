@@ -589,6 +589,7 @@
       ctx.restore();
     };
     view.addEventListener('pointerdown', (event) => {
+      if (window.__pcProbe) window.__pcProbe.push({ stage: "down", target: event.target && event.target.id, x: event.clientX, y: event.clientY });
       const lockedLayer = activeLayer();
       if (lockedLayer && lockedLayer.locked) {
         toast('这个图层已锁定，先解锁再编辑', 'bad');
@@ -795,6 +796,12 @@
       state.panY = 0;
       applyZoom();
     });
+
+    /* 工具栏撤销/重做按钮（此前只有快捷键，按钮没接线） */
+
+    /* 工具栏撤销/重做按钮 */
+    $('#pc-undo').addEventListener('click', () => { undo(); });
+    $('#pc-redo').addEventListener('click', () => { redo(); });
 
     /* 滤镜：真实像素运算 */
     $('#pc-filters').addEventListener('click', (event) => {

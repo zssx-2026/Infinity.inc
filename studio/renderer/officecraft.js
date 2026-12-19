@@ -569,6 +569,13 @@
       paintSelection();
 
       surface.querySelectorAll('td[data-r]').forEach((cell) => {
+        cell.addEventListener('contextmenu', (event) => {
+          event.preventDefault();
+          const r = Number(cell.dataset.r);
+          const c = Number(cell.dataset.c);
+          if (!inRange(r, c)) { sheet.anchor = { r, c }; sheet.focus = { r, c }; paintSelection(); }
+          openCellMenu(event, r, c);
+        });
         cell.addEventListener('mousedown', (event) => {
           const r = Number(cell.dataset.r);
           const c = Number(cell.dataset.c);
@@ -646,16 +653,7 @@
       const nameEl = host.querySelector('#oc-name');
       if (nameEl) nameEl.textContent = rangeText();
       updateStatus();
-      surface.querySelectorAll('td[data-r]').forEach((cell) => {
-        cell.addEventListener('contextmenu', (event) => {
-          event.preventDefault();
-          const r = Number(cell.dataset.r);
-          const c = Number(cell.dataset.c);
-          if (!inRange(r, c)) { sheet.anchor = { r, c }; sheet.focus = { r, c }; paintSelection(); }
-          openCellMenu(event, r, c);
-        });
-      });
-      paintSelection();
+      placeFillHandle();
     };
 
     const shiftRows = (fromRow, delta) => {
