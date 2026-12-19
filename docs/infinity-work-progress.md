@@ -20,6 +20,17 @@
 > 工作目录：`D:\dev\DeepSeekHarnessWorkspace\Infinity.inc`
 > 远端：Gitee `zssx2026/Infinity.inc`（`a59543f`）；GitHub 同一提交待推（API 限流 02:29Z 解除后补推）
 
+### 同日续做；把“清单已完成”变成“清单已清空”
+
+- **CodeCraft 资源管理器**：新建文件 / 新建文件夹（真实 writeText 与 mkdir）、右键菜单重命名（move）、删除（del / rmdir）、刷新；删除当前打开的文件时同步关闭标签。
+- **CodeCraft 终端历史**：上下方向键翻历史命令（最多 200 条），Ctrl+L 清屏。
+- **CodeCraft 保存全部**：Ctrl+Alt+S 把所有脏标签写盘，命令面板同步加条目。
+- **OfficeCraft 查找替换**：表内面板，逐处定位（滚动到单元格）与全部替换（大小写不敏感的字面量替换，不做正则误伤）。
+- **VMCraft 配置编辑**：直接读写 .vmx 修改显示名称、内存、CPU 核数、EFI/BIOS、网络模式，保存后刷新列表。
+- **MediaCraft 音频包络**：音频片段淡入/淡出秒数参与真实增益计算（audioGain），播放与导出共用同一函数。
+- **外壳**：项目标签双击即可重命名，回车保存、Esc 放弃。
+- **再次验证**：npm test 两项全绿；npm run dist 重新产出 270 MB 目录与 110 MB zip。
+
 ## 快照 2026-12-17 · MediaCraft 音视频与组件中心
 
 - **MediaCraft**：音频片段自动落 A1 轨并在导入时用 `decodeAudioData` 解出峰值数组，时间线按片段入点/时长绘制真实波形；播放引擎把音频元素纳入同步（seek/播放/暂停/音量），视频取消静音；每片段新增淡入/淡出（参与合成 alpha，字幕同样生效）；SRT 字幕真实解析生成 v2 字幕片段并可导出合法 SRT；导出 WebM 时把音频元素接入 `MediaStreamDestination` 与画布流混录；新增「打开项目」（.is-mcp）与媒体池/预览区拖放导入。
