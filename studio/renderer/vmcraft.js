@@ -567,7 +567,7 @@
     };
 
     const renderWsCreateForm = () => {
-      const defaultDir = `${(localStorage.getItem('studio.vmcraft.vmDir') || '%USERPROFILE%\\Documents\\Virtual Machines').replace(/%USERPROFILE%/gi, '')}`;
+      const defaultDir = localStorage.getItem('studio.vmcraft.vmDir') || '';
       mainEl.innerHTML = `
         <div class="vm-esx">
           <h2>新建 Workstation 虚拟机</h2>
