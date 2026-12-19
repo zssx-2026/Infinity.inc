@@ -1363,6 +1363,7 @@
           renderSheetKeepFocus();
         }],
         ['冻结首行', () => { sheet.freeze = !sheet.freeze; renderSheetKeepFocus(); toast(sheet.freeze ? '已冻结首行' : '已取消冻结'); }],
+        ['冻结首列', () => { sheet.freezeCol = !sheet.freezeCol; renderSheetKeepFocus(); toast(sheet.freezeCol ? '已冻结首列' : '已取消冻结首列'); }],
         ['导入 CSV', importCsv], ['导出 CSV', exportCsv], ['清空选区', clearSelection],
       ],
       slides: [

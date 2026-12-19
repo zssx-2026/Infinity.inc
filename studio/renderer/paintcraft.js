@@ -182,6 +182,7 @@
       layers: [],
       active: 0,
       selection: null,
+      locked: new Set(),
       font: 'Microsoft YaHei UI',
       fontSize: 48,
       drawing: false,
@@ -202,6 +203,7 @@
     state.layers = [makeLayer('图层 1')];
     state.active = 0;
 
+    const layerLocked = (layer) => Boolean(layer && state.locked && state.locked.has(layer.id));
     const activeLayer = () => state.layers[state.active];
 
     const composite = () => {
@@ -266,6 +268,7 @@
           <canvas class="pc-thumb" data-thumb="${realIndex}" width="48" height="32"></canvas>
           <span class="pc-layer-name">${layer.name}</span>
           <span class="pc-layer-alpha">${Math.round(layer.opacity * 100)}%</span>
+          <button class="pc-lock" data-lock="${realIndex}" title="${layer.locked ? '解锁图层' : '锁定图层'}">${layer.locked ? '🔒' : '🔓'}</button>
         </div>`;
       }).join('');
       layersEl.querySelectorAll('[data-i]').forEach((node) => node.addEventListener('click', (event) => {
@@ -273,6 +276,14 @@
         state.active = Number(node.dataset.i);
         renderLayers();
         syncLayerProps();
+      }));
+      layersEl.querySelectorAll('[data-lock]').forEach((node) => node.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const index = Number(node.dataset.lock);
+        const layer = state.layers[index];
+        layer.locked = !layer.locked;
+        toast(layer.locked ? '图层已锁定' : '图层已解锁');
+        renderLayers();
       }));
       layersEl.querySelectorAll('[data-eye]').forEach((node) => node.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -578,6 +589,11 @@
       ctx.restore();
     };
     view.addEventListener('pointerdown', (event) => {
+      const lockedLayer = activeLayer();
+      if (lockedLayer && lockedLayer.locked) {
+        toast('这个图层已锁定，先解锁再编辑', 'bad');
+        return;
+      }
       if (state.spaceDown) return;
       const point = toDoc(event);
       const layer = activeLayer();
