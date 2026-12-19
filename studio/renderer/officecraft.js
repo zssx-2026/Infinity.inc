@@ -569,6 +569,25 @@
           else { sheet.anchor = { r, c }; sheet.focus = { r, c }; }
           paintSelection();
           host.querySelector('#oc-fx').value = rawOf(r, c);
+          if (event.button !== 0) return;
+          event.preventDefault();
+          const dragging = !event.shiftKey;
+          const onMove = (moveEvent) => {
+            const node = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY);
+            const td = node && node.closest ? node.closest('td[data-r]') : null;
+            if (!td || !grid.contains(td)) return;
+            sheet.focus = { r: Number(td.dataset.r), c: Number(td.dataset.c) };
+            paintSelection();
+          };
+          const onUp = () => {
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+            grid.focus();
+          };
+          if (dragging) {
+            document.addEventListener('mousemove', onMove);
+            document.addEventListener('mouseup', onUp);
+          }
         });
         cell.addEventListener('dblclick', () => startEdit());
       });
@@ -1229,21 +1248,43 @@
       const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
       const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
       const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
-      const rows = [];
-      for (let r = r0; r <= r1; r += 1) {
-        let label = str(evalRef(r, c0));
-        let value = null;
-        for (let c = c0 + 1; c <= c1; c += 1) {
-          const raw = num(evalRef(r, c), null);
-          if (raw !== null && !Number.isNaN(raw)) { value = raw; break; }
-        }
-        if (value === null) {
-          const first = num(evalRef(r, c0), null);
-          if (first !== null && !Number.isNaN(first)) { value = first; label = colName(c0) + (r + 1); }
-        }
-        if (value !== null && !Number.isNaN(value)) rows.push({ label, value });
+      const palette = ['#3d5afe', '#00b8a9', '#f6a609', '#e5484d', '#7c5cff', '#12b886', '#ff8b3d', '#0ea5e9'];
+      const numeric = (r, c) => {
+        const value = num(evalRef(r, c), null);
+        return value !== null && !Number.isNaN(value) ? value : null;
+      };
+
+      let headRow = false;
+      let headCol = false;
+      if (r1 > r0) {
+        let texts = 0;
+        let nums = 0;
+        for (let c = c0; c <= c1; c += 1) { if (numeric(r0, c) === null) texts += 1; else nums += 1; }
+        headRow = texts > nums;
       }
-      if (!rows.length) { toast('选区里没有可绘制的数值', 'bad'); return; }
+      if (c1 > c0) {
+        let texts = 0;
+        let nums = 0;
+        for (let r = r0; r <= r1; r += 1) { if (numeric(r, c0) === null) texts += 1; else nums += 1; }
+        headCol = texts > nums;
+      }
+      const startRow = headRow ? r0 + 1 : r0;
+      const startCol = headCol ? c0 + 1 : c0;
+
+      const series = [];
+      for (let c = startCol; c <= c1; c += 1) {
+        const values = [];
+        for (let r = startRow; r <= r1; r += 1) values.push(numeric(r, c));
+        if (!values.some((value) => value !== null)) continue;
+        const header = str(evalRef(r0, c));
+        series.push({ name: header || colName(c), values, color: palette[series.length % palette.length] });
+      }
+      if (!series.length) { toast('选区里没有可绘制的数值', 'bad'); return; }
+      const labels = [];
+      for (let r = startRow; r <= r1; r += 1) {
+        const text = headCol ? str(evalRef(r, c0)) : '';
+        labels.push(text || String(r + 1));
+      }
 
       const overlay = document.createElement('div');
       overlay.className = 'oc-chart-overlay';
@@ -1253,43 +1294,65 @@
             <strong>图表</strong>
             <div class="oc-chart-types">
               <button class="oc-btn active" data-kind="bar">柱状</button>
+              <button class="oc-btn" data-kind="stacked">堆积</button>
               <button class="oc-btn" data-kind="line">折线</button>
+              <button class="oc-btn" data-kind="area">面积</button>
               <button class="oc-btn" data-kind="pie">饼图</button>
+              <button class="oc-btn" data-kind="donut">环形</button>
+              <button class="oc-btn" data-kind="scatter">散点</button>
             </div>
             <span style="flex:1"></span>
             <button class="oc-btn" id="oc-chart-export">导出 PNG</button>
             <button class="oc-btn" id="oc-chart-close">关闭</button>
           </div>
-          <canvas class="oc-chart-canvas" id="oc-chart-canvas" width="720" height="400"></canvas>
+          <canvas class="oc-chart-canvas" id="oc-chart-canvas" width="760" height="420"></canvas>
         </div>`;
       host.appendChild(overlay);
       const canvasEl = overlay.querySelector('#oc-chart-canvas');
       const cctx = canvasEl.getContext('2d');
       let kind = 'bar';
 
+      const drawLegend = (width, top) => {
+        cctx.font = '11px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+        cctx.textAlign = 'left';
+        cctx.textBaseline = 'middle';
+        let x = 16;
+        for (const item of series) {
+          cctx.fillStyle = item.color;
+          cctx.fillRect(x, top - 5, 10, 10);
+          cctx.fillStyle = '#12182b';
+          cctx.fillText(item.name.slice(0, 14), x + 14, top);
+          x += 26 + cctx.measureText(item.name.slice(0, 14)).width;
+          if (x > width - 120) break;
+        }
+      };
+
       const draw = () => {
         const width = canvasEl.width;
         const height = canvasEl.height;
-        const pad = { left: 56, right: 24, top: 28, bottom: 48 };
         cctx.clearRect(0, 0, width, height);
         cctx.fillStyle = '#ffffff';
         cctx.fillRect(0, 0, width, height);
-        const max = Math.max(...rows.map((row) => row.value), 1);
-        const min = Math.min(0, ...rows.map((row) => row.value));
-        const plotW = width - pad.left - pad.right;
-        const plotH = height - pad.top - pad.bottom;
-        const palette = ['#3d5afe', '#00b8a9', '#f6a609', '#e5484d', '#7c5cff', '#12b886', '#ff8b3d'];
-
         cctx.font = '11px "Segoe UI", "Microsoft YaHei UI", sans-serif';
         cctx.textBaseline = 'middle';
-        if (kind === 'pie') {
-          const total = rows.reduce((sum, row) => sum + Math.max(0, row.value), 0) || 1;
-          let angle = -Math.PI / 2;
-          const cx = width / 2 - 60;
-          const cy = height / 2;
+
+        const isPie = kind === 'pie' || kind === 'donut';
+        const pad = { left: 62, right: 28, top: 44, bottom: 56 };
+        const plotW = width - pad.left - pad.right;
+        const plotH = height - pad.top - pad.bottom;
+
+        if (isPie) {
+          const totals = labels.map((label, index) => ({
+            label,
+            value: series.reduce((sum, item) => sum + Math.max(0, item.values[index] || 0), 0),
+          })).filter((row) => row.value > 0);
+          const total = totals.reduce((sum, row) => sum + row.value, 0) || 1;
+          const cx = width / 2 - 70;
+          const cy = height / 2 + 6;
           const radius = Math.min(plotW, plotH) / 2;
-          rows.forEach((row, index) => {
-            const slice = (Math.max(0, row.value) / total) * Math.PI * 2;
+          let angle = -Math.PI / 2;
+          totals.forEach((row, index) => {
+            const slice = (row.value / total) * Math.PI * 2;
             cctx.beginPath();
             cctx.moveTo(cx, cy);
             cctx.arc(cx, cy, radius, angle, angle + slice);
@@ -1298,63 +1361,182 @@
             cctx.fill();
             angle += slice;
           });
-          rows.forEach((row, index) => {
-            const y = pad.top + index * 20;
-            cctx.fillStyle = palette[index % palette.length];
-            cctx.fillRect(width - 150, y, 10, 10);
+          if (kind === 'donut') {
+            cctx.beginPath();
+            cctx.arc(cx, cy, radius * 0.58, 0, Math.PI * 2);
+            cctx.fillStyle = '#ffffff';
+            cctx.fill();
             cctx.fillStyle = '#12182b';
-            cctx.fillText(`${row.label} ${Math.round((row.value / total) * 1000) / 10}%`, width - 134, y + 5);
+            cctx.textAlign = 'center';
+            cctx.font = 'bold 16px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+            cctx.fillText(String(Math.round(total * 100) / 100), cx, cy - 4);
+            cctx.font = '11px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+            cctx.fillStyle = '#8a94a6';
+            cctx.fillText('合计', cx, cy + 14);
+          }
+          cctx.textAlign = 'left';
+          const legendX = width - 200;
+          let legendY = Math.max(24, cy - Math.min(totals.length, 12) * 10);
+          totals.slice(0, 12).forEach((row, index) => {
+            cctx.fillStyle = palette[index % palette.length];
+            cctx.fillRect(legendX, legendY - 5, 10, 10);
+            cctx.fillStyle = '#12182b';
+            cctx.fillText(`${row.label.slice(0, 12)} ${Math.round((row.value / total) * 1000) / 10}%`, legendX + 14, legendY);
+            legendY += 20;
           });
           return;
         }
 
-        const steps = 4;
-        cctx.strokeStyle = '#e2e8f2';
-        cctx.fillStyle = '#8a94a6';
+        let max = 0;
+        let min = 0;
+        if (kind === 'stacked') {
+          for (let index = 0; index < labels.length; index += 1) {
+            let sumPos = 0;
+            let sumNeg = 0;
+            for (const item of series) {
+              const value = item.values[index] || 0;
+              if (value >= 0) sumPos += value; else sumNeg += value;
+            }
+            max = Math.max(max, sumPos);
+            min = Math.min(min, sumNeg);
+          }
+        } else {
+          for (const item of series) {
+            for (const value of item.values) {
+              if (value === null) continue;
+              max = Math.max(max, value);
+              min = Math.min(min, value);
+            }
+          }
+        }
+        if (max === min) { max = min + 1; }
+        const scaleY = (value) => pad.top + plotH - ((value - min) / (max - min)) * plotH;
+        const scaleX = (index) => pad.left + (plotW / Math.max(1, labels.length)) * (index + 0.5);
+
+        const steps = 5;
+        cctx.strokeStyle = '#e6ebf3';
+        cctx.lineWidth = 1;
         cctx.textAlign = 'right';
+        cctx.fillStyle = '#8a94a6';
         for (let i = 0; i <= steps; i += 1) {
           const value = min + ((max - min) * i) / steps;
-          const y = pad.top + plotH - (plotH * i) / steps;
+          const y = scaleY(value);
           cctx.beginPath();
           cctx.moveTo(pad.left, y);
           cctx.lineTo(width - pad.right, y);
           cctx.stroke();
           cctx.fillText(String(Math.round(value * 100) / 100), pad.left - 8, y);
         }
+        cctx.beginPath();
+        cctx.moveTo(pad.left, pad.top);
+        cctx.lineTo(pad.left, pad.top + plotH);
+        cctx.lineTo(width - pad.right, pad.top + plotH);
+        cctx.strokeStyle = '#c8d2e0';
+        cctx.stroke();
+
         cctx.textAlign = 'center';
-        const slot = plotW / rows.length;
-        if (kind === 'bar') {
-          rows.forEach((row, index) => {
-            const barH = ((row.value - min) / ((max - min) || 1)) * plotH;
-            const x = pad.left + slot * index + slot * 0.18;
-            const barW = slot * 0.64;
-            cctx.fillStyle = palette[0];
-            cctx.fillRect(x, pad.top + plotH - barH, barW, barH);
-            cctx.fillStyle = '#4a5568';
-            cctx.fillText(row.label.slice(0, 8), pad.left + slot * (index + 0.5), height - pad.bottom + 14);
+        cctx.fillStyle = '#4a5568';
+        const slot = plotW / Math.max(1, labels.length);
+        const labelStep = Math.ceil(labels.length / Math.max(4, Math.floor(plotW / 62)));
+        labels.forEach((label, index) => {
+          if (index % labelStep !== 0) return;
+          const x = scaleX(index);
+          const text = label.slice(0, 10);
+          if (labels.length > 12) {
+            cctx.save();
+            cctx.translate(x, height - pad.bottom + 12);
+            cctx.rotate(-Math.PI / 6);
+            cctx.textAlign = 'right';
+            cctx.fillText(text, 0, 0);
+            cctx.restore();
+          } else {
+            cctx.fillText(text, x, height - pad.bottom + 16);
+          }
+        });
+
+        if (kind === 'bar' || kind === 'stacked') {
+          const groupWidth = slot * 0.68;
+          const barWidth = kind === 'stacked' ? groupWidth : groupWidth / series.length;
+          const stackBase = new Array(labels.length).fill(0);
+          series.forEach((item, seriesIndex) => {
+            item.values.forEach((value, index) => {
+              if (value === null) return;
+              const x = kind === 'stacked'
+                ? scaleX(index) - groupWidth / 2
+                : scaleX(index) - groupWidth / 2 + barWidth * seriesIndex;
+              if (kind === 'stacked') {
+                const from = Math.min(value, 0) + stackBase[index];
+                const to = Math.max(value, 0) + stackBase[index];
+                stackBase[index] += value;
+                cctx.fillStyle = item.color;
+                cctx.fillRect(x, scaleY(to), barWidth, Math.max(1, scaleY(from) - scaleY(to)));
+              } else {
+                const y = value >= 0 ? scaleY(value) : scaleY(0);
+                const barHeight = Math.abs(scaleY(value) - scaleY(0));
+                cctx.fillStyle = item.color;
+                cctx.fillRect(x, y, Math.max(1, barWidth - 1), Math.max(1, barHeight));
+              }
+            });
           });
-        } else {
-          cctx.strokeStyle = palette[0];
-          cctx.lineWidth = 2;
-          cctx.beginPath();
-          rows.forEach((row, index) => {
-            const x = pad.left + slot * (index + 0.5);
-            const y = pad.top + plotH - ((row.value - min) / ((max - min) || 1)) * plotH;
-            if (index === 0) cctx.moveTo(x, y); else cctx.lineTo(x, y);
-          });
-          cctx.stroke();
-          cctx.lineWidth = 1;
-          rows.forEach((row, index) => {
-            const x = pad.left + slot * (index + 0.5);
-            const y = pad.top + plotH - ((row.value - min) / ((max - min) || 1)) * plotH;
+        } else if (kind === 'line' || kind === 'area') {
+          series.forEach((item) => {
+            cctx.strokeStyle = item.color;
+            cctx.lineWidth = 2;
             cctx.beginPath();
-            cctx.arc(x, y, 3, 0, Math.PI * 2);
-            cctx.fillStyle = palette[0];
+            let started = false;
+            item.values.forEach((value, index) => {
+              if (value === null) { started = false; return; }
+              const x = scaleX(index);
+              const y = scaleY(value);
+              if (!started) { cctx.moveTo(x, y); started = true; } else cctx.lineTo(x, y);
+            });
+            cctx.stroke();
+            if (kind === 'area') {
+              cctx.beginPath();
+              let beginIndex = -1;
+              item.values.forEach((value, index) => {
+                if (value === null) return;
+                const x = scaleX(index);
+                const y = scaleY(value);
+                if (beginIndex < 0) { beginIndex = index; cctx.moveTo(x, scaleY(Math.max(min, 0))); cctx.lineTo(x, y); }
+                else cctx.lineTo(x, y);
+              });
+              if (beginIndex >= 0) {
+                const lastIndex = item.values.length - 1;
+                cctx.lineTo(scaleX(lastIndex), scaleY(Math.max(min, 0)));
+                cctx.closePath();
+                cctx.globalAlpha = 0.24;
+                cctx.fillStyle = item.color;
+                cctx.fill();
+                cctx.globalAlpha = 1;
+              }
+            }
+            cctx.lineWidth = 1;
+            item.values.forEach((value, index) => {
+              if (value === null) return;
+              cctx.beginPath();
+              cctx.arc(scaleX(index), scaleY(value), 2.6, 0, Math.PI * 2);
+              cctx.fillStyle = item.color;
+              cctx.fill();
+            });
+          });
+        } else if (kind === 'scatter') {
+          const xs = series[0].values;
+          const ys = series[1] ? series[1].values : series[0].values;
+          const maxX = Math.max(...xs.filter((value) => value !== null), 1);
+          const scatterX = (value) => pad.left + (value / maxX) * plotW;
+          xs.forEach((value, index) => {
+            if (value === null) return;
+            const y = ys[index];
+            if (y === null || y === undefined) return;
+            cctx.beginPath();
+            cctx.arc(scatterX(value), scaleY(y), 3.6, 0, Math.PI * 2);
+            cctx.fillStyle = series[1] ? series[1].color : series[0].color;
             cctx.fill();
-            cctx.fillStyle = '#4a5568';
-            cctx.fillText(row.label.slice(0, 8), x, height - pad.bottom + 14);
           });
         }
+
+        drawLegend(width, 20);
       };
 
       draw();
