@@ -888,6 +888,7 @@
       const mod = event.ctrlKey || event.metaKey;
       if (!mod) return;
       const lower = event.key.toLowerCase();
+      if (lower === 's' && event.shiftKey && event.altKey) { event.preventDefault(); saveAll(); return; }
       if (lower === 's' && event.shiftKey) { event.preventDefault(); save(true); return; }
       if (lower === 's') { event.preventDefault(); save(false); return; }
       if (lower === 'p' && event.shiftKey) { event.preventDefault(); quickOpen(); return; }
@@ -1430,6 +1431,18 @@
       runDiagnostics(true);
     };
 
+    const saveAll = async () => {
+      const dirty = tabs.filter((tab) => tab.dirty);
+      if (!dirty.length) { toast('没有未保存的文件'); return; }
+      for (const tab of dirty) {
+        await window.studio.writeText(tab.path, tab.content);
+        tab.dirty = false;
+      }
+      renderTabs();
+      saveTabSession();
+      toast(`已保存 ${dirty.length} 个文件`);
+    };
+
     const saveProject = async () => {
       const payload = {
         app: 'infinity-studio',
@@ -1596,6 +1609,7 @@
       { label: '打开文件夹', run: () => $('#open-folder').click() },
       { label: '打开文件', run: () => $('#open-file').click() },
       { label: '保存文件', run: () => save(false) },
+      { label: '保存全部文件 (Ctrl+Alt+S)', run: () => saveAll() },
       { label: '另存为', run: () => save(true) },
       { label: '关闭当前标签页', run: () => activePath && closeTab(activePath) },
       { label: '保存项目 (.is-ccp)', run: () => saveProject() },

@@ -175,6 +175,33 @@ function renderShell() {
     event.stopPropagation();
     closeProject(Number(node.dataset.closeProject));
   }));
+  host.querySelectorAll('.ptab').forEach((node) => on(node, 'dblclick', () => {
+    const index = Number(node.dataset.index);
+    const project = state.projects[index];
+    if (!project) return;
+    const label = node.querySelector('span');
+    if (!label) return;
+    label.contentEditable = 'true';
+    label.focus();
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const finish = (save) => {
+      label.contentEditable = 'false';
+      if (save) {
+        const next = label.textContent.trim().slice(0, 40);
+        project.name = next || project.name;
+      }
+      renderShell();
+    };
+    label.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+      if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+    });
+    label.addEventListener('blur', () => finish(true), { once: true });
+  }));
   on(host.querySelector('#new-project'), 'click', () => openLauncher());
 
   if (project) renderWorkbar(host.querySelector('#workbar'), project);
