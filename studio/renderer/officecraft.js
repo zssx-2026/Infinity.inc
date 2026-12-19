@@ -894,6 +894,31 @@
       paintSelection();
     };
 
+    const autoAggregate = (fnName) => {
+      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
+      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
+      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
+      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
+      if (r0 === r1 && c0 === c1) { toast("先选中要统计的区域", "bad"); return; }
+      const targetRow = r1 + 1;
+      for (let c = c0; c <= c1; c += 1) {
+        let hasNumber = false;
+        for (let r = r0; r <= r1; r += 1) {
+          const value = num(evalRef(r, c), null);
+          if (value !== null && !Number.isNaN(value)) { hasNumber = true; break; }
+        }
+        if (!hasNumber) continue;
+        const range = `${refOf(r0, c)}:${refOf(r1, c)}`;
+        setCell(targetRow, c, `=${fnName}(${range})`);
+      }
+      markDirty();
+      refreshValues();
+      sheet.focus = { r: targetRow, c: c0 };
+      paintSelection();
+      toast(`${fnName === "SUM" ? "求和" : fnName === "AVERAGE" ? "平均值" : "计数"}已写入第 ${targetRow + 1} 行`);
+    };
+    const autoSum = () => autoAggregate("SUM");
+
     const mergeSelection = () => {
       const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
       const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
@@ -1364,6 +1389,7 @@
         }],
         ['冻结首行', () => { sheet.freeze = !sheet.freeze; renderSheetKeepFocus(); toast(sheet.freeze ? '已冻结首行' : '已取消冻结'); }],
         ['冻结首列', () => { sheet.freezeCol = !sheet.freezeCol; renderSheetKeepFocus(); toast(sheet.freezeCol ? '已冻结首列' : '已取消冻结首列'); }],
+        ['自动求和', () => autoSum()], ['平均值', () => autoAggregate('AVERAGE')], ['计数', () => autoAggregate('COUNTA')],
         ['导入 CSV', importCsv], ['导出 CSV', exportCsv], ['清空选区', clearSelection],
       ],
       slides: [

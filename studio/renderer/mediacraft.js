@@ -1045,7 +1045,16 @@
       lastTick = 0;
       raf = requestAnimationFrame(loop);
       recorder.start();
+      const exportTarget = Math.min(timelineDuration(), 30);
+      const exportLabel = host.querySelector('#mc-export');
+      const originalLabel = exportLabel.textContent;
+      const progressTimer = setInterval(() => {
+        const percent = Math.min(100, Math.round((state.playhead / Math.max(0.1, exportTarget)) * 100));
+        exportLabel.textContent = `导出中 ${percent}%`;
+      }, 200);
       setTimeout(() => {
+        clearInterval(progressTimer);
+        exportLabel.textContent = originalLabel;
         recorder.stop();
         state.playing = false;
         host.querySelector('#mc-play').textContent = '▶';
