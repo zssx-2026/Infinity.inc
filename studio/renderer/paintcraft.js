@@ -37,6 +37,7 @@
           <div class="pc-group">
             <button class="pc-icon" data-tool="brush" title="画笔 (B)">${icon('brush')}</button>
             <button class="pc-icon" data-tool="eraser" title="橡皮 (E)">${icon('eraser')}</button>
+            <button class="pc-icon" data-tool="spray" title="喷枪 (A)">${icon('spray', 16)}</button>
             <button class="pc-icon" data-tool="fill" title="油漆桶 (G)">${icon('bucket')}</button>
             <button class="pc-icon" data-tool="gradient" title="渐变">${icon('gradient')}</button>
             <button class="pc-icon" data-tool="line" title="直线">${icon('line')}</button>
@@ -537,6 +538,24 @@
       toast(`已取色 ${hex}`);
     };
 
+    /* 喷枪：在半径内随机撒点，密度跟随粗细与不透明度 */
+    const sprayDots = (ctx, point) => {
+      const radius = Math.max(4, state.size / 2);
+      const dots = Math.max(6, Math.round(radius * 0.9));
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.04, state.alpha * 0.35);
+      ctx.fillStyle = state.fg;
+      for (let index = 0; index < dots; index += 1) {
+        const angle = Math.random() * Math.PI * 2;
+        const distance = Math.sqrt(Math.random()) * radius;
+        const x = point.x + Math.cos(angle) * distance;
+        const y = point.y + Math.sin(angle) * distance;
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(0.6, radius * 0.05), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    };
     view.addEventListener('pointerdown', (event) => {
       if (state.spaceDown) return;
       const point = toDoc(event);
@@ -578,6 +597,14 @@
         return;
       }
       state.shapeSnapshot = ctx.getImageData(0, 0, state.width, state.height);
+      if (state.tool === 'spray') {
+        ctx.save();
+        clipToSelection(ctx);
+        sprayDots(ctx, point);
+        ctx.restore();
+        composite();
+        return;
+      }
       if (state.tool === 'brush' || state.tool === 'eraser') {
         ctx.save();
         clipToSelection(ctx);
@@ -605,6 +632,14 @@
       if (state.tool === 'move') {
         ctx.clearRect(0, 0, state.width, state.height);
         ctx.drawImage(state.moveSnapshot, point.x - state.moveStart.x, point.y - state.moveStart.y);
+        composite();
+        return;
+      }
+      if (state.tool === 'spray') {
+        ctx.save();
+        clipToSelection(ctx);
+        sprayDots(ctx, point);
+        ctx.restore();
         composite();
         return;
       }

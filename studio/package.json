@@ -1,6 +1,6 @@
 {
   "name": "infinity-studio-runtime",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "Infinity Studio 运行时：组件宿主（CodeCraft / ImageCraft / PaintCraft / AudioCraft / VideoCraft / 3DCraft / WebViewer / Office）",
   "main": "main.js",

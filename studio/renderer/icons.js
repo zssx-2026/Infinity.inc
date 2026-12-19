@@ -35,6 +35,7 @@
     circle: '<circle cx="12" cy="12" r="7"/>',
     text: '<path d="M5 6h14"/><path d="M12 6v13"/>',
     picker: '<path d="m15 4 5 5-9 9-5-1-1-5 9-8Z"/><path d="m13 6 5 5"/>',
+    spray: '<circle cx="9" cy="9" r="1"/><circle cx="14" cy="7" r=".8"/><circle cx="16" cy="12" r=".8"/><circle cx="11" cy="13" r=".8"/><circle cx="14" cy="17" r=".8"/><circle cx="8" cy="15" r=".8"/><path d="M5 19 9 15"/>',
     marquee: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/>',
     move: '<path d="M12 4v16M4 12h16"/><path d="m9 7 3-3 3 3M9 17l3 3 3-3M7 9l-3 3 3 3M17 9l3 3-3 3"/>',
     undo: '<path d="M9 8H5V4"/><path d="M5 8a8 8 0 1 1 1.5 9"/>',

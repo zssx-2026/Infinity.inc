@@ -45,6 +45,7 @@
           <button class="bv-icon" id="bv-find-next" title="下一个 (Enter)">↓</button>
           <button class="bv-icon" id="bv-find-close" title="关闭 (Esc)">${icon('close', 13)}</button>
         </div>
+        <div class="bv-bookbar" id="bv-bookbar"></div>
         <div class="bv-stage" id="bv-stage"></div>
         <div class="bv-shelf" id="bv-shelf" hidden>
           <div class="bv-shelf-head"><strong>下载</strong><span class="bv-flex"></span><button class="bv-mini" id="bv-shelf-close">收起</button></div>
@@ -279,6 +280,17 @@
       tab.view.reload();
     });
     $('#bv-home').addEventListener('click', () => navigate(localStorage.getItem('studio.browser.home') || HOME));
+    const paintBookmarkBar = () => {
+      const barEl = $('#bv-bookbar');
+      if (!barEl) return;
+      const items = readList(BOOKMARK_KEY).slice(0, 24);
+      barEl.innerHTML = items.length
+        ? items.map((item) => `<button class="bv-book" data-url="${escapeHtml(item.url)}" title="${escapeHtml(item.url)}">${escapeHtml((item.title || item.url).slice(0, 18))}</button>`).join("")
+        : '<span class="bv-book-empty">收藏页面后会出现在这里</span>';
+      barEl.querySelectorAll('[data-url]').forEach((node) => node.addEventListener('click', () => navigate(node.dataset.url)));
+    };
+    paintBookmarkBar();
+
     $('#bv-star').addEventListener('click', () => {
       const tab = activeTab();
       if (!tab || tab.url === HOME) { toast('当前页面不能收藏', 'bad'); return; }

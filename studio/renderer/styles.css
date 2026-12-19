@@ -1037,3 +1037,8 @@ button svg { vertical-align: -2px; }
 .mc-lane-mute { position: absolute; right: 6px; top: 4px; z-index: 3; width: 18px; height: 18px; line-height: 1; font-size: 11px; border: 1px solid var(--line); border-radius: 4px; background: var(--layer-2); color: var(--text-3); cursor: pointer; }
 .mc-lane-mute:hover { color: var(--text); border-color: var(--accent-border); }
 .mc-lane-mute.on { color: #e5484d; border-color: rgba(229, 72, 77, .5); }
+
+.bv-bookbar { display: flex; gap: 4px; align-items: center; padding: 3px 8px; border-bottom: 1px solid var(--line); background: var(--layer-2); overflow: hidden; }
+.bv-book { height: 20px; padding: 0 8px; font-size: 11px; border-radius: 4px; border: 1px solid transparent; background: transparent; color: var(--text-2); cursor: pointer; white-space: nowrap; }
+.bv-book:hover { background: var(--accent-soft); border-color: var(--accent-border); color: var(--text); }
+.bv-book-empty { font-size: 10.5px; color: var(--text-3); }
