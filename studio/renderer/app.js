@@ -269,6 +269,7 @@ function buildPane(project, pane, index) {
     mounted = true;
     try {
       MOUNTERS[tab.component](mountHost);
+      registerPaletteActions(tab.component, mountHost);
     } catch (error) {
       mountHost.innerHTML = `<div class="center"><div><h2>组件启动失败</h2><p class="muted">${escapeHtml(error.message || error)}</p></div></div>`;
     }
@@ -367,6 +368,107 @@ function createProject(componentId) {
   renderShell();
 }
 
+/* ------------------------------------------------------------------ 命令面板 */
+
+const commandRegistry = new Map();
+const registerCommand = (command) => {
+  commandRegistry.set(command.id, command);
+  return () => commandRegistry.delete(command.id);
+};
+window.registerStudioCommand = registerCommand;
+
+const currentPane = () => {
+  const project = state.projects[state.activeProject];
+  return project ? project.panes[project.activePane] || project.panes[0] : null;
+};
+
+function openPalette() {
+  const existing = view.querySelector('.palette');
+  if (existing) { existing.remove(); return; }
+  const pane = currentPane();
+  const entries = [];
+  for (const component of COMPONENTS) {
+    if (!isAvailable(component.id)) continue;
+    entries.push({
+      title: `打开 ${component.name}`,
+      hint: '组件',
+      run: () => {
+        if (pane) { addWorkTab(pane, component.id); renderShell(); }
+        else createProject(component.id);
+      },
+    });
+  }
+  entries.push({ title: '新建项目', hint: '外壳', run: () => createProject() });
+  entries.push({ title: '回到启动器', hint: '外壳', run: () => openLauncher() });
+  entries.push({ title: '切换深色主题', hint: '外壳', run: () => {
+    document.getElementById('theme').click();
+  } });
+  if (pane) {
+    entries.push({ title: '切换分屏', hint: '外壳', run: () => {
+      pane.split = !pane.split;
+      pane.second = pane.split ? pane.tabs[0]?.id || null : null;
+      renderShell();
+    } });
+  }
+  for (const command of commandRegistry.values()) {
+    entries.push({ title: command.title, hint: command.hint || '命令', run: command.run });
+  }
+
+  const overlay = el(`<div class="palette">
+    <div class="palette-card">
+      <input class="palette-input" placeholder="输入命令…" spellcheck="false">
+      <div class="palette-list"></div>
+    </div>
+  </div>`);
+  view.appendChild(overlay);
+  const input = overlay.querySelector('.palette-input');
+  const list = overlay.querySelector('.palette-list');
+  let filtered = entries;
+  let cursor = 0;
+
+  const paint = () => {
+    list.innerHTML = filtered.length
+      ? filtered.map((entry, index) => `<div class="palette-row ${index === cursor ? 'active' : ''}" data-index="${index}">
+          <span>${entry.title}</span><span class="palette-hint">${entry.hint}</span>
+        </div>`).join('')
+      : '<div class="palette-row muted">没有匹配的命令</div>';
+    const active = list.querySelector('.palette-row.active');
+    if (active) active.scrollIntoView({ block: 'nearest' });
+  };
+  const close = () => overlay.remove();
+  const commit = () => {
+    const entry = filtered[cursor];
+    close();
+    if (entry) entry.run();
+  };
+
+  input.addEventListener('input', () => {
+    const query = input.value.trim().toLowerCase();
+    filtered = query ? entries.filter((entry) => entry.title.toLowerCase().includes(query)) : entries;
+    cursor = 0;
+    paint();
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { event.preventDefault(); close(); }
+    else if (event.key === 'ArrowDown') { event.preventDefault(); cursor = Math.min(cursor + 1, filtered.length - 1); paint(); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); cursor = Math.max(cursor - 1, 0); paint(); }
+    else if (event.key === 'Enter') { event.preventDefault(); commit(); }
+  });
+  overlay.addEventListener('click', (event) => {
+    if (event.target === overlay) { close(); return; }
+    const row = event.target.closest('.palette-row[data-index]');
+    if (row) { cursor = Number(row.dataset.index); commit(); }
+  });
+  paint();
+  input.focus();
+}
+
+document.addEventListener('keydown', (event) => {
+  const mod = event.ctrlKey || event.metaKey;
+  if (mod && event.shiftKey && event.key.toLowerCase() === 'p') { event.preventDefault(); openPalette(); }
+  else if (mod && !event.shiftKey && event.key.toLowerCase() === 'k') { event.preventDefault(); openPalette(); }
+});
+
 /* ------------------------------------------------------------------ 组件挂载表 */
 
 /* 组件中心使用同一份安装状态 */
@@ -374,6 +476,30 @@ window.studioInstalled = installed;
 window.persistStudioInstalled = persistInstalled;
 window.renderStudioShell = renderShell;
 window.studioInstallComponent = install;
+
+const PALETTE_ACTIONS = {
+  codecraft: [['#cc-check', '对当前文件跑语法诊断', '代码'], ['#cc-run', '运行当前文件', '代码']],
+  webviewer: [['#bv-back', '网页后退', '导航'], ['#bv-forward', '网页前进', '导航'], ['#bv-reload', '刷新网页', '导航'], ['#bv-find-open', '页内查找', '搜索'], ['#bv-downloads', '打开下载管理器', '浏览器']],
+  mediacraft: [['#mc-export', '导出 WebM', '导出'], ['#mc-srt-export', '导出 SRT 字幕', '导出'], ['#mc-frame', '导出当前帧', '导出']],
+  paintcraft: [['#pc-export', '导出 PNG', '导出'], ['#pc-undo', '撤销', '编辑'], ['#pc-redo', '重做', '编辑'], ['#pc-fit', '画布适应窗口', '视图']],
+  office: [['#oc-save', '保存表格项目', '保存'], ['#oc-export', '导出表格', '导出'], ['#oc-open', '打开表格项目', '文件']],
+  vmcraft: [['#vm-refresh', '刷新虚拟机列表', '虚拟机'], ['#vm-scan', '扫描本机虚拟机', '虚拟机']],
+};
+
+const registerPaletteActions = (componentId, host) => {
+  for (const [selector, title, hint] of PALETTE_ACTIONS[componentId] || []) {
+    registerCommand({
+      id: `${componentId}.${selector}`,
+      title,
+      hint,
+      run: () => {
+        const target = host.querySelector(selector);
+        if (target) target.click();
+        else toast('当前界面没有这个操作', 'bad');
+      },
+    });
+  }
+};
 
 const MOUNTERS = {
   installer: (host) => window.mountInstaller(host),  codecraft: (host) => window.mountCodeCraft(host),
@@ -411,6 +537,6 @@ document.getElementById('theme').addEventListener('click', () => {
 });
 window.studio.info().then((info) => { document.getElementById('version').textContent = `v${info.version}`; }).catch(() => null);
 
-window.studioDebug = { state, restoreSession, persistSession, renderShell, openLauncher };
+window.studioDebug = { state, restoreSession, persistSession, renderShell, openLauncher, openPalette };
 if (restoreSession()) renderShell();
 else openLauncher();
