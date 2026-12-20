@@ -1,0 +1,187 @@
+{
+  "port": 51477,
+  "size": 33554432,
+  "name": "idm-probe.bin",
+  "summary": {
+    "size": 33554432,
+    "total": 7,
+    "rangeRequests": 6,
+    "headRequests": 0,
+    "plainRequests": 1,
+    "uniqueConnections": 8,
+    "burstFirst4s": 6,
+    "minSeg": 688443,
+    "maxSeg": 33317622,
+    "medianSeg": 8314677,
+    "userAgents": [
+      "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko"
+    ],
+    "acceptEncoding": [
+      "identity"
+    ],
+    "segments": [
+      {
+        "start": 236810,
+        "len": 33317622,
+        "t": 4663,
+        "ua": "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko"
+      },
+      {
+        "start": 16901460,
+        "len": 16652972,
+        "t": 4684,
+        "ua": "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko"
+      },
+      {
+        "start": 25239755,
+        "len": 8314677,
+        "t": 4708,
+        "ua": "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko"
+      },
+      {
+        "start": 10011614,
+        "len": 6889910,
+        "t": 4714,
+        "ua": "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko"
+      },
+      {
+        "start": 32842823,
+        "len": 711609,
+        "t": 4947,
+        "ua": "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko"
+      },
+      {
+        "start": 24551376,
+        "len": 688443,
+        "t": 4955,
+        "ua": "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko"
+      }
+    ]
+  },
+  "requests": [
+    {
+      "n": 1,
+      "t": 4612,
+      "method": "GET",
+      "url": "/idm-probe.bin",
+      "range": "",
+      "ua": "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko",
+      "conn": "",
+      "accept": "*/*",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "http://127.0.0.1:51477/",
+      "ifrange": "",
+      "status": 200,
+      "len": 33554432
+    },
+    {
+      "n": 2,
+      "t": 4663,
+      "method": "GET",
+      "url": "/idm-probe.bin",
+      "range": "bytes=236810-33554431",
+      "ua": "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko",
+      "conn": "",
+      "accept": "*/*",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "http://127.0.0.1:51477/",
+      "ifrange": "",
+      "start": 236810,
+      "end": 33554431,
+      "len": 33317622,
+      "status": 206
+    },
+    {
+      "n": 3,
+      "t": 4684,
+      "method": "GET",
+      "url": "/idm-probe.bin",
+      "range": "bytes=16901460-33554431",
+      "ua": "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko",
+      "conn": "",
+      "accept": "*/*",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "http://127.0.0.1:51477/",
+      "ifrange": "",
+      "start": 16901460,
+      "end": 33554431,
+      "len": 16652972,
+      "status": 206
+    },
+    {
+      "n": 4,
+      "t": 4708,
+      "method": "GET",
+      "url": "/idm-probe.bin",
+      "range": "bytes=25239755-33554431",
+      "ua": "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko",
+      "conn": "",
+      "accept": "*/*",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "http://127.0.0.1:51477/",
+      "ifrange": "",
+      "start": 25239755,
+      "end": 33554431,
+      "len": 8314677,
+      "status": 206
+    },
+    {
+      "n": 5,
+      "t": 4714,
+      "method": "GET",
+      "url": "/idm-probe.bin",
+      "range": "bytes=10011614-16901523",
+      "ua": "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko",
+      "conn": "",
+      "accept": "*/*",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "http://127.0.0.1:51477/",
+      "ifrange": "",
+      "start": 10011614,
+      "end": 16901523,
+      "len": 6889910,
+      "status": 206
+    },
+    {
+      "n": 6,
+      "t": 4947,
+      "method": "GET",
+      "url": "/idm-probe.bin",
+      "range": "bytes=32842823-33554431",
+      "ua": "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko",
+      "conn": "",
+      "accept": "*/*",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "http://127.0.0.1:51477/",
+      "ifrange": "",
+      "start": 32842823,
+      "end": 33554431,
+      "len": 711609,
+      "status": 206
+    },
+    {
+      "n": 7,
+      "t": 4955,
+      "method": "GET",
+      "url": "/idm-probe.bin",
+      "range": "bytes=24551376-25239818",
+      "ua": "Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko",
+      "conn": "",
+      "accept": "*/*",
+      "encoding": "identity",
+      "cookie": "",
+      "referer": "http://127.0.0.1:51477/",
+      "ifrange": "",
+      "start": 24551376,
+      "end": 25239818,
+      "len": 688443,
+      "status": 206
+    }
+  ]
+}

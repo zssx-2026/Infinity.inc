@@ -160,14 +160,6 @@ bool ui_textfield_ex(Rect r, char *buf, i32 cap, bool password, const char *plac
     }
     bool focused = (U.focus == id);
     bool changed = false;
-    static i32 caret_owner = -1;
-    if (focused && caret_owner != id)
-    {
-        caret_owner = id;
-        g_caret = (i32)strlen(buf);
-    }
-    else if (!focused && caret_owner == id)
-        caret_owner = -1;
 
     u32 bg = (P.layer2 & 0xFFFFFF) | 0xE8000000u;
     gfx_round(U.s, r, 10, bg);
@@ -179,14 +171,12 @@ bool ui_textfield_ex(Rect r, char *buf, i32 cap, bool password, const char *plac
     i32 ty = r.y + (r.h - f->line_height) / 2;
     i32 len = (i32)strlen(buf);
 
-    if (focused)
+    if (focused && g_edit_id == id)
     {
         if (U.text && *U.text && len < cap - 1)
         {
             for (const char *p = U.text; *p && len < cap - 1; p++)
             {
-                if ((unsigned char)*p < 0x20)
-                    continue; // Enter never belongs in a text field
                 if (g_caret >= len)
                 {
                     buf[len] = *p;
@@ -201,7 +191,6 @@ bool ui_textfield_ex(Rect r, char *buf, i32 cap, bool password, const char *plac
                 g_caret++;
             }
             changed = true;
-            klog("[txt] id=%d len=%d caret=%d\n", id, (int)strlen(buf), g_caret);
         }
         if (U.key == KEY_BACKSPACE && g_caret > 0)
         {

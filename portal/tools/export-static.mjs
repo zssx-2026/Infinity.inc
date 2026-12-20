@@ -39,10 +39,10 @@ for (const file of ['index.html', path.join('ai', 'ai.html')]) {
 const products = ['studio', 'infinityos'];
 const routes = new Set([
   '/', '/signout', '/mail', '/mail/settings', '/mail/subscribe', '/mail/subscribe/pay', '/mail/subscribe/finish',
-  '/ai', '/ai/models', '/ai/chat', '/ai/docs', '/ai/platform', '/ai/platform/console', '/ai/platform/docs', '/ai/platform/console/pricing',
+  '/ai', '/ai/models', '/ai/chat', '/ai/platform', '/ai/platform/console', '/ai/platform/docs',
   '/ai/subscribe', '/ai/subscribe/pay', '/ai/subscribe/finish',
   '/v1', '/anthropic', '/ai/v1', '/ai/anthropic',
-  '/arc', '/arc/docs', '/services', '/services/microsoft', '/services/cloud', '/services/cloudflare', '/services/imessage', '/services/video', '/arc/subscribe', '/arc/subscribe/pay', '/arc/subscribe/finish', '/arc/console', '/arc/console/docs',
+  '/arc', '/arc/docs', '/arc/subscribe', '/arc/subscribe/pay', '/arc/subscribe/finish', '/arc/console', '/arc/console/docs',
   '/account', '/account/mydata', '/account/mydata/edit', '/account/settings', '/account/settings/page',
   '/account/close', '/account/close/step1', '/account/close/step2', '/account/close/step3', '/account/close/finish',
   '/account/myspace', '/account/myspace/settings', '/account/myspace/project', '/account/myspace/project/new',
@@ -128,52 +128,3 @@ function count(dir) {
 count(out);
 
 process.stdout.write(`static build: ${out}\nroutes: ${routes.size}\nfiles: ${files}\n`);
-
-// 接口迁移页：GitHub Pages 不能发 302，用等价的前端跳转页面承接旧地址。
-const redirectPages = [
-  ['api/ai/v1', '/v1'],
-  ['api/ai/openai', '/v1'],
-  ['api/ai/anthropic', '/anthropic/v1'],
-];
-for (const [from, to] of redirectPages) {
-  const html = [
-    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">',
-    '<title>跳转到 InfinityAI 接口</title>',
-    '<meta name="robots" content="noindex">',
-    '<script>',
-    '(function () {',
-    "  var tail = location.pathname.replace(/^\\/api\\/ai\\/(v1|openai|anthropic)/, '');",
-    "  location.replace('https://infinity-relay.pages.dev" + to + "' + tail + location.search);",
-    '})();',
-    '</script>',
-    '</head><body style="font:14px system-ui;padding:24px;color:#333">',
-    '<p>接口在 <a href="https://infinity-relay.pages.dev' + to + '">infinity-relay.pages.dev' + to + '</a>，正在跳转…</p>',
-    '</body></html>',
-  ].join('\n');
-  const dir = path.join(out, from);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'index.html'), html);
-}
-
-// 404 页也要能承接接口旧地址：/api/ai/v1|openai|anthropic 下的任意路径。
-try {
-  const notFoundPath = path.join(out, '404.html');
-  if (fs.existsSync(notFoundPath)) {
-    let html = fs.readFileSync(notFoundPath, 'utf8');
-    if (!html.includes('infinity-api-redirect')) {
-      const marker = '<script>\n(function () {\n  var tail';
-      const inject = [
-        '<script id="infinity-api-redirect">',
-        '(function () {',
-        "  var match = location.pathname.match(/^\\/api\\/ai\\/(v1|openai|anthropic)(\\/.*)?$/);",
-        '  if (!match) return;',
-        "  var base = match[1] === 'anthropic' ? '/anthropic/v1' : '/v1';",
-        "  location.replace('https://infinity-relay.pages.dev' + base + (match[2] || '') + location.search);",
-        '})();',
-        '</script>',
-      ].join('\n');
-      html = html.replace('</head>', inject + '\n</head>');
-      fs.writeFileSync(notFoundPath, html);
-    }
-  }
-} catch { /* 忽略 */ }

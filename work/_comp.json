@@ -1,0 +1,51 @@
+{
+  "version": "1.0.0-pre8",
+  "updated": "2026-11-14T01:20:00Z",
+  "products": [
+    {
+      "asset": "InfinityCloud-setup",
+      "id": "inc",
+      "name": "Infinity Cloud",
+      "version": "1.0.0-pre8",
+      "size": 84574824,
+      "sha256": "8f95bac1a5fb1e906f5396ed00c5c18d674e702158f912a164bc903bf95c6921",
+      "url": "https://github.com/zssx-2026/Infinity-Studio/releases/download/v1.0.0-pre8/InfinityCloud_1.0.0-pre8_win64_setup.exe",
+      "mirror": "https://infinity-downloads.pages.dev/cdn/InfinityCloud-setup",
+      "mirrors": [
+        "https://gh-proxy.com/https://github.com/zssx-2026/Infinity-Studio/releases/download/v1.0.0-pre8/InfinityCloud_1.0.0-pre8_win64_setup.exe",
+        "https://infinity-downloads.pages.dev/cdn/InfinityCloud-setup"
+      ],
+      "component": true
+    },
+    {
+      "asset": "InfinityPackageManager-setup",
+      "id": "ipm",
+      "name": "Infinity Package Manager",
+      "version": "1.0.0-pre8",
+      "size": 84451408,
+      "sha256": "457e00449eeffb4d2228c214e7e170ae15ec3ff5f598793e76e78a87faf587cb",
+      "url": "https://github.com/zssx-2026/Infinity-Studio/releases/download/v1.0.0-pre8/InfinityPackageManager_1.0.0-pre8_win64_setup.exe",
+      "mirror": "https://infinity-downloads.pages.dev/cdn/InfinityPackageManager-setup",
+      "mirrors": [
+        "https://gh-proxy.com/https://github.com/zssx-2026/Infinity-Studio/releases/download/v1.0.0-pre8/InfinityPackageManager_1.0.0-pre8_win64_setup.exe",
+        "https://infinity-downloads.pages.dev/cdn/InfinityPackageManager-setup"
+      ],
+      "component": true
+    },
+    {
+      "asset": "InfinityToolbox-setup",
+      "id": "int",
+      "name": "Infinity Toolbox",
+      "version": "1.0.0-pre8",
+      "size": 84468440,
+      "sha256": "f3ad85a6eb43e7ae1b9ee178b3e7754eeb4b4db618891a51b74d6879cc87a583",
+      "url": "https://github.com/zssx-2026/Infinity-Studio/releases/download/v1.0.0-pre8/InfinityToolbox_1.0.0-pre8_win64_setup.exe",
+      "mirror": "https://infinity-downloads.pages.dev/cdn/InfinityToolbox-setup",
+      "mirrors": [
+        "https://gh-proxy.com/https://github.com/zssx-2026/Infinity-Studio/releases/download/v1.0.0-pre8/InfinityToolbox_1.0.0-pre8_win64_setup.exe",
+        "https://infinity-downloads.pages.dev/cdn/InfinityToolbox-setup"
+      ],
+      "component": true
+    }
+  ]
+}

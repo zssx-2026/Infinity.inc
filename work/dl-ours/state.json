@@ -1,0 +1,72 @@
+[
+ {
+  "id": "dmwhejf4k1",
+  "seq": 1,
+  "url": "http://127.0.0.1:59687/ours.bin",
+  "name": "ours.bin",
+  "file": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\dl-ours\\ours.bin",
+  "total": 33554432,
+  "received": 33554432,
+  "status": "done",
+  "segments": [
+   {
+    "start": 0,
+    "end": 4194303,
+    "pos": 4194304,
+    "done": true,
+    "_inflight": false
+   },
+   {
+    "start": 16777216,
+    "end": 20971519,
+    "pos": 20971520,
+    "done": true,
+    "_inflight": false
+   },
+   {
+    "start": 8388608,
+    "end": 12582911,
+    "pos": 12582912,
+    "done": true,
+    "_inflight": false
+   },
+   {
+    "start": 25165824,
+    "end": 29360127,
+    "pos": 29360128,
+    "done": true,
+    "_inflight": false
+   },
+   {
+    "start": 4194304,
+    "end": 8388607,
+    "pos": 8388608,
+    "done": true,
+    "_inflight": false
+   },
+   {
+    "start": 20971520,
+    "end": 25165823,
+    "pos": 25165824,
+    "done": true,
+    "_inflight": false
+   },
+   {
+    "start": 12582912,
+    "end": 16777215,
+    "pos": 16777216,
+    "done": true,
+    "_inflight": false
+   },
+   {
+    "start": 29360128,
+    "end": 33554431,
+    "pos": 33554432,
+    "done": true,
+    "_inflight": true
+   }
+  ],
+  "error": null,
+  "createdAt": "2026-11-15T05:36:30.549Z"
+ }
+]

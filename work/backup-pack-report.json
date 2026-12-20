@@ -1,0 +1,14 @@
+{
+  "finishedAt": "2026-11-29T12:18:02.498Z",
+  "seconds": 533,
+  "sourceFiles": 20446,
+  "sourceBytes": 14874262893,
+  "uniqueContents": 5667,
+  "duplicatePaths": 14779,
+  "bundles": 27,
+  "uploaded": 27,
+  "skipped": 0,
+  "failed": 0,
+  "uploadedBytes": 1489255521,
+  "manifest": "_bundles-manifest.json"
+}

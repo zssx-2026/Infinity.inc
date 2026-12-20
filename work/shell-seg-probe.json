@@ -1,0 +1,104 @@
+{
+  "dpr": 1.5,
+  "cssW": 1180,
+  "cssH": 752,
+  "screenW": 1280,
+  "screenH": 800,
+  "availH": 752,
+  "title": "InfinityViewer",
+  "origin": "infinity-shell://ui",
+  "lsKeys": "infinity-shell-session,infinity-shell-state,infinity.collections.v1,infinity.history.v1",
+  "hasSession": true,
+  "tabCount": 1,
+  "apps": {
+    "inc": {
+      "name": "Infinity Cloud",
+      "url": "",
+      "installed": true
+    },
+    "ipm": {
+      "name": "InfinityPackageManager",
+      "url": "",
+      "installed": true
+    },
+    "int": {
+      "name": "Infinity Toolbox",
+      "url": "",
+      "installed": true
+    },
+    "ifm": {
+      "name": "Infinity File Manager",
+      "url": "",
+      "installed": false
+    }
+  },
+  "audioElements": 0,
+  "frameSrc": "",
+  "dlOpen": false,
+  "dlItems": 0,
+  "dlText": "还没有下载。粘贴一个地址，或让页面里的链接开始下载。",
+  "dlBadge": "0",
+  "menuVersion": "v1.0.0",
+  "homeSetting": "about:home",
+  "hostPill": "宿主 · bridge",
+  "ntpFooter": "",
+  "ntpNodes": 0,
+  "ntpFootNodes": 0,
+  "viewClasses": "view",
+  "keyProbe": {},
+  "histProbe": {},
+  "aboutProbe": {},
+  "pagesProbe": {
+    "pages": []
+  },
+  "sessionProbe": {},
+  "exitProbe": {},
+  "bodyText": "扩展\nII\n侧栏\n应用\nINC\nInfinity 云\nITB\nInfinity 工具箱\nIIM\nInfinity 安装管理器\nIFM\nInfinity 文件管理",
+  "scaleFactor": 1.5,
+  "userData": "C:\\Users\\REDMI\\AppData\\Roaming\\infinity-shell",
+  "sessionFile": "C:\\Users\\REDMI\\AppData\\Roaming\\infinity-shell\\shell-session.json",
+  "bounds": {
+    "x": 50,
+    "y": 0,
+    "width": 1180,
+    "height": 752
+  },
+  "contentSize": [
+    1180,
+    752
+  ],
+  "downloadServer": "http://127.0.0.1:64735/probe.bin",
+  "download": {
+    "open": true,
+    "items": 1,
+    "text": "probe.bin\n已完成\n6.0 MB / 6.0 MB\n打开位置\n移除",
+    "dir": "C:\\Users\\REDMI\\Downloads\\InfinityViewer",
+    "badge": "0",
+    "statuses": [
+      "done"
+    ],
+    "received": [
+      6291456
+    ],
+    "segments": [
+      0
+    ],
+    "connections": [
+      8
+    ],
+    "parts": [
+      8
+    ],
+    "names": [
+      "probe.bin"
+    ],
+    "file": "C:\\Users\\REDMI\\Downloads\\InfinityViewer\\probe.bin",
+    "onDisk": 6291456,
+    "sha": "3fc38b5f9c0041c6e7c08c6638d65a6788bae3861f9301c1ee3591ef077308c1",
+    "expected": {
+      "size": 6291456,
+      "sha": "3fc38b5f9c0041c6e7c08c6638d65a6788bae3861f9301c1ee3591ef077308c1"
+    },
+    "shaMatches": true
+  }
+}

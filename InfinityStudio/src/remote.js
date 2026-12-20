@@ -27,7 +27,6 @@ import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { runElevated, isElevationRequired } from './elev.js';
 
 /* The download host is the account worker the site also links to; the whole
  * point of routing through it is that the real asset URL can move without the
@@ -436,11 +435,8 @@ export async function download(product, opts) {
   return { ok: true, file: target, bytes: received, cached: false, sha256: sha };
 }
 
-/* Run a released setup silently. NSIS /S is the whole launch for an asInvoker
- * package; a package with RequestExecutionLevel admin (Studio, Server - the
- * installer-cache copy under $PROGRAMFILES64 asks for it) answers the first
- * spawn with errno -4092 and gets a ShellExecute retry through elev.js, so
- * the exit code stays the only honest answer to "did it install". */
+/* Run a released setup silently. NSIS /S is per-user and needs no elevation;
+ * the exit code is the only honest answer to "did it install". */
 export function runSetup(file, opts) {
   const o = opts || {};
   const retriesMax = o.spawnRetries === undefined ? 3 : o.spawnRetries;
@@ -455,46 +451,32 @@ export function runSetup(file, opts) {
       if (timer) clearTimeout(timer);
       resolve(result);
     };
-    /* errno decides before the message does: -4092 is ERROR_ELEVATION_REQUIRED
-     * and retries cannot fix it, so that answer goes straight to ShellExecute
-     * (once - elevating twice would run the installer twice). A sharing lock
-     * stays EACCES/EBUSY/EPERM in the message with any other errno and keeps
-     * its bounded retries. */
+    /* EACCES/EBUSY right after a download is a transient sharing violation, not
+     * a bad installer; anything else fails immediately. */
     const transient = (msg) => retries > 0 && /EACCES|EPERM|EBUSY|being used/i.test(msg);
-    let elevated = false;
-    const goElevated = () => {
-      if (elevated) return;
-      elevated = true;
-      if (timer) clearTimeout(timer);
-      runElevated(file, ['/S'], { timeoutMs: o.timeoutMs || 900000 }).then((r) => {
-        if (r.timedOut) { done({ ok: false, code: null, error: r.error || 'setup did not finish in ' + (o.timeoutMs || 900000) + ' ms' }); return; }
-        if (r.code === null) { done({ ok: false, code: null, error: r.error || 'elevated setup failed to start' }); return; }
-        done({ ok: r.code === 0, code: r.code, error: r.code === 0 ? null : 'setup exit ' + r.code });
-      });
-    };
-    const failed = (error) => {
-      const msg = String((error && error.message) || error);
-      if (isElevationRequired(error)) { goElevated(); return; }
-      if (transient(msg)) {
-        retries -= 1;
-        if (timer) clearTimeout(timer);
-        setTimeout(attempt, 500);
-        return;
-      }
-      done({ ok: false, code: null, error: msg });
-    };
     const attempt = () => {
       try {
         child = spawn(file, ['/S'], { windowsHide: true, stdio: 'ignore', detached: false });
       } catch (error) {
-        failed(error);
+        const msg = String((error && error.message) || error);
+        if (transient(msg)) { retries -= 1; setTimeout(attempt, 500); return; }
+        done({ ok: false, code: null, error: msg });
         return;
       }
       timer = setTimeout(() => {
         try { child.kill(); } catch (error) { /* already gone */ }
         done({ ok: false, code: null, error: 'setup did not finish in ' + (o.timeoutMs || 900000) + ' ms' });
       }, o.timeoutMs || 900000);
-      child.once('error', (error) => { failed(error); });
+      child.once('error', (error) => {
+        const msg = String((error && error.message) || error);
+        if (transient(msg)) {
+          retries -= 1;
+          if (timer) clearTimeout(timer);
+          setTimeout(attempt, 500);
+          return;
+        }
+        done({ ok: false, code: null, error: msg });
+      });
       child.once('exit', (code) => {
         done({ ok: code === 0, code: code, error: code === 0 ? null : 'setup exit ' + code });
       });

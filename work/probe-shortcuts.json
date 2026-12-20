@@ -1,0 +1,204 @@
+{
+  "dpr": 1.5,
+  "cssW": 1180,
+  "cssH": 752,
+  "screenW": 1280,
+  "screenH": 800,
+  "availH": 752,
+  "title": "InfinityViewer",
+  "origin": "infinity-shell://ui",
+  "lsKeys": "infinity-shell-state,infinity.history.v1",
+  "hasSession": false,
+  "tabCount": 1,
+  "apps": {
+    "inc": {
+      "name": "Infinity Cloud",
+      "url": "",
+      "installed": true
+    },
+    "ipm": {
+      "name": "InfinityPackageManager",
+      "url": "",
+      "installed": true
+    },
+    "int": {
+      "name": "Infinity Toolbox",
+      "url": "",
+      "installed": true
+    },
+    "ifm": {
+      "name": "Infinity File Manager",
+      "url": "",
+      "installed": false
+    }
+  },
+  "audioElements": 0,
+  "frameSrc": "",
+  "dlOpen": false,
+  "dlItems": 0,
+  "dlText": "还没有下载。粘贴一个地址，或让页面里的链接开始下载。",
+  "dlBadge": "0",
+  "menuVersion": "v1.0.0",
+  "homeSetting": "about:home",
+  "hostPill": "宿主 · bridge",
+  "ntpFooter": "",
+  "ntpNodes": 0,
+  "ntpFootNodes": 0,
+  "viewClasses": "view",
+  "keyProbe": {},
+  "histProbe": {},
+  "aboutProbe": {},
+  "pagesProbe": {
+    "pages": []
+  },
+  "sessionProbe": {},
+  "exitProbe": {},
+  "bodyText": "Infinity Cloud\nhttp://\nII\n侧栏\n应用\nINC\nInfinity 云\nITB\nInfinity 工具箱\nIIM\nInfinity 安装管",
+  "scaleFactor": 1.5,
+  "userData": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\probe-shortcuts-profile",
+  "sessionFile": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\probe-shortcuts-profile\\shell-session.json",
+  "bounds": {
+    "x": 50,
+    "y": 0,
+    "width": 1180,
+    "height": 752
+  },
+  "contentSize": [
+    1180,
+    752
+  ],
+  "shortcutsProbe": {
+    "steps": [
+      {
+        "step": "ctrl-t",
+        "prevented": true,
+        "tabs": 2,
+        "activeId": "tab-a2v9c",
+        "url": "about:home",
+        "firstId": "tab-1ybo5"
+      },
+      {
+        "step": "ctrl-w",
+        "prevented": true,
+        "tabs": 1,
+        "activeId": "tab-1ybo5",
+        "url": "http://127.0.0.1:62230/alpha.html",
+        "firstId": "tab-1ybo5"
+      },
+      {
+        "step": "ctrl-l",
+        "prevented": true,
+        "value": "address"
+      },
+      {
+        "step": "ctrl-d-on",
+        "prevented": true,
+        "fav": true
+      },
+      {
+        "step": "ctrl-d-off",
+        "prevented": true,
+        "fav": false,
+        "url": "http://127.0.0.1:62230/alpha.html"
+      },
+      {
+        "step": "alt-left",
+        "prevented": true,
+        "tabs": 1,
+        "activeId": "tab-1ybo5",
+        "url": "http://127.0.0.1:62230/alpha.html",
+        "firstId": "tab-1ybo5"
+      },
+      {
+        "step": "alt-right",
+        "prevented": true,
+        "tabs": 1,
+        "activeId": "tab-1ybo5",
+        "url": "http://127.0.0.1:62230/beta.html",
+        "firstId": "tab-1ybo5"
+      },
+      {
+        "step": "ctrl-tab",
+        "prevented": true,
+        "prevId": "tab-lz2al",
+        "tabs": 2,
+        "activeId": "tab-1ybo5",
+        "url": "http://127.0.0.1:62230/beta.html",
+        "firstId": "tab-1ybo5"
+      },
+      {
+        "step": "ctrl-1",
+        "prevented": true,
+        "tabs": 2,
+        "activeId": "tab-1ybo5",
+        "url": "http://127.0.0.1:62230/beta.html",
+        "firstId": "tab-1ybo5"
+      },
+      {
+        "step": "ctrl-h",
+        "prevented": true,
+        "tabs": 2,
+        "activeId": "tab-1ybo5",
+        "url": "about:history",
+        "firstId": "tab-1ybo5"
+      },
+      {
+        "step": "ctrl-j-open",
+        "prevented": true,
+        "value": true
+      },
+      {
+        "step": "ctrl-j-close",
+        "prevented": true,
+        "value": false
+      },
+      {
+        "step": "ctrl-shift-e",
+        "prevented": true,
+        "value": true
+      },
+      {
+        "step": "ctrl-shift-g",
+        "prevented": true,
+        "value": true
+      },
+      {
+        "step": "ctrl-shift-o",
+        "prevented": true,
+        "tabs": 2,
+        "activeId": "tab-1ybo5",
+        "url": "about:favorites",
+        "firstId": "tab-1ybo5"
+      },
+      {
+        "step": "ctrl-shift-y",
+        "prevented": true,
+        "tabs": 2,
+        "activeId": "tab-1ybo5",
+        "url": "about:collections",
+        "firstId": "tab-1ybo5"
+      },
+      {
+        "step": "ctrl-shift-p",
+        "prevented": true,
+        "value": true
+      },
+      {
+        "step": "f6",
+        "prevented": true,
+        "value": "address"
+      },
+      {
+        "step": "escape",
+        "prevented": false,
+        "value": false
+      }
+    ],
+    "base": "http://127.0.0.1:62230",
+    "favoriteFirst": {
+      "step": "ctrl-d-on",
+      "prevented": true,
+      "fav": true
+    }
+  }
+}

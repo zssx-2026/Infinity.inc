@@ -73,26 +73,13 @@ static void boot_splash(void)
     (void)start;
 }
 
-static void bc(int st)
-{
-    volatile unsigned short *v = (volatile unsigned short *)0xB8000;
-    const char *tag = "INFINITY BOOT  stage 00";
-    for (int i = 0; tag[i]; i++)
-        v[i] = (unsigned short)(0x4F00 | (unsigned char)tag[i]);
-    v[18] = (unsigned short)(0x4F00 | (unsigned char)('0' + st / 10));
-    v[19] = (unsigned short)(0x4F00 | (unsigned char)('0' + st % 10));
-}
-
 void kmain(void *bi)
 {
-    bc(0);
     serial_init();
     klog("[boot] Infinity kernel entry\n");
 
-    bc(1);
     bootinfo_init((u64)(usize)bi);
     mm_init();
-    bc(2);
 
     if (!g_boot.fb_addr || g_boot.fb_bpp != 32)
         panic("no usable linear framebuffer");
@@ -103,19 +90,15 @@ void kmain(void *bi)
     if (!scr)
         panic("framebuffer init failed");
 
-    bc(3);
     ata_init();
     payload_init();
     fs_init();
 
-    bc(4);
     cpu_init();
     klog("[dbg] cpu\n");
     timer_init();
-    bc(5);
     klog("[dbg] timer\n");
     input_init();
-    bc(6);
     klog("[dbg] input\n");
 
     unsigned w = scr->w, h = scr->h;
@@ -124,7 +107,6 @@ void kmain(void *bi)
         panic("out of memory for the back buffer");
 
     theme_init();
-    bc(7);
     klog("[dbg] theme\n");
 
     DiskInfo di;
@@ -132,7 +114,6 @@ void kmain(void *bi)
     bool installed = di.has_ifs;
     if (installed)
         ifs_mount();
-    bc(8);
     setup_init(installed);
     klog("[dbg] setup %d\n", (int)installed);
     klog("[ui] palette bg=%x layer=%x accent=%x\n", P.bg, P.layer, P.accent);
@@ -141,7 +122,6 @@ void kmain(void *bi)
     wm_init(g_back);
     klog("[dbg] splash\n");
     boot_splash();
-    bc(9);
     klog("[dbg] loop\n");
 
     g_click_pending = false;

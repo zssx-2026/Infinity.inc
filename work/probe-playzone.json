@@ -1,0 +1,208 @@
+{
+  "dpr": 1.5,
+  "cssW": 1180,
+  "cssH": 752,
+  "screenW": 1280,
+  "screenH": 800,
+  "availH": 752,
+  "title": "InfinityViewer",
+  "origin": "infinity-shell://ui",
+  "lsKeys": "infinity-shell-state,infinity.history.v1",
+  "hasSession": false,
+  "tabCount": 1,
+  "apps": {
+    "inc": {
+      "name": "Infinity Cloud",
+      "url": "",
+      "installed": true
+    },
+    "ipm": {
+      "name": "InfinityPackageManager",
+      "url": "",
+      "installed": true
+    },
+    "int": {
+      "name": "Infinity Toolbox",
+      "url": "",
+      "installed": true
+    },
+    "ifm": {
+      "name": "Infinity File Manager",
+      "url": "",
+      "installed": false
+    }
+  },
+  "audioElements": 0,
+  "frameSrc": "",
+  "dlOpen": false,
+  "dlItems": 0,
+  "dlText": "还没有下载。粘贴一个地址，或让页面里的链接开始下载。",
+  "dlBadge": "0",
+  "menuVersion": "v1.0.0",
+  "homeSetting": "about:home",
+  "hostPill": "宿主 · bridge",
+  "ntpFooter": "",
+  "ntpNodes": 0,
+  "ntpFootNodes": 0,
+  "viewClasses": "view",
+  "keyProbe": {},
+  "histProbe": {},
+  "aboutProbe": {},
+  "pagesProbe": {
+    "pages": []
+  },
+  "sessionProbe": {},
+  "exitProbe": {},
+  "bodyText": "Infinity Cloud\nhttp://\nII\n侧栏\n应用\nINC\nInfinity 云\nITB\nInfinity 工具箱\nIIM\nInfinity 安装管",
+  "scaleFactor": 1.5,
+  "userData": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\probe-playzone-profile",
+  "sessionFile": "D:\\dev\\DeepSeekHarnessWorkspace\\Infinity.inc\\work\\probe-playzone-profile\\shell-session.json",
+  "bounds": {
+    "x": 50,
+    "y": 0,
+    "width": 1180,
+    "height": 752
+  },
+  "contentSize": [
+    1180,
+    752
+  ],
+  "playzone": {
+    "steps": {
+      "open": {
+        "open": true,
+        "attr": "1",
+        "count": 1,
+        "activeId": "pz-7i3rl",
+        "themeAttr": "dark",
+        "previewName": "游玩区 1",
+        "previewBg": "linear-gradient(140deg, rgb(15, 108, 189), rgb(76, 194, 255))",
+        "options": 1,
+        "saved": {
+          "open": true,
+          "count": 1,
+          "zone": {
+            "id": "pz-7i3rl",
+            "name": "游玩区 1",
+            "theme": "system",
+            "primary": "#0f6cbd",
+            "accent": "#4cc2ff",
+            "bg": "#101418"
+          }
+        }
+      },
+      "name": {
+        "open": true,
+        "attr": "1",
+        "count": 1,
+        "activeId": "pz-7i3rl",
+        "themeAttr": "dark",
+        "previewName": "Probe Zone A",
+        "previewBg": "linear-gradient(140deg, rgb(15, 108, 189), rgb(76, 194, 255))",
+        "options": 1,
+        "saved": {
+          "open": true,
+          "count": 1,
+          "zone": {
+            "id": "pz-7i3rl",
+            "name": "Probe Zone A",
+            "theme": "system",
+            "primary": "#0f6cbd",
+            "accent": "#4cc2ff",
+            "bg": "#101418"
+          }
+        }
+      },
+      "primary": {
+        "open": true,
+        "attr": "1",
+        "count": 1,
+        "activeId": "pz-7i3rl",
+        "themeAttr": "dark",
+        "previewName": "Probe Zone A",
+        "previewBg": "linear-gradient(140deg, rgb(255, 136, 0), rgb(76, 194, 255))",
+        "options": 1,
+        "saved": {
+          "open": true,
+          "count": 1,
+          "zone": {
+            "id": "pz-7i3rl",
+            "name": "Probe Zone A",
+            "theme": "system",
+            "primary": "#ff8800",
+            "accent": "#4cc2ff",
+            "bg": "#101418"
+          }
+        }
+      },
+      "themeClicked": true,
+      "theme": {
+        "open": true,
+        "attr": "1",
+        "count": 1,
+        "activeId": "pz-7i3rl",
+        "themeAttr": "light",
+        "previewName": "Probe Zone A",
+        "previewBg": "linear-gradient(140deg, rgb(255, 136, 0), rgb(76, 194, 255))",
+        "options": 1,
+        "saved": {
+          "open": true,
+          "count": 1,
+          "zone": {
+            "id": "pz-7i3rl",
+            "name": "Probe Zone A",
+            "theme": "light",
+            "primary": "#ff8800",
+            "accent": "#4cc2ff",
+            "bg": "#101418"
+          }
+        }
+      },
+      "newZone": {
+        "open": true,
+        "attr": "1",
+        "count": 2,
+        "activeId": "pz-arjad",
+        "themeAttr": "dark",
+        "previewName": "游玩区 2",
+        "previewBg": "linear-gradient(140deg, rgb(122, 90, 245), rgb(76, 194, 255))",
+        "options": 2,
+        "saved": {
+          "open": true,
+          "count": 2,
+          "zone": {
+            "id": "pz-arjad",
+            "name": "游玩区 2",
+            "theme": "system",
+            "primary": "#7a5af5",
+            "accent": "#4cc2ff",
+            "bg": "#101418"
+          }
+        }
+      },
+      "closed": {
+        "open": false,
+        "attr": "",
+        "count": 2,
+        "activeId": "pz-arjad",
+        "themeAttr": "dark",
+        "previewName": "游玩区 2",
+        "previewBg": "linear-gradient(140deg, rgb(122, 90, 245), rgb(76, 194, 255))",
+        "options": 2,
+        "saved": {
+          "open": false,
+          "count": 2,
+          "zone": {
+            "id": "pz-arjad",
+            "name": "游玩区 2",
+            "theme": "system",
+            "primary": "#7a5af5",
+            "accent": "#4cc2ff",
+            "bg": "#101418"
+          }
+        }
+      }
+    },
+    "url": "http://127.0.0.1:55677/pz.html"
+  }
+}

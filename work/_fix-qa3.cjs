@@ -1,0 +1,12 @@
+
+const fs = require('node:fs');
+const p = 'work/qa-viewer-apps.ps1';
+let s = fs.readFileSync(p, 'utf8');
+const bom = s.charCodeAt(0) === 0xFEFF;
+if (bom) s = s.slice(1);
+const anchor = "$u = Join-Path $d 'Uninstall.exe'";
+if (!s.includes(anchor)) { console.log('NO ANCHOR'); process.exit(1); }
+if (s.includes('qa-collections-profile')) { console.log('ALREADY'); process.exit(0); }
+s = s.replace(anchor, "# A saved collection has to be renameable, and the new name has to survive a\r\n# reload - the row only used to offer open and delete.\r\n$outCol = Join-Path $PSScriptRoot 'qa-collections.json'\r\nif (Test-Path -LiteralPath $outCol) { Remove-Item -LiteralPath $outCol -Force }\r\n$colProfile = Join-Path $PSScriptRoot 'qa-collections-profile'\r\nif (Test-Path -LiteralPath $colProfile) { Remove-Item -LiteralPath $colProfile -Recurse -Force }\r\n$env:INFINITY_SHELL_PROBE_PROFILE = $colProfile\r\n$env:INFINITY_SHELL_PROBE_COLLECTIONS = '1'\r\n$env:INFINITY_SHELL_PROBE_FILE = $outCol\r\n$p11 = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden\r\nif (-not $p11.WaitForExit(300000)) { $p11.Kill(); throw 'collections probe timed out' }\r\n$j11 = [System.IO.File]::ReadAllText($outCol, [System.Text.Encoding]::UTF8) | ConvertFrom-Json\r\n$cp = $j11.collectionsProbe\r\n$cSaved = $cp.steps | Where-Object { $_.step -eq 'saved' } | Select-Object -First 1\r\n$cRen = $cp.steps | Where-Object { $_.step -eq 'renamed' } | Select-Object -First 1\r\n$cRel = $cp.steps | Where-Object { $_.step -eq 'after-reload' } | Select-Object -First 1\r\n$cEmp = $cp.steps | Where-Object { $_.step -eq 'empty-rejected' } | Select-Object -First 1\r\n$cDel = $cp.steps | Where-Object { $_.step -eq 'deleted' } | Select-Object -First 1\r\n$cOk = ([string]::IsNullOrEmpty([string]$cp.error)) -and ($cSaved.count -eq 1) -and (($cSaved.tabs -join ',') -eq '2') -and (($cRen.names -join '|') -eq 'Probe Collection') -and (($cRel.names -join '|') -eq 'Probe Collection') -and (($cEmp.names -join '|') -eq 'Probe Collection') -and (([string]$cEmp.toast).Length -gt 0) -and ($cDel.count -eq 0)\r\nWrite-Output ('collections saved=' + $cSaved.count + ' tabs=' + ($cSaved.tabs -join ',') + ' renamed=' + ($cRen.names -join '|') + ' reload=' + ($cRel.names -join '|') + ' deleted=' + $cDel.count)\r\nif (-not $cOk) { Write-Output 'VIEWER-APPS FAIL (collections)'; exit 1 }\r\nRemove-Item Env:\\INFINITY_SHELL_PROBE_COLLECTIONS -ErrorAction SilentlyContinue\r\n".replace(/\n/g, '\r\n') + anchor);
+fs.writeFileSync(p, '\ufeff' + s, 'utf8');
+console.log('inserted');
