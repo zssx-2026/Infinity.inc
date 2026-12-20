@@ -1,0 +1,15 @@
+{
+  "github": {
+    "clientId": "",
+    "exchangeUrl": "https://infinity-studio-craft.github.io/api/oauth/github/exchange"
+  },
+  "discord": {
+    "clientId": ""
+  },
+  "microsoft": {
+    "clientId": ""
+  },
+  "google": {
+    "clientId": ""
+  }
+}

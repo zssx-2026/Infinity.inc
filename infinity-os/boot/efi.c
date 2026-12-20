@@ -180,23 +180,8 @@ extern u64 efi_call4(void *fn, u64 a, u64 b, u64 c, u64 d);
 static void *g_conout;
 static void dbg_out(const char *s)
 {
-    if (!g_conout)
-        return;
-    u16 buf[2];
-    void **vt = *(void ***)g_conout;
-    typedef EFI_STATUS(EFIAPI * os_t)(void *, u16 *);
-    os_t out = (os_t)vt[1];
-    for (; *s; s++)
-    {
-        buf[0] = (u16)(u8)*s;
-        if (*s == 10)
-        {
-            buf[0] = 13;
-            out(g_conout, buf);
-            buf[0] = 10;
-        }
-        out(g_conout, buf);
-    }
+    ser_out(s);
+    ser_out("\r\n");
 }
 static void dbg_hex(const char *tag, long v)
 {
@@ -252,7 +237,9 @@ typedef struct
     u32 FbBpp;
     u32 BootDrive;
     u32 MemKb;
-    u8 Pad[0x140 - 32];
+    u32 AcpiLo;
+    u32 AcpiHi;
+    u8 Pad[0x140 - 40];
     u16 E820Count;
     u16 Pad2;
     u32 E820Addr;
@@ -266,6 +253,7 @@ typedef struct
 #define KERNEL_ADDR 0x100000
 #define PAYLOAD_ADDR 0x2000000
 
+static u64 g_rsdp;
 static u64 g_image_handle;
 static EFI_SYSTEM_TABLE *g_st;
 static EFI_BOOT_SERVICES *g_bs;
@@ -356,7 +344,7 @@ static u32 blob_u32(const u8 *p) { return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p
 
 static u64 g_pml4[512] __attribute__((aligned(4096)));
 static u64 g_pdpt[512] __attribute__((aligned(4096)));
-static u64 g_pd[4][512] __attribute__((aligned(4096)));
+static u64 g_pd[64][512] __attribute__((aligned(4096)));
 
 static void build_page_tables(void)
 {
@@ -366,7 +354,7 @@ static void build_page_tables(void)
         g_pdpt[i] = 0;
     }
     g_pml4[0] = (u64)(u64)&g_pdpt[0] | 3;
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 64; i++)
     {
         g_pdpt[i] = (u64)(u64)&g_pd[i][0] | 3;
         for (int j = 0; j < 512; j++)
@@ -494,8 +482,28 @@ static int fat_read(const u8 *vol, u64 len, const char *name11, u8 *dest, u64 ca
 
 /* find the display adapter and its linear framebuffer without any firmware
    graphics protocol: bochs/QEMU VBE and VMware SVGA-II are handled directly. */
+static int gop_fb(u64 *fb, u32 *w, u32 *h, u32 *pitch, u32 *bpp)
+{
+    EFI_GOP *gop = 0;
+    if (g_bs->LocateProtocol(&g_gop_guid, 0, (void **)&gop) != 0 || !gop || !gop->ModeInfo)
+        return -1;
+    GOP_MODE *m = gop->ModeInfo;
+    GOP_MODE_INFO *cur = m->Info;
+    if (!cur || !m->FrameBufferBase || !cur->HorizontalResolution || !cur->VerticalResolution)
+        return -1;
+    *fb = m->FrameBufferBase;
+    *w = cur->HorizontalResolution;
+    *h = cur->VerticalResolution;
+    *pitch = m->FrameBufferSize / cur->VerticalResolution;
+    if (*pitch < *w * 4)
+        *pitch = *w * 4;
+    *bpp = 32;
+    return 0;
+}
+
 static int pci_display(u64 *fb, u32 *w, u32 *h, u32 *pitch, u32 *bpp)
 {
+    ser_out("pd enter\r\n");
     for (u32 bus = 0; bus < 8; bus++)
         for (u32 dev = 0; dev < 32; dev++)
             for (u32 fn = 0; fn < 2; fn++)
@@ -503,6 +511,9 @@ static int pci_display(u64 *fb, u32 *w, u32 *h, u32 *pitch, u32 *bpp)
                 u32 id = pci_read32((u8)bus, (u8)dev, (u8)fn, 0);
                 if ((id & 0xFFFF) == 0xFFFF || id == 0)
                     continue;
+                if ((id & 0xFFFF) == 0xFFFF)
+                    continue;
+                ser_hex("pdev", (long)id);
                 u32 cls = pci_read32((u8)bus, (u8)dev, (u8)fn, 8) >> 24;
                 if (cls != 3)
                     continue;
@@ -604,6 +615,23 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
 
     ser_out("INFINITY UEFI loader\n");
 
+    {
+        EFI_GUID acpi2 = {0x8868E871, 0xE4F1, 0x11D3, {0xBC, 0x22, 0x00, 0x80, 0xC7, 0x3C, 0x88, 0x81}};
+        u8 *tbl = (u8 *)st->ConfigurationTable;
+        ser_hex("cfgn", (long)st->NumberOfTableEntries);
+        for (u64 i = 0; i < st->NumberOfTableEntries; i++)
+        {
+            u8 *e = tbl + i * 24;
+            EFI_GUID *g = (EFI_GUID *)e;
+            if (g->Data1 == acpi2.Data1 && g->Data2 == acpi2.Data2 && g->Data3 == acpi2.Data3)
+            {
+                g_rsdp = *(u64 *)(e + 16);
+                ser_hex("rsdp", (long)g_rsdp);
+                break;
+            }
+        }
+    }
+
     g_conout = *(void **)((u8 *)st + 72);
 
     if (blob_init(image) != 0)
@@ -614,10 +642,28 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
 
     u64 fbv = 0;
     u32 fw = 0, fh = 0, fpitch = 0, fbpp = 0;
-    int have_fb = pci_display(&fbv, &fw, &fh, &fpitch, &fbpp) == 0;
+    // GOP first: it is the only source that is correct on every firmware and
+    // every emulated adapter (virtio-vga has no bochs/VMware register block)
+    int have_fb = gop_fb(&fbv, &fw, &fh, &fpitch, &fbpp) == 0;
+    dbg_out(have_fb ? "INFINITY stage: GOP framebuffer " : "INFINITY stage: probing display ");
+    if (!have_fb)
+    {
+        have_fb = pci_display(&fbv, &fw, &fh, &fpitch, &fbpp) == 0;
+        dbg_out(have_fb ? "INFINITY stage: PCI framebuffer " : "INFINITY stage: no framebuffer ");
+    }
     ser_hex("fb", (long)fbv);
     ser_hex("fww", (long)fw);
     ser_hex("fhh", (long)fh);
+
+    // claim the fixed load addresses first: writing to memory the firmware still
+    // owns works on OVMF but corrupts VMware's runtime data
+    {
+        u64 ka = KERNEL_ADDR, pa = PAYLOAD_ADDR;
+        if (g_bs->AllocatePages(2, 2, 0x800000 / 4096, &ka) != 0 || ka != KERNEL_ADDR)
+            dbg_out("warn: kernel address busy ");
+        if (g_bs->AllocatePages(2, 2, 0x800000 / 4096, &pa) != 0 || pa != PAYLOAD_ADDR)
+            dbg_out("warn: payload address busy ");
+    }
 
     int klen = load_file("kernel.bin", (u8 *)KERNEL_ADDR);
     int plen = load_file("payload.bin", (u8 *)PAYLOAD_ADDR);
@@ -629,6 +675,8 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
             plen = fat_read(g_blob, g_blob_len, "PAYLOAD BIN", (u8 *)PAYLOAD_ADDR, 0x4000000);
         }
     }
+    dbg_out(klen > 0 ? "INFINITY stage: kernel loaded " : "INFINITY stage: kernel MISSING ");
+    dbg_out(plen > 0 ? "INFINITY stage: payload loaded " : "INFINITY stage: payload MISSING ");
     if (have_fb)
     {
         volatile u32 *test = (volatile u32 *)fbv;
@@ -656,6 +704,26 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
     bi->BootDrive = 0x80;
     bi->PayloadLba = 1;
     bi->PayloadLen = (u32)plen;
+    {
+        EFI_GUID acpi2 = {0x8868E871, 0xE4F1, 0x11D3, {0xBC, 0x22, 0x00, 0x80, 0xC7, 0x3C, 0x88, 0x81}};
+        u8 *tbl = (u8 *)g_st->ConfigurationTable;
+        (void)tbl;
+        bi->AcpiLo = (u32)g_rsdp;
+        bi->AcpiHi = (u32)(g_rsdp >> 32);
+        for (u64 i = 0; i < g_st->NumberOfTableEntries; i++)
+        {
+            u8 *e = tbl + i * 24;
+            EFI_GUID *g = (EFI_GUID *)e;
+            if (g->Data1 == acpi2.Data1 && g->Data2 == acpi2.Data2 && g->Data3 == acpi2.Data3)
+            {
+                u64 rsdp = *(u64 *)(e + 16);
+                bi->AcpiLo = (u32)rsdp;
+                bi->AcpiHi = (u32)(rsdp >> 32);
+                dbg_out("INFINITY stage: ACPI tables located ");
+                break;
+            }
+        }
+    }
     bi->PayloadMem = PAYLOAD_ADDR;
     bi->HeapFloor = PAYLOAD_ADDR + (u32)((plen + 0xFFFFF) & ~0xFFFFF);
 
@@ -682,6 +750,8 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
         if (g_bs->ExitBootServices(image, key) == 0)
             exited = 1;
     }
+    if (exited)
+        dbg_out("INFINITY stage: firmware services released ");
     if (!exited)
     {
         dbg_out("INFINITY ERROR: exit boot services rejected ");

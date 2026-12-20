@@ -153,6 +153,23 @@ bool setup_owns_screen(void) { return g_state != SS_DESKTOP; }
 #define ESP_SECS 131072u // 64 MiB EFI system partition
 #define IFS_LBA (ESP_LBA + ESP_SECS)
 
+// trailing control characters are invisible in the masked fields, so compare
+// the visible content only
+static bool pass_differs(void)
+{
+    char a[40], b[40];
+    int n1 = 0, n2 = 0;
+    for (int i = 0; g_pass[i] && i < 39; i++)
+        if (g_pass[i] >= ' ')
+            a[n1++] = g_pass[i];
+    for (int i = 0; g_pass2[i] && i < 39; i++)
+        if (g_pass2[i] >= ' ')
+            b[n2++] = g_pass2[i];
+    a[n1] = 0;
+    b[n2] = 0;
+    return n1 != n2 || memcmp(a, b, (usize)n1) != 0;
+}
+
 static u32 install_ifs_sectors(void)
 {
     u32 avail = g_disk.sectors > IFS_LBA + 2048 ? g_disk.sectors - IFS_LBA - 2048 : 0;
@@ -490,8 +507,17 @@ void setup_frame(Surface *b)
         else
             snprintf(info, sizeof info, "请在虚拟机里挂载一块至少 8 GB 的硬盘");
         text(b, font_get(13), card.x + 22, card.y + 48, P.text2, info);
-        snprintf(info, sizeof info, "分区大小 %u GB（最小 8 GB，最大 %u GB）", g_part_gb,
-                 g_disk.ok ? g_disk.sectors / 2048 : 0);
+        if (g_disk.ok)
+        {
+            u32 cap_gb = (u32)(g_disk.sectors / 2097152);
+            if (cap_gb < 8)
+                snprintf(info, sizeof info, "磁盘容量 %u GB，小于 8 GB 的最低要求", cap_gb);
+            else
+                snprintf(info, sizeof info, "分区大小 %u GB（可用 %u GB，最小 8 GB）", g_part_gb,
+                         cap_gb);
+        }
+        else
+            snprintf(info, sizeof info, "挂载磁盘后才能调整分区大小");
         text(b, font_get(13), card.x + 22, card.y + 74, P.text3, info);
 
         Rect minus = {card.x + card.w - 230, card.y + 84, 44, 40};
@@ -622,6 +648,10 @@ void setup_frame(Surface *b)
                 // validate on Enter regardless of which field has focus, so the
                 // focus dance can never leave a stale error on screen
                 g_error[0] = 0;
+                klog("[acct] u=%d p=%d p2=%d eq=%d p0=%x p20=%x p2_0=%x p2_4=%x\n",
+                     (int)strlen(g_username), (int)strlen(g_pass), (int)strlen(g_pass2),
+                     strcmp(g_pass, g_pass2) == 0, g_pass[0], g_pass[4], g_pass2[0],
+                     g_pass2[4]);
                 if (!g_username[0])
                 {
                     snprintf(g_error, sizeof g_error, "请输入用户名");
@@ -637,7 +667,7 @@ void setup_frame(Surface *b)
                     snprintf(g_error, sizeof g_error, "请再输入一次密码");
                     ui_focus(1003);
                 }
-                else if (strcmp(g_pass, g_pass2) != 0)
+                else if (pass_differs())
                 {
                     snprintf(g_error, sizeof g_error, "两次输入的密码不一致");
                     ui_focus(1003);

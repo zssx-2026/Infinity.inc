@@ -22,7 +22,9 @@ typedef struct
     u32 fb_bpp;
     u32 boot_drive;
     u32 mem_kb;
-    u8 pad[0x140 - 32];
+    u32 acpi_lo;
+    u32 acpi_hi;
+    u8 pad[0x140 - 40];
     u16 e820_count;
     u16 pad2;
     u32 e820_addr;

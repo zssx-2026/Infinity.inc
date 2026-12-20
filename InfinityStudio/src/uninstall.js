@@ -6,18 +6,23 @@
  * behind. So every product the remote catalog installs can be removed from the
  * same table.
  *
- * The installers are NSIS and per-user, so the removal is the shipped
- * Uninstall.exe run with /S. Two details matter:
+ * The installers are NSIS, so the removal is the shipped Uninstall.exe run
+ * with /S. Three details matter:
  *   - _?=<dir> tells NSIS not to copy itself to %TEMP% first, which is what
  *     makes the exit code mean "the removal finished" instead of "the copy
  *     started";
  *   - the uninstaller can exit 0 before the directory is gone, so the honest
- *     answer is the directory disappearing, not the exit code alone.
+ *     answer is the directory disappearing, not the exit code alone;
+ *   - a package installed elevated ships an elevated Uninstall.exe (the
+ *     installer-cache copy lives under $PROGRAMFILES64), so the spawn refusal
+ *     errno -4092 is routed to ShellExecute through elev.js instead of being
+ *     read as a dead uninstaller (see elev.js for the measured matrix).
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { runElevated, isElevationRequired } from './elev.js';
 
 /* Same per-user root the NSIS scripts install into (RequestExecutionLevel user,
  * $LOCALAPPDATA\Programs\Infinity.Inc\<Product>). INFINITY_INSTALL_ROOT
@@ -91,16 +96,31 @@ export async function uninstallProduct(product, opts) {
     return { ok: false, error: 'refusing to uninstall the running installer', dir: dir };
   }
   const code = await new Promise((resolve) => {
-    let child;
+    let child = null;
+    const timeoutMs = o.timeoutMs || 300000;
+    let settled = false;
+    const settle = (v) => { if (settled) return; settled = true; resolve(v); };
+    /* An elevated uninstaller (Studio/Server ship RequestExecutionLevel admin
+     * for the installer-cache copy) refuses CreateProcess with errno -4092;
+     * that answer is not a dead uninstaller, it is a ShellExecute one. */
+    const elevate = () => {
+      runElevated(exe, ['/S', '_?=' + dir], { timeoutMs: timeoutMs }).then((r) => {
+        settle(r.code === null ? (r.timedOut ? -2 : -1) : r.code);
+      });
+    };
+    const onError = (error) => {
+      if (isElevationRequired(error)) { elevate(); return; }
+      settle(-1);
+    };
     try {
       child = spawn(exe, ['/S', '_?=' + dir], { windowsHide: true, stdio: 'ignore', cwd: dir });
     } catch (error) {
-      resolve(-1);
+      onError(error);
       return;
     }
-    const timer = setTimeout(() => { try { child.kill(); } catch (error) { /* gone */ } resolve(-2); }, o.timeoutMs || 300000);
-    child.once('error', () => { clearTimeout(timer); resolve(-1); });
-    child.once('exit', (c) => { clearTimeout(timer); resolve(c === null ? -1 : c); });
+    const timer = setTimeout(() => { try { child.kill(); } catch (error) { /* gone */ } settle(-2); }, timeoutMs);
+    child.once('error', (error) => { clearTimeout(timer); onError(error); });
+    child.once('exit', (c) => { clearTimeout(timer); settle(c === null ? -1 : c); });
   });
   const gone = await waitGone(dir, o.waitMs || 60000);
   return { ok: gone, asset: product && product.asset, dir: dir, code: code, removed: gone };
