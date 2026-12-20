@@ -199,6 +199,113 @@ const cases = [
     },
   },
 
+  {
+    name: 'Office 填充柄拖拽产生等差序列',
+    async run() {
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;left:0;top:0;width:1000px;height:700px;';
+      document.body.appendChild(host);
+      window.mountOfficeCraft(host);
+      [...host.querySelectorAll('.oc-tab')].find((node) => node.dataset.mode === 'sheet').click();
+      const fx = host.querySelector('#oc-fx');
+      const grid = host.querySelector('.oc-grid');
+      const setCell = (r, c, value) => {
+        grid.querySelector(`td[data-r="${r}"][data-c="${c}"]`).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+        fx.value = value;
+        fx.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      };
+      setCell(0, 0, '10');
+      setCell(1, 0, '12');
+      /* 选中 A1:A2，拖填充柄到 A4 */
+      grid.querySelector('td[data-r="0"][data-c="0"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      grid.querySelector('td[data-r="1"][data-c="0"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, shiftKey: true }));
+      const handle = host.querySelector('.oc-fill');
+      if (!handle) { host.remove(); return { ok: false, detail: '填充柄没有渲染' }; }
+      const rect = handle.getBoundingClientRect();
+      const targetCell = grid.querySelector('td[data-r="3"][data-c="0"]');
+      const targetRect = targetCell.getBoundingClientRect();
+      handle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: rect.left + 2, clientY: rect.top + 2, button: 0 }));
+      document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: targetRect.left + 5, clientY: targetRect.top + 5 }));
+      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      const read = (r) => grid.querySelector(`td[data-r="${r}"][data-c="0"]`).textContent.trim();
+      const values = [read(0), read(1), read(2), read(3)];
+      host.remove();
+      return { ok: values[2] === '14' && values[3] === '16', detail: `A1:A4 = ${values.join(', ')}` };
+    },
+  },
+  {
+    name: 'Office 插入图表生成画布',
+    async run() {
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;left:0;top:0;width:1000px;height:700px;';
+      document.body.appendChild(host);
+      window.mountOfficeCraft(host);
+      [...host.querySelectorAll('.oc-tab')].find((node) => node.dataset.mode === 'sheet').click();
+      const fx = host.querySelector('#oc-fx');
+      const grid = host.querySelector('.oc-grid');
+      const setCell = (r, c, value) => {
+        grid.querySelector(`td[data-r="${r}"][data-c="${c}"]`).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+        fx.value = value;
+        fx.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      };
+      setCell(0, 0, '3'); setCell(1, 0, '7'); setCell(2, 0, '5');
+      const chartButton = [...host.querySelectorAll('.oc-rbtn')].find((node) => node.textContent.includes('图表'));
+      if (!chartButton) { host.remove(); return { ok: false, detail: '功能区没有图表按钮' }; }
+      chartButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const canvas = host.querySelector('#oc-chart-canvas');
+      const kinds = host.querySelectorAll('[data-kind]').length;
+      host.remove();
+      return { ok: Boolean(canvas) && kinds >= 7, detail: `画布=${Boolean(canvas)} 图表类型按钮=${kinds}` };
+    },
+  },
+  {
+    name: 'PaintCraft 新建图层与锁定保护',
+    async run() {
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;left:0;top:0;width:1000px;height:700px;';
+      document.body.appendChild(host);
+      window.mountPaintCraft(host);
+      const before = host.querySelectorAll('.pc-layer').length;
+      host.querySelector('#pc-add-layer').click();
+      const after = host.querySelectorAll('.pc-layer').length;
+      const lock = host.querySelector('.pc-lock');
+      if (!lock) { host.remove(); return { ok: false, detail: '图层没有锁按钮' }; }
+      lock.click();
+      const view = host.querySelector('#pc-canvas');
+      const bounds = view.getBoundingClientRect();
+      view.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: bounds.left + 40, clientY: bounds.top + 40, pointerId: 1, button: 0, buttons: 1 }));
+      const toastEl = document.querySelector('#toast');
+      const msg = toastEl ? toastEl.textContent : '';
+      host.remove();
+      return { ok: after === before + 1 && msg.includes('锁定'), detail: `图层 ${before}→${after}，锁定提示：${msg || '无'}` };
+    },
+  },
+  {
+    name: 'MediaCraft 片段右键菜单提供分割/复制/静音/删除',
+    async run() {
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;left:0;top:0;width:1000px;height:700px;';
+      document.body.appendChild(host);
+      window.mountMediaCraft(host);
+      host.querySelector('#mc-text').click();
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      const clipEl = host.querySelector('.mc-clip');
+      if (!clipEl) { host.remove(); return { ok: false, detail: '没有片段' }; }
+      const rect = clipEl.getBoundingClientRect();
+      clipEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rect.left + 4, clientY: rect.top + 4 }));
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      const items = [...document.querySelectorAll('.mc-ctx-item')].map((node) => node.dataset.act);
+      const wanted = ['split', 'duplicate', 'mute', 'delete'];
+      const ok = wanted.every((act) => items.includes(act));
+      document.querySelectorAll('.mc-ctx').forEach((node) => node.remove());
+      host.remove();
+      return { ok, detail: `菜单项：${items.join(', ') || '（空）'}` };
+    },
+  },
+
+
 ];
 
 const run = async () => {

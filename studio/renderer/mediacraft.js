@@ -964,10 +964,10 @@
     });
 
     timelineEl.addEventListener('contextmenu', (event) => {
-        const clipEl = event.target.closest ? event.target.closest('[data-clip]') : null;
+        const clipEl = event.target.closest ? event.target.closest('[data-id]') : null;
         if (!clipEl) return;
         event.preventDefault();
-        const clip = state.clips.find((item) => item.id === clipEl.dataset.clip);
+        const clip = state.clips.find((item) => item.id === clipEl.dataset.id);
         if (!clip) return;
         state.selected = [clip.id];
         paintTracks();

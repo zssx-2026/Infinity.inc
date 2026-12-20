@@ -852,174 +852,42 @@
     };
 
     const fillSeries = (r0, r1, c0, c1, targetR1, targetC1) => {
-      const colFill = targetC1 > c1;
-      const rowFill = targetR1 > r1;
-      if (colFill) {
+      /* 逐列/逐行各自识别步长：纵向拖拽时每一列用自己的序列，横向拖拽时每一行用自己的序列。 */
+      for (let c = c0; c <= targetC1; c += 1) {
+        const sourceCol = c0 + ((c - c0) % Math.max(1, c1 - c0 + 1));
         const pattern = [];
-        for (let r = r0; r <= r1; r += 1) pattern.push(rawOf(r, c1));
+        for (let r = r0; r <= r1; r += 1) pattern.push(rawOf(r, sourceCol));
         const step = numericSeries(pattern);
-        for (let c = c1 + 1; c <= targetC1; c += 1) {
-          for (let r = r0; r <= Math.max(r1, targetR1); r += 1) {
-            const offset = c - c1;
-            const baseRaw = rawOf(r, c0 + ((offset - 1) % Math.max(1, c1 - c0 + 1)));
-            const sourceRaw = rawOf(r0 + ((r - r0) % Math.max(1, r1 - r0 + 1)), c1);
-            if (String(baseRaw).trim().startsWith('=')) setCell(r, c, shiftFormula(baseRaw, 0, offset));
-            else if (step !== null && sourceRaw !== '' && !Number.isNaN(Number(sourceRaw))) setCell(r, c, String(Number(sourceRaw) + step * offset));
-            else setCell(r, c, sourceRaw === '' ? '' : sourceRaw);
-          }
+        for (let r = Math.max(r1 + 1, r0); r <= targetR1; r += 1) {
+          if (r <= r1) continue;
+          const offset = r - r1;
+          const sourceRow = r0 + ((r - r0 - 1) % Math.max(1, r1 - r0 + 1));
+          const sourceRaw = rawOf(sourceRow, sourceCol);
+          if (String(sourceRaw).trim().startsWith("=")) setCell(r, c, shiftFormula(sourceRaw, offset, 0));
+          else if (step !== null && sourceRaw !== "" && !Number.isNaN(Number(sourceRaw))) setCell(r, c, String(Number(pattern[pattern.length - 1]) + step * offset));
+          else setCell(r, c, sourceRaw);
         }
       }
-      if (rowFill) {
+      for (let r = r0; r <= targetR1; r += 1) {
+        const sourceRow = r0 + ((r - r0) % Math.max(1, r1 - r0 + 1));
         const pattern = [];
-        for (let c = c0; c <= c1; c += 1) pattern.push(rawOf(r1, c));
+        for (let c = c0; c <= c1; c += 1) pattern.push(rawOf(sourceRow, c));
         const step = numericSeries(pattern);
-        for (let r = r1 + 1; r <= targetR1; r += 1) {
-          for (let c = c0; c <= Math.max(c1, targetC1); c += 1) {
-            const offset = r - r1;
-            const sourceCol = c0 + ((offset - 1) % Math.max(1, c1 - c0 + 1));
-            const sourceRaw = rawOf(r1, c0 + ((c - c0) % Math.max(1, c1 - c0 + 1)));
-            const baseRaw = rawOf(r1, sourceCol);
-            if (String(baseRaw).trim().startsWith('=')) setCell(r, c, shiftFormula(baseRaw, offset, 0));
-            else if (step !== null && sourceRaw !== '' && !Number.isNaN(Number(sourceRaw))) setCell(r, c, String(Number(sourceRaw) + step * offset));
-            else setCell(r, c, sourceRaw === '' ? '' : sourceRaw);
-          }
+        for (let c = Math.max(c1 + 1, c0); c <= targetC1; c += 1) {
+          if (c <= c1) continue;
+          const offset = c - c1;
+          const sourceCol = c0 + ((c - c0 - 1) % Math.max(1, c1 - c0 + 1));
+          const sourceRaw = rawOf(sourceRow, sourceCol);
+          if (String(sourceRaw).trim().startsWith("=")) setCell(r, c, shiftFormula(sourceRaw, 0, offset));
+          else if (step !== null && sourceRaw !== "" && !Number.isNaN(Number(sourceRaw))) setCell(r, c, String(Number(pattern[pattern.length - 1]) + step * offset));
+          else setCell(r, c, sourceRaw);
         }
       }
       markDirty();
       refreshValues();
       sheet.focus = { r: Math.max(targetR1, r1), c: Math.max(targetC1, c1) };
-      refreshValues();
       paintSelection();
     };
-
-    const autoAggregate = (fnName) => {
-      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
-      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
-      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
-      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
-      if (r0 === r1 && c0 === c1) { toast("先选中要统计的区域", "bad"); return; }
-      const targetRow = r1 + 1;
-      for (let c = c0; c <= c1; c += 1) {
-        let hasNumber = false;
-        for (let r = r0; r <= r1; r += 1) {
-          const value = num(evalRef(r, c), null);
-          if (value !== null && !Number.isNaN(value)) { hasNumber = true; break; }
-        }
-        if (!hasNumber) continue;
-        const range = `${refOf(r0, c)}:${refOf(r1, c)}`;
-        setCell(targetRow, c, `=${fnName}(${range})`);
-      }
-      markDirty();
-      refreshValues();
-      sheet.focus = { r: targetRow, c: c0 };
-      paintSelection();
-      toast(`${fnName === "SUM" ? "求和" : fnName === "AVERAGE" ? "平均值" : "计数"}已写入第 ${targetRow + 1} 行`);
-    };
-    const autoSum = () => autoAggregate("SUM");
-
-    const mergeSelection = () => {
-      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
-      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
-      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
-      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
-      if (r0 === r1 && c0 === c1) { toast("先框选要合并的区域", "bad"); return; }
-      sheet.merges = sheet.merges.filter((item) => item.r1 < r0 || item.r0 > r1 || item.c1 < c0 || item.c0 > c1);
-      sheet.merges.push({ r0, r1, c0, c1 });
-      markDirty();
-      renderSheet();
-      toast(`已合并 ${refOf(r0, c0)}:${refOf(r1, c1)}`);
-    };
-    const unmergeSelection = () => {
-      const r0 = Math.min(sheet.anchor.r, sheet.focus.r);
-      const r1 = Math.max(sheet.anchor.r, sheet.focus.r);
-      const c0 = Math.min(sheet.anchor.c, sheet.focus.c);
-      const c1 = Math.max(sheet.anchor.c, sheet.focus.c);
-      const before = sheet.merges.length;
-      sheet.merges = sheet.merges.filter((item) => item.r1 < r0 || item.r0 > r1 || item.c1 < c0 || item.c0 > c1);
-      if (sheet.merges.length === before) { toast("选区没有合并单元格", "bad"); return; }
-      markDirty();
-      renderSheet();
-      toast("已取消合并");
-    };
-
-    const showFindReplace = () => {
-      const existing = host.querySelector('.oc-find');
-      if (existing) existing.remove();
-      const bar = document.createElement('div');
-      bar.className = 'oc-find';
-      bar.innerHTML = `
-        <input id="oc-find-text" placeholder="查找内容" spellcheck="false">
-        <input id="oc-find-repl" placeholder="替换为" spellcheck="false">
-        <button class="oc-btn" id="oc-find-next">查找下一个</button>
-        <button class="oc-btn primary" id="oc-find-all">全部替换</button>
-        <span class="oc-find-count" id="oc-find-count"></span>
-        <button class="oc-btn" id="oc-find-close">关闭</button>`;
-      host.insertBefore(bar, host.querySelector('.oc-surface'));
-      const findText = bar.querySelector('#oc-find-text');
-      const replText = bar.querySelector('#oc-find-repl');
-      const countEl = bar.querySelector('#oc-find-count');
-
-      const hits = () => {
-        const query = findText.value;
-        if (!query) return [];
-        const out = [];
-        for (const [ref, cell] of sheet.data.entries()) {
-          if (String(cell.raw).toLowerCase().includes(query.toLowerCase())) out.push({ ref, raw: String(cell.raw) });
-        }
-        return out;
-      };
-      const report = () => { countEl.textContent = findText.value ? `${hits().length} 处` : ''; };
-      findText.addEventListener('input', report);
-      bar.querySelector('#oc-find-next').addEventListener('click', () => {
-        const list = hits();
-        if (!list.length) { toast('没有匹配的单元格', 'bad'); return; }
-        const next = list[sheet.findCursor % list.length];
-        sheet.findCursor = (sheet.findCursor + 1) % list.length;
-        const m = /^([A-Z]+)(\d+)$/.exec(next.ref);
-        if (!m) return;
-        const col = [...m[1]].reduce((acc, ch) => acc * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
-        const row = Number(m[2]) - 1;
-        sheet.anchor = { r: row, c: col };
-        sheet.focus = { r: row, c: col };
-        paintSelection();
-        refreshValues();
-        const cell = grid.querySelector(`td[data-r="${row}"][data-c="${col}"]`);
-        if (cell) cell.scrollIntoView({ block: 'center', inline: 'center' });
-      });
-      bar.querySelector('#oc-find-all').addEventListener('click', () => {
-        const query = findText.value;
-        if (!query) { toast('先输入查找内容', 'bad'); return; }
-        const replacement = replText.value;
-        const list = hits();
-        if (!list.length) { toast('没有匹配的单元格', 'bad'); return; }
-        const replaceLiteral = (text) => {
-          const lowerText = text.toLowerCase();
-          const lowerQuery = query.toLowerCase();
-          let index = lowerText.indexOf(lowerQuery);
-          let output = '';
-          let cursor = 0;
-          while (index >= 0) {
-            output += text.slice(cursor, index) + replacement;
-            cursor = index + query.length;
-            index = lowerText.indexOf(lowerQuery, cursor);
-          }
-          return output + text.slice(cursor);
-        };
-        for (const hit of list) {
-          const m = /^([A-Z]+)(\d+)$/.exec(hit.ref);
-          if (!m) continue;
-          const col = [...m[1]].reduce((acc, ch) => acc * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
-          setCell(Number(m[2]) - 1, col, replaceLiteral(hit.raw));
-        }
-        markDirty();
-        refreshValues();
-        report();
-        toast(`已替换 ${list.length} 个单元格`);
-      });
-      bar.querySelector('#oc-find-close').addEventListener('click', () => bar.remove());
-      findText.focus();
-    };
-
     const setCell = (r, c, raw) => {
       const ref = refOf(r, c);
       if (raw === '' || raw == null) sheet.data.delete(ref);
