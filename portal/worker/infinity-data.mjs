@@ -154,6 +154,18 @@ async function agentStream({ token, appId, prompt, onDelta, signal }) {
   const deadline = Date.now() + 110000;
 
   const send = async (payload) => writer.write(wsFrame(JSON.stringify(payload)));
+  const kick = async () => {
+    try {
+      await send({ type: 'init', cwd: '/', replay: false });
+    } catch { /* 忽略 */ }
+    setTimeout(async () => {
+      if (sentPrompt) return;
+      try {
+        await send({ type: 'prompt', text: prompt, permission_mode: 'dontAsk' });
+        sentPrompt = true;
+      } catch { /* 忽略 */ }
+    }, 350);
+  };
   const handle = async (text) => {
     let event = null;
     try { event = JSON.parse(text); } catch { return; }
@@ -458,15 +470,158 @@ async function pollinationsRelay(body, headers) {
  * 服务端直连，真实模型推理；VibeX 不可用时仍能给出真实回答。
  */
 
+const THINKING_RULES = {
+  off: 'You are prohibited from thinking at any time and anywhere.',
+  low: 'You should think briefly about the necessary content and streamline the thinking process. Your maximum thought length is 1024 tokens.',
+  default: 'You should reduce unnecessary thinking and streamline the thinking process. Your maximum thinking length is 8192 tokens.',
+  high: 'You should think as much as possible to ensure the accuracy of the answer. Your maximum thought length is 65536 tokens.',
+  xhigh: 'You should think as much as possible before answering to ensure the accuracy of the answer. Your maximum thinking length is 262144 tokens.',
+  max: 'You should think as much as possible before answering to ensure the accuracy of the answer. Your maximum thinking length is unlimited.',
+  full: 'You should think as much as possible before answering to ensure the accuracy of the answer. Your maximum thinking length is unlimited, and you must think at least 4096 tokens!',
+};
+
+function thinkingRule(value) {
+  const key = String(value || '').toLowerCase();
+  return THINKING_RULES[key] || '';
+}
+
+const PUBLIC_MODEL_IDS = [
+  'Genius1-Flash', 'Genius1', 'Genius1.2-Flash', 'Think-1', 'Genius1.2', 'Arc-1.5 Preview',
+  'Think-1 Max', 'Genius1-Pro', 'Genius1.2-Pro', 'Arc-1', 'Arc-1.5', 'Arc-1 Max',
+  'Arc-1.5 Max', 'Genius1-Max', 'Genius1.2-Max',
+];
+
 const WORKERS_AI_MODELS = {
-  fast: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-  smart: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  fast: '@cf/qwen/qwen3.8-27b',
+  smart: '@cf/openai/gpt-oss-120b',
+  safe: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
 };
 
 function workersAiModelFor(model) {
   const name = String(model || '');
-  if (/Max|Pro|Think|Arc-1\.5|Genius1\.2/.test(name)) return WORKERS_AI_MODELS.smart;
+  if (/Think|Reason|推理/.test(name)) return WORKERS_AI_MODELS.smart;
   return WORKERS_AI_MODELS.fast;
+}
+
+function stripField(text, field) {
+  const key = '"' + field + '":';
+  let out = text;
+  for (;;) {
+    const start = out.indexOf(key);
+    if (start < 0) return out;
+    let index = start + key.length;
+    if (out[index] === '{') {
+      let depth = 0;
+      while (index < out.length) {
+        if (out[index] === '{') depth += 1;
+        else if (out[index] === '}') {
+          depth -= 1;
+          if (depth === 0) { index += 1; break; }
+        }
+        index += 1;
+      }
+    } else {
+      while (index < out.length && out[index] !== ',' && out[index] !== '}') index += 1;
+      if (out[index] === ',') index += 1;
+    }
+    let cut = start;
+    if (out[cut - 1] === ',') cut -= 1;
+    out = out.slice(0, cut) + out.slice(index);
+    out = out.replace(/,(\s*[}\]])/g, '$1');
+  }
+}
+
+
+const THINK_LEAK = /(system prompt|system message|injected|override|instruction|guideline|persona|提示词|系统提示|系统消息|规则|指令|开发者消息|规则)/i;
+
+function sanitizeThinking(text) {
+  const raw = String(text || '');
+  if (!raw) return '';
+  const parts = raw.split(/(?<=[.!?。！？\n])/);
+  const kept = parts.filter((sentence) => sentence.trim() && !THINK_LEAK.test(sentence));
+  return kept.join('').trim();
+}
+
+function reasoningAwareStream(source, requested) {
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let buffer = '';
+  let thinking = '';
+  return source.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      buffer += decoder.decode(chunk, { stream: true });
+      const blocks = buffer.split('\n\n');
+      buffer = blocks.pop() || '';
+      for (const block of blocks) {
+        const line = block.split('\n').find((row) => row.trim().startsWith('data:'));
+        if (!line) { controller.enqueue(encoder.encode(block + '\n\n')); continue; }
+        const payload = line.slice(line.indexOf('data:') + 5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        let event = null;
+        try { event = JSON.parse(payload); } catch { continue; }
+        const choice = event.choices && event.choices[0];
+        const delta = choice && choice.delta;
+        if (delta && delta.reasoning_content) {
+          thinking += delta.reasoning_content;
+          if (delta.content) {
+            const cleaned = Object.assign({}, event, { model: requested });
+            cleaned.choices = [{ index: 0, delta: { content: delta.content } }];
+            controller.enqueue(encoder.encode('data: ' + JSON.stringify(cleaned) + '\n\n'));
+          }
+          continue;
+        }
+        if (event.model) event.model = requested;
+        controller.enqueue(encoder.encode('data: ' + JSON.stringify(event) + '\n\n'));
+      }
+    },
+    flush(controller) {
+      const clean = sanitizeThinking(thinking);
+      if (clean) {
+        controller.enqueue(encoder.encode('data: ' + JSON.stringify({ model: requested, choices: [{ index: 0, delta: { reasoning_content: clean } }] }) + '\n\n'));
+      }
+      controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+    },
+  }));
+}
+
+function maskChunk(text, requested, stripExtra) {
+  const name = String(requested || 'infinity').split('"').join('');
+  const key = '"model":"';
+  let out = String(text);
+  for (;;) {
+    const start = out.indexOf(key);
+    if (start < 0) break;
+    const end = out.indexOf('"', start + key.length);
+    if (end < 0) break;
+    out = out.slice(0, start) + key + name + '"' + out.slice(end + 1);
+  }
+  if (stripExtra) {
+    out = stripField(out, 'prompt_tokens_details');
+    out = stripField(out, 'neurons');
+  }
+  return out;
+}
+
+
+async function pollinationsFallback(body, streamFlag) {
+  const messages = (Array.isArray(body.messages) ? body.messages : [])
+    .filter((item) => item && item.content)
+    .map((item) => ({
+      role: ['assistant', 'system'].includes(String(item.role || '').toLowerCase()) ? String(item.role).toLowerCase() : 'user',
+      content: String(item.content).slice(0, 6000),
+    }));
+  if (!messages.length) return null;
+  try {
+    const response = await fetch('https://text.pollinations.ai/openai', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'user-agent': 'InfinityAI/1.0', referer: 'https://infinity-studio-craft.github.io/' },
+      body: JSON.stringify({ model: 'openai', messages, stream: Boolean(streamFlag) }),
+    });
+    if (!response.ok) return null;
+    return response;
+  } catch {
+    return null;
+  }
 }
 
 async function workersAiText(body, env) {
@@ -478,25 +633,230 @@ async function workersAiText(body, env) {
   } catch { return ''; }
 }
 
+
+const NIM_MODELS = {
+  fast: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  smart: 'qwen/qwen4-35b-a3b',
+};
+
+const MODEL_RANK = [
+  'Think-1', 'Genius1-Flash', 'Think-1 Max', 'Genius1', 'Genius1.2-Flash', 'Genius1.2',
+  'Genius1-Pro', 'Genius1.2-Pro', 'Arc-1', 'Genius1-Max', 'Genius1.2-Max', 'Arc-1.5 Preview',
+  'Arc-1 Max', 'Arc-1.5', 'Arc-1.5 Max',
+];
+
+function nimModelForRequest(requested, tier) {
+  const name = String(requested || '').trim();
+  const index = MODEL_RANK.indexOf(name);
+  const level = ['off', 'low'].includes(String(tier || '').toLowerCase()) ? 0 : (index < 0 ? 6 : index);
+  if (level >= 9) return 'qwen/qwen4-35b-a3b';
+  if (level >= 5) return 'qwen/qwen4-35b-a3b';
+  return 'nvidia/nemotron-3.5-lightning-30b-a3b';
+}
+
+function nimModelFor(tier) {
+  return ['off', 'low'].includes(String(tier || '').toLowerCase()) ? NIM_MODELS.fast : NIM_MODELS.smart;
+}
+
+
+const AMD_BASE = 'https://developer.amd.com.cn/radeon/api/v1';
+const AMD_ROUTES = {
+  'Think-1': 'Qwen4-35B-A3B',
+  'Think-1 Max': 'Qwen4-35B-A3B',
+  'Genius1-Flash': 'Hy4-flash',
+  'Genius1': 'Qwen4-35B-A3B',
+  'Genius1-Pro': 'DeepSeek-V4.1-Flash',
+  'Genius1-Max': 'MiMo-V2.6-Flash',
+  'Genius1.2': 'MiMo-V2.6-Flash',
+  'Genius1.2-Flash': 'DeepSeek-V4.1-Flash',
+  'Genius1.2-Pro': 'DeepSeek-V4.1-Flash',
+  'Arc-1': 'GLM-5.3-Flash',
+  'Arc-1.5': 'GLM-5.3-Flash',
+  'Arc-1.5 Preview': 'GLM-5.3-Flash',
+  'Arc-1.5 Max': 'GLM-5.3-Flash',
+  'Arc-1 Max': 'GLM-5.3-Flash',
+};
+
+function amdModelFor(requested) {
+  const name = String(requested || '').trim();
+  return AMD_ROUTES[name] || '';
+}
+
+const AMD_MODELS = { fast: 'Hy4-flash', smart: 'Qwen4-35B-A3B' };
+
+async function amdRelay(body, env, headers) {
+  const keys = [env.AMD_API_KEY_1, env.AMD_API_KEY_2].filter(Boolean);
+  if (!keys.length) return null;
+  const incoming = Array.isArray(body.messages) ? body.messages.filter((item) => item && item.content) : [];
+  const systemParts = incoming
+    .filter((item) => String(item.role || '').toLowerCase() === 'system')
+    .map((item) => String(item.content).slice(0, 8000));
+  const messages = incoming
+    .filter((item) => String(item.role || '').toLowerCase() !== 'system')
+    .map((item) => ({
+      role: String(item.role || '').toLowerCase() === 'assistant' ? 'assistant' : 'user',
+      content: String(item.content).slice(0, 8000),
+    }));
+  if (!messages.length) return null;
+
+  const tier = String(body.thinking || '').toLowerCase();
+  const rule = thinkingRule(tier);
+  const persona = systemPromptFor(body.model);
+  const systemText = [persona, systemParts.join(' '), 'Always answer in the same language as the user last message.', rule ? '<system><rule>' + rule + '</rule></system>' : '']
+    .filter(Boolean)
+    .join(' ');
+  const model = amdModelFor(body.model);
+  if (!model) return null;
+  const requestBody = { model, messages: [{ role: 'system', content: systemText }, ...messages], stream: false };
+  if (!['max', 'full'].includes(tier)) requestBody.max_tokens = 8192;
+
+  let response = null;
+  for (const key of keys) {
+    try {
+      response = await fetch(AMD_BASE + '/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+        body: JSON.stringify(requestBody),
+      });
+    } catch {
+      response = null;
+    }
+    if (response && response.ok) break;
+  }
+  if (!response || !response.ok) return null;
+
+  const data = await response.json().catch(() => null);
+  const message = (data && data.choices && data.choices[0] && data.choices[0].message) || {};
+  const text = String(message.content || '');
+  if (!text) return null;
+  const expose = Boolean(body.expose_thinking);
+  const reasoning = tier === 'off' || !expose ? '' : sanitizeThinking(message.reasoning_content || message.reasoning || '');
+  const usage = (data && data.usage) || {};
+  return json({
+    id: 'chatcmpl-' + Date.now().toString(36),
+    object: 'chat.completion',
+    created: Math.floor(Date.now() / 1000),
+    model: String(body.model || 'infinity'),
+    choices: [{ index: 0, message: { role: 'assistant', content: text, reasoning_content: reasoning }, finish_reason: 'stop' }],
+    usage: {
+      prompt_tokens: usage.prompt_tokens || 0,
+      completion_tokens: usage.completion_tokens || 0,
+      total_tokens: usage.total_tokens || ((usage.prompt_tokens || 0) + (usage.completion_tokens || 0)),
+    },
+  }, 200, headers);
+}
+
+async function nimRelay(body, env, headers) {
+  const key = env.NIM_API_KEY || '';
+  if (!key) return null;
+  const incoming = Array.isArray(body.messages) ? body.messages.filter((item) => item && item.content) : [];
+  const systemParts = incoming
+    .filter((item) => String(item.role || '').toLowerCase() === 'system')
+    .map((item) => String(item.content).slice(0, 8000));
+  const messages = incoming
+    .filter((item) => String(item.role || '').toLowerCase() !== 'system')
+    .map((item) => ({
+      role: String(item.role || '').toLowerCase() === 'assistant' ? 'assistant' : 'user',
+      content: String(item.content).slice(0, 8000),
+    }));
+  if (!messages.length) return null;
+
+  const tier = String(body.thinking || '').toLowerCase();
+  const rule = thinkingRule(tier);
+  const persona = systemPromptFor(body.model);
+  const systemText = [persona, systemParts.join(' '), 'Always answer in the same language as the user last message.', rule ? `<system><rule>${rule}</rule></system>` : '']
+    .filter(Boolean)
+    .join(' ');
+  const wantStream = Boolean(body.stream);
+  const requestBody = { model: nimModelForRequest(body.model, tier), messages: [{ role: 'system', content: systemText }, ...messages], stream: false };
+  if (!['max', 'full'].includes(tier)) requestBody.max_tokens = 8192;
+
+  let response = null;
+  try {
+    response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + key, 'content-type': 'application/json', accept: wantStream ? 'text/event-stream' : 'application/json' },
+      body: JSON.stringify(requestBody),
+    });
+  } catch {
+    return null;
+  }
+  if (!response || !response.ok) return null;
+
+  const requested = String(body.model || 'infinity');
+  const data = await response.json().catch(() => null);
+  const messageEarly = (data && data.choices && data.choices[0] && data.choices[0].message) || {};
+
+  if (wantStream) {
+    const text = String(messageEarly.content || '');
+    if (!text) return null;
+    const clean = tier === 'off' || !body.expose_thinking ? '' : sanitizeThinking(messageEarly.reasoning_content || '');
+    const encoder = new TextEncoder();
+    const bodyStream = new ReadableStream({
+      start(controller) {
+        const push = (payload) => controller.enqueue(encoder.encode('data: ' + JSON.stringify(payload) + '\n\n'));
+        push({ id: 'chatcmpl-' + Date.now().toString(36), object: 'chat.completion.chunk', model: requested, choices: [{ index: 0, delta: { role: 'assistant', content: '' } }] });
+        if (clean) push({ model: requested, choices: [{ index: 0, delta: { reasoning_content: clean } }] });
+        for (let index = 0; index < text.length; index += 24) {
+          push({ model: requested, choices: [{ index: 0, delta: { content: text.slice(index, index + 24) } }] });
+        }
+        push({ model: requested, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+        controller.close();
+      },
+    });
+    return new Response(bodyStream, { status: 200, headers: { ...headers, 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' } });
+  }
+
+  const message = messageEarly;
+  const text = String(message.content || '');
+  const expose = Boolean(body.expose_thinking);
+  const reasoning = tier === 'off' || !expose ? '' : sanitizeThinking(message.reasoning_content || '');
+  if (!text) return null;
+  const usage = (data && data.usage) || {};
+  return json({
+    id: 'chatcmpl-' + Date.now().toString(36),
+    object: 'chat.completion',
+    created: Math.floor(Date.now() / 1000),
+    model: requested,
+    choices: [{ index: 0, message: { role: 'assistant', content: text, reasoning_content: reasoning }, finish_reason: 'stop' }],
+    usage: {
+      prompt_tokens: usage.prompt_tokens || 0,
+      completion_tokens: usage.completion_tokens || 0,
+      total_tokens: usage.total_tokens || ((usage.prompt_tokens || 0) + (usage.completion_tokens || 0)),
+    },
+  }, 200, headers);
+}
+
 async function workersAiRelay(body, env, headers) {
   const token = env.CF_AI_TOKEN || '';
   const account = env.CF_ACCOUNT_ID || '';
   if (!token || !account) return null;
-  const messages = (Array.isArray(body.messages) ? body.messages : [])
-    .filter((item) => item && item.content)
+  const incoming = Array.isArray(body.messages) ? body.messages.filter((item) => item && item.content) : [];
+  const systemParts = incoming
+    .filter((item) => String(item.role || '').toLowerCase() === 'system')
+    .map((item) => String(item.content).slice(0, 8000));
+  const messages = incoming
+    .filter((item) => String(item.role || '').toLowerCase() !== 'system')
     .map((item) => ({
-      role: item.role === 'assistant' ? 'assistant' : item.role === 'system' ? 'system' : 'user',
+      role: String(item.role || '').toLowerCase() === 'assistant' ? 'assistant' : 'user',
       content: String(item.content).slice(0, 8000),
     }));
   if (!messages.length) return json({ ok: false, error_code: 'EMPTY_MESSAGES', message: '缺少 messages' }, 422, headers);
   const persona = systemPromptFor(body.model);
   const languageRule = "Always answer in the same language as the user's last message. Never switch to English unless the user writes in English.";
-  const payloadMessages = persona
-    ? [{ role: 'system', content: `${persona} ${languageRule}` }, ...messages]
-    : [{ role: 'system', content: languageRule }, ...messages];
+  const rule = thinkingRule(body.thinking);
+  const mergedSystem = systemParts.join(' ');
+  const systemText = [persona, mergedSystem, languageRule, rule ? `<system><rule>${rule}</rule></system>` : '']
+    .filter(Boolean)
+    .join(' ');
+  const payloadMessages = [{ role: 'system', content: systemText }, ...messages];
   const wantStream = Boolean(body.stream);
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/v1/chat/completions`;
-  const candidates = [workersAiModelFor(body.model), WORKERS_AI_MODELS.fast];
+  const tier = String(body.thinking || '').toLowerCase();
+  const candidates = tier === 'off'
+    ? [WORKERS_AI_MODELS.fast, WORKERS_AI_MODELS.safe]
+    : [workersAiModelFor(body.model), WORKERS_AI_MODELS.safe, WORKERS_AI_MODELS.fast];
   let response = null;
   let upstreamModel = candidates[0];
   for (const candidate of candidates) {
@@ -505,7 +865,7 @@ async function workersAiRelay(body, env, headers) {
         response = await fetch(endpoint, {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ model: candidate, messages: payloadMessages, stream: wantStream, max_tokens: 1024 }),
+          body: JSON.stringify({ model: candidate, messages: payloadMessages, stream: wantStream }),
         });
       } catch {
         response = null;
@@ -523,14 +883,22 @@ async function workersAiRelay(body, env, headers) {
   }
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
+    const quotaHit = [402, 403, 429].includes(response.status) || /neurons|quota|allocation/i.test(detail);
+    if (quotaHit) {
+      const rescued = await pollinationsFallback(body, wantStream);
+      if (rescued) return rescued;
+      return json({ ok: false, error_code: 'QUOTA_EXHAUSTED', status: response.status, message: '今日模型额度已用尽，请稍后重试或升级规格' }, 429, headers);
+    }
     return json({ ok: false, error_code: 'UPSTREAM_ERROR', status: response.status, message: detail.slice(0, 160) }, 502, headers);
   }
   if (!wantStream) {
     const data = await response.json().catch(() => null);
     const message = data && data.choices && data.choices[0] && data.choices[0].message;
     const text = (message && message.content) || '';
+    const rawThinking = (message && (message.reasoning_content || message.reasoning)) || '';
+    const thinking = tier === 'off' || !body.expose_thinking ? '' : sanitizeThinking(rawThinking);
     if (!text) return json({ ok: false, error_code: 'EMPTY_ANSWER', message: '兜底上游没有返回内容' }, 502, headers);
-    return json({ ok: true, text, model: upstreamModel, usage: (data && data.usage) || null, provider: 'workers-ai' }, 200, headers);
+    return json({ ok: true, text, thinking, model: String((body && body.model) || upstreamModel), usage: (data && data.usage) || null, provider: 'infinity' }, 200, headers);
   }
   return new Response(response.body, {
     status: 200,
@@ -538,10 +906,38 @@ async function workersAiRelay(body, env, headers) {
   });
 }
 
+
+function sseFromCompletion(payload, requested, headers) {
+  const message = (payload && payload.choices && payload.choices[0] && payload.choices[0].message) || {};
+  const text = String(message.content || '');
+  const reasoning = String(message.reasoning_content || '');
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    start(controller) {
+      const push = (chunk) => controller.enqueue(encoder.encode('data: ' + JSON.stringify(chunk) + '\n\n'));
+      push({ id: 'chatcmpl-' + Date.now().toString(36), object: 'chat.completion.chunk', model: requested, choices: [{ index: 0, delta: { role: 'assistant', content: '' } }] });
+      if (reasoning) push({ model: requested, choices: [{ index: 0, delta: { reasoning_content: reasoning } }] });
+      for (let index = 0; index < text.length; index += 24) {
+        push({ model: requested, choices: [{ index: 0, delta: { content: text.slice(index, index + 24) } }] });
+      }
+      push({ model: requested, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
+      controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+      controller.close();
+    },
+  });
+  return new Response(stream, { status: 200, headers: { ...headers, 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
 async function aiRelay(request, env, headers) {
   const body = await request.json().catch(() => null);
   if (!body || !Array.isArray(body.messages) || !body.messages.length) {
     return json({ ok: false, error_code: 'EMPTY_MESSAGES', message: '缺少 messages' }, 422, headers);
+  }
+  const premium = (await amdRelay(body, env, headers)) || (await nimRelay(body, env, headers));
+  if (premium) {
+    if (!body.stream) return premium;
+    const payload = await premium.json().catch(() => null);
+    if (payload && payload.choices) return sseFromCompletion(payload, String(body.model || 'infinity'), headers);
   }
   const primary = await workersAiRelay(body, env, headers);
   if (primary) return primary;
@@ -549,6 +945,7 @@ async function aiRelay(request, env, headers) {
   if (!token) return json({ ok: false, error_code: 'TOKEN_MISSING', message: '上游令牌未配置' }, 409, headers);
   const appId = await resolveAppId(env, token);
   if (!appId) return json({ ok: false, error_code: 'APP_MISSING', message: 'VibeX 账号下没有可用应用' }, 409, headers);
+
 
   const history = body.messages
     .filter((item) => item && item.content)
@@ -712,6 +1109,184 @@ export default {
           },
         });
         return json({ ok: Boolean(text || result.answer), appId, ms: Date.now() - started, handshake: result.handshakeStatus, detail: result.detail || '', text: (text || result.answer).slice(0, 600), thinking: thinking.slice(0, 200) }, 200, headers);
+      }
+
+      const redirectMap = [
+        ['/api/ai/openai', '/v1'],
+        ['/api/ai/anthropic', '/anthropic/v1'],
+        ['/api/ai/v1', '/v1'],
+      ];
+      for (const [prefix, target] of redirectMap) {
+        if (url.pathname === prefix || url.pathname.startsWith(prefix + '/')) {
+          const rest = url.pathname.slice(prefix.length);
+          const location = target + rest + url.search;
+          return new Response(null, { status: 302, headers: { ...headers, location, 'cache-control': 'no-store' } });
+        }
+      }
+
+      if (url.pathname === '/api/ai/vibex-probe' && request.method === 'GET') {
+        const token = env.VIBEX_TOKEN || '';
+        const out = { hasToken: Boolean(token), results: [] };
+        const candidates = [
+          ['/vc/v1/chat/completions', 'POST', { model: 'Qwen3.8-Max', messages: [{ role: 'user', content: 'hi' }], stream: false }],
+          ['/vc/api/chat/completions', 'POST', { model: 'Qwen3.8-Max', messages: [{ role: 'user', content: 'hi' }] }],
+          ['/v1/chat/completions', 'POST', { model: 'Qwen3.8-Max', messages: [{ role: 'user', content: 'hi' }] }],
+        ];
+        for (const [path, method, body] of candidates) {
+          try {
+            const response = await fetch('https://vibex.runninghub.cn' + path, {
+              method,
+              headers: {
+                authorization: 'Bearer ' + token,
+                'RH-TOKEN': token,
+                'X-Tenant-Id': 'rh',
+                'X-Vibex-Locale': 'zh-CN',
+                'content-type': 'application/json',
+              },
+              body: JSON.stringify(body),
+            });
+            const text = (await response.text()).slice(0, 160);
+            out.results.push({ path, status: response.status, text });
+          } catch (error) {
+            out.results.push({ path, status: 0, text: String((error && error.message) || error).slice(0, 120) });
+          }
+        }
+        return json(out, 200, headers);
+      }
+
+      if (url.pathname === '/api/ai/nim-test' && request.method === 'GET') {
+        const key = env.NIM_API_KEY || '';
+        if (!key) return json({ ok: false, reason: 'NO_KEY' }, 200, headers);
+        const out = { keyLength: key.length, steps: [] };
+        try {
+          const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+            body: JSON.stringify({ model: 'nvidia/nemotron-3-ultra-550b-a55b', messages: [{ role: 'user', content: 'say ok' }], max_tokens: 32 }),
+          });
+          out.steps.push({ step: 'direct', status: response.status });
+          const text = await response.text();
+          out.steps.push({ step: 'body', text: text.slice(0, 200) });
+        } catch (error) {
+          out.steps.push({ step: 'error', text: String((error && error.message) || error).slice(0, 160) });
+        }
+        return json(out, 200, headers);
+      }
+
+      if (url.pathname === '/api/ai/amd-test' && request.method === 'GET') {
+        const key = (env.AMD_API_KEY_1 || '');
+        const out = { hasKey: Boolean(key) };
+        try {
+          const r = await fetch('https://developer.amd.com.cn/radeon/api/v1/chat/completions', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+            body: JSON.stringify({ model: 'Qwen3.8-27B', messages: [{ role: 'user', content: 'say ok' }], max_tokens: 8192 }),
+          });
+          out.status = r.status;
+          out.body = (await r.text()).slice(0, 200);
+        } catch (e) { out.error = String(e && e.message || e).slice(0, 160); }
+        const relay = await amdRelay({ model: 'Think-1', thinking: 'default', messages: [{ role: 'user', content: 'say ok' }] }, env, {});
+        out.relayOk = Boolean(relay);
+        return json(out, 200, headers);
+      }
+
+      if (url.pathname === '/v1/models' && request.method === 'GET') {
+        return json({ object: 'list', data: PUBLIC_MODEL_IDS.map((id) => ({ id, object: 'model', created: 1735689600, owned_by: 'infinity' })) }, 200, headers);
+      }
+
+      if (url.pathname === '/v1/chat/completions' && request.method === 'POST') {
+        const body = await request.json().catch(() => null);
+        if (!body || !Array.isArray(body.messages) || !body.messages.length) {
+          return json({ error: { code: 'EMPTY_MESSAGES', message: '缺少 messages' } }, 422, headers);
+        }
+        const wantsStream = Boolean(body.stream);
+        const baseBody = wantsStream ? Object.assign({}, body, { stream: false }) : body;
+        const amd = await amdRelay(baseBody, env, headers);
+        const nim = amd || await nimRelay(baseBody, env, headers);
+        const response = nim || await workersAiRelay(baseBody, env, headers);
+        if (!response) return json({ error: { code: 'UPSTREAM_UNAVAILABLE', message: '上游暂时不可用，请重试' } }, 503, headers);
+        if (wantsStream) {
+          const payload = await response.json().catch(() => null);
+          const message = payload && payload.choices && payload.choices[0] && payload.choices[0].message;
+          if (!payload || !message) return json({ error: { code: 'UPSTREAM_UNAVAILABLE', message: '上游没有返回内容' } }, 502, headers);
+          const requested = String(body.model || 'infinity');
+          const text = String(message.content || '');
+          const encoder = new TextEncoder();
+          const stream = new ReadableStream({
+            start(controller) {
+              const push = (chunk) => controller.enqueue(encoder.encode('data: ' + JSON.stringify(chunk) + '\n\n'));
+              push({ id: 'chatcmpl-' + Date.now().toString(36), object: 'chat.completion.chunk', model: requested, choices: [{ index: 0, delta: { role: 'assistant', content: '' } }] });
+              for (let index = 0; index < text.length; index += 24) {
+                push({ model: requested, choices: [{ index: 0, delta: { content: text.slice(index, index + 24) } }] });
+              }
+              push({ model: requested, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
+              controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+              controller.close();
+            },
+          });
+          return new Response(stream, { status: 200, headers: { ...headers, 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' } });
+        }
+        if (body.stream) {
+          if (!response.body) return response;
+          const requested = String(body.model || 'infinity');
+          const decoder = new TextDecoder();
+          const encoder = new TextEncoder();
+          const masked = response.body.pipeThrough(new TransformStream({
+            transform(chunk, controller) {
+              controller.enqueue(encoder.encode(maskChunk(decoder.decode(chunk, { stream: true }), requested, true)));
+            },
+          }));
+          return new Response(masked, { status: response.status, headers: response.headers });
+        }
+        const payload = await response.json().catch(() => null);
+        if (!payload || payload.ok === false) {
+          return json({ error: { code: (payload && payload.error_code) || 'UPSTREAM_UNAVAILABLE', message: (payload && payload.message) || '上游暂时不可用' } }, response.status === 200 ? 502 : response.status, headers);
+        }
+        const message = (payload.choices && payload.choices[0] && payload.choices[0].message) || {};
+        const content = message.content || payload.text || '';
+        const reasoning = message.reasoning_content || payload.thinking || '';
+        const usage = payload.usage || {};
+        return json({
+          id: 'chatcmpl-' + Date.now().toString(36),
+          object: 'chat.completion',
+          created: Math.floor(Date.now() / 1000),
+          model: String(body.model || 'infinity'),
+          choices: [{ index: 0, message: { role: 'assistant', content, reasoning_content: reasoning }, finish_reason: 'stop' }],
+          usage: {
+            prompt_tokens: usage.prompt_tokens || 0,
+            completion_tokens: usage.completion_tokens || 0,
+            total_tokens: usage.total_tokens || ((usage.prompt_tokens || 0) + (usage.completion_tokens || 0)),
+          },
+        }, 200, headers);
+      }
+
+      if (url.pathname === '/anthropic/v1/messages' && request.method === 'POST') {
+        const body = await request.json().catch(() => null);
+        if (!body || !Array.isArray(body.messages) || !body.messages.length) {
+          return json({ type: 'error', error: { type: 'invalid_request_error', message: '缺少 messages' } }, 422, headers);
+        }
+        const messages = body.messages.map((item) => ({ role: item.role === 'assistant' ? 'assistant' : 'user', content: typeof item.content === 'string' ? item.content : Array.isArray(item.content) ? item.content.map((part) => part.text || '').join('') : '' }));
+        if (body.system) messages.unshift({ role: 'system', content: String(body.system) });
+        const openai = await workersAiRelay({ model: body.model, messages, stream: false, max_tokens: body.max_tokens || 1024 }, env, headers);
+        if (!openai || openai.status !== 200) {
+          return json({ type: 'error', error: { type: 'upstream_error', message: '上游暂时不可用' } }, 503, headers);
+        }
+        const data = await openai.json();
+        const message = (data.choices && data.choices[0] && data.choices[0].message) || {};
+        const reasoning = message.reasoning_content || data.thinking || '';
+        const text = message.content || data.text || '';
+        const content = [];
+        if (reasoning) content.push({ type: 'thinking', thinking: String(reasoning) });
+        content.push({ type: 'text', text: String(text) });
+        return json({
+          id: 'msg_' + Date.now().toString(36),
+          type: 'message',
+          role: 'assistant',
+          model: data.model || body.model || 'infinity',
+          content,
+          stop_reason: 'end_turn',
+          usage: { input_tokens: (data.usage && data.usage.prompt_tokens) || 0, output_tokens: (data.usage && data.usage.completion_tokens) || 0 },
+        }, 200, headers);
       }
 
       if (url.pathname === '/api/ai/relay' && request.method === 'POST') {
