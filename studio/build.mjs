@@ -27,9 +27,19 @@ const args = new Map(process.argv.slice(2).map((arg) => {
 const arch = args.get('arch') || 'x64';
 const wantZip = (args.get('zip') || 'yes') !== 'no';
 
+/* 运行时版本：优先 shell 里安装过的 electron，其次环境变量，再次从缓存 zip 文件名推断。 */
 const electronVersion = () => {
   const pkg = path.join(HERE, '..', 'shell', 'node_modules', 'electron', 'package.json');
-  return JSON.parse(fs.readFileSync(pkg, 'utf8')).version;
+  if (fs.existsSync(pkg)) return JSON.parse(fs.readFileSync(pkg, 'utf8')).version;
+  if (process.env.INFINITY_ELECTRON_VERSION) return process.env.INFINITY_ELECTRON_VERSION;
+  const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  const cacheDir = path.join(local, 'electron', 'Cache', 'infinity');
+  try {
+    const found = fs.readdirSync(cacheDir).filter((name) => name.startsWith('electron-v') && name.includes('win32-x64'))
+      .map((name) => /electron-v([0-9.]+)-win32/.exec(name)).filter(Boolean).map((match) => match[1]);
+    if (found.length) return found.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0];
+  } catch { /* 缓存目录不存在 */ }
+  return '33.4.11';
 };
 
 const runtimeRoots = () => {
@@ -77,10 +87,16 @@ const ensureRuntime = (version) => {
 /* Windows 自带 tar 会把 C:\... 当成远程主机（冒号），所以路径一律转成正斜杠。 */
 const winPath = (value) => value.split('\\').join('/');
 
+/* Git Bash 自带的是 GNU tar，读不了 zip；用 PowerShell 的 Expand-Archive 解压 zip，tar 只留给 tar.gz。 */
 const unzip = (zipPath, dest) => {
   fs.rmSync(dest, { recursive: true, force: true });
   fs.mkdirSync(dest, { recursive: true });
-  execFileSync('tar', ['-xf', winPath(zipPath), '-C', winPath(dest)], { stdio: 'inherit' });
+  if (/\.zip$/i.test(zipPath)) {
+    const script = `Expand-Archive -LiteralPath '${winPath(zipPath)}' -DestinationPath '${winPath(dest)}' -Force`;
+    execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { stdio: 'inherit' });
+    return;
+  }
+  execFileSync('tar', ['-xzf', winPath(zipPath), '-C', winPath(dest)], { stdio: 'inherit' });
 };
 
 /* npm 安装过的 electron 已经把运行时解压好了，直接复制比再解一次 zip 快得多。 */
@@ -122,7 +138,7 @@ const zipDir = (sourceDir, zipPath) => {
   }
   const gz = zipPath.replace(/\.zip$/, '.tar.gz');
   fs.rmSync(gz, { force: true });
-  execFileSync('tar', ['-czf', path.basename(gz), path.basename(sourceDir)], { cwd: path.dirname(sourceDir), stdio: 'inherit' });
+  execFileSync('tar', ['--force-local', '-czf', path.basename(gz), path.basename(sourceDir)], { cwd: path.dirname(sourceDir), stdio: 'inherit' });
   log('已生成 ' + gz);
 };
 
