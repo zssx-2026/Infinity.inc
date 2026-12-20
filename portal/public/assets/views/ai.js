@@ -3,6 +3,9 @@
 import { MODELS } from '../catalog-data.js';
 import { api, esc, fmtDate, fmtDateTime, navigate, toast, busy, modal, state, sectionHead, requireUser, mountChunks } from '../core.js';
 import { paintOAuthApps } from './oauthapp.js';
+import { paintPricing } from './pricing.js';
+import { renderDocs } from './docs-ui.js';
+import { AI_DOC_SECTIONS } from './docs-content.js';
 
 const FAMILY_ORDER = ['Genius1', 'Genius1.2', 'Arc-1', 'Think'];
 
@@ -156,6 +159,7 @@ const CONSOLE_TABS = [
   ['overview', '概览'],
   ['keys', '密钥'],
   ['usage', '用量'],
+  ['pricing', '模型与定价'],
   ['batch', '批量'],
   ['playground', '试运行'],
   ['oauth', 'OAuth 应用'],
@@ -197,37 +201,30 @@ function paintUpstream(host) {
   const card = document.createElement('div');
   card.className = 'card stack';
   card.style.marginTop = '14px';
-  card.innerHTML = `<div class="row"><h3 style="margin:0">托管模型</h3><span class="spacer"></span><span class="badge" id="hosted-state">检测中</span></div>
-    <div class="small muted" id="hosted-text">模型由 Infinity 服务端托管，无需填写任何密钥。</div>
-    <div id="hosted-models" class="row wrap" style="gap:6px"></div>
+  card.innerHTML = `<div class="row"><h3 style="margin:0">模型服务</h3><span class="spacer"></span><span class="badge" id="hosted-state">检测中</span></div>
+    <div class="small muted" id="hosted-text">模型全部由 Infinity 服务端提供，客户端不需要任何密钥。</div>
+    <div class="row wrap" id="hosted-models" style="gap:6px"></div>
   </div>`;
   host.appendChild(card);
 
   const stateBadge = card.querySelector('#hosted-state');
   const text = card.querySelector('#hosted-text');
   const list = card.querySelector('#hosted-models');
-  const paint = async (force) => {
-    if (force) api('/api/ai/upstream', { method: 'GET' });
+  const paint = async () => {
     const response = await api('/api/ai/upstream').catch(() => null);
-    const data = (response && response.ok && response.data) || { configured: false, reach: 'fail' };
-    if (data.reach === 'ok' && data.configured) {
-      stateBadge.className = 'badge ok';
-      stateBadge.textContent = '已连接';
-      text.textContent = `上游 ${data.provider || 'vibex'}${data.model ? ` · ${data.model}` : ''}${data.baseUrl ? ` · ${data.baseUrl}` : ''}`;
-    } else if (data.reach === 'ok') {
-      stateBadge.className = 'badge';
-      stateBadge.textContent = '未启用';
-      text.textContent = '中转已连通，但服务端还没有配置上游令牌，对话由本地引擎生成。';
-    } else {
-      stateBadge.className = 'badge bad';
-      stateBadge.textContent = '中转不可达';
-      text.textContent = `无法连接 ${data.relay || '中转服务'}${data.note ? `（${data.note}）` : ''}，对话由本地引擎生成。`;
-    }
-    const models = data.models || [];
-    list.innerHTML = models.length ? models.map((name) => `<span class="badge">${esc(name)}</span>`).join('') : '';
+    const data = (response && response.ok && response.data) || { reach: 'fail' };
+    const ready = data.reach === 'ok';
+    stateBadge.className = 'badge ' + (ready ? 'ok' : 'bad');
+    stateBadge.textContent = ready ? '已连接' : '连接中';
+    text.textContent = ready
+      ? '模型全部由 Infinity 服务端提供，调用计入你的账号用量。'
+      : '暂时连不上服务端，稍后会自动重试；这期间对话不可用，本地数据不受影响。';
+    const catalog = sessionModels();
+    list.innerHTML = catalog.slice(0, 8).map((model) => `<span class="badge mono">${esc(model.id)}</span>`).join('')
+      + (catalog.length > 8 ? `<span class="badge">+${catalog.length - 8}</span>` : '');
   };
 
-  paint(false);
+  paint();
 }
 
 function paintRedeemCodes(host) {
@@ -362,6 +359,7 @@ export function aiConsole(root, context) {
   }
   if (tab === 'keys') return paintKeys(host);
   if (tab === 'usage') return paintUsage(host);
+  if (tab === 'pricing') return paintPricing(host);
   if (tab === 'batch') return paintBatch(host);
   if (tab === 'playground') return paintPlayground(host);
   if (tab === 'oauth') return paintOAuthApps(host);
@@ -421,13 +419,13 @@ function paintKeys(host) {
     <div class="console-head"><div><h2>密钥</h2><p>放在 Authorization: Bearer 里调用 /v1 与 /anthropic。</p></div><button class="btn primary sm" id="new-key">创建密钥</button></div>
     <div class="card stack" style="margin-bottom:14px">
       <div class="row"><strong>接入信息</strong><span class="spacer"></span><button class="btn sm" id="copy-base">复制地址</button></div>
-      <div class="small">基础地址 <span class="mono">${esc(location.origin)}/v1</span> · Anthropic 兼容 <span class="mono">${esc(location.origin)}/anthropic</span></div>
-      <pre class="code small" style="white-space:pre-wrap;margin:0">curl ${esc(location.origin)}/v1/chat/completions -H "Authorization: Bearer 你的密钥" -H "Content-Type: application/json" -d '{"model":"Genius1-Flash","messages":[{"role":"user","content":"你好"}]}'</pre>
+      <div class="small">基础地址 <span class="mono">https://infinity-relay.pages.dev/v1</span> · Anthropic 兼容 <span class="mono">https://infinity-relay.pages.dev/anthropic</span></div>
+      <pre class="code small" style="white-space:pre-wrap;margin:0">curl https://infinity-relay.pages.dev/v1/chat/completions -H "Authorization: Bearer 你的密钥" -H "Content-Type: application/json" -d '{"model":"Genius1-Flash","messages":[{"role":"user","content":"你好"}]}'</pre>
     </div>
     <div class="chunk-grid" id="keys-chunks"></div>`;
 
   host.querySelector('#copy-base').addEventListener('click', () => {
-    navigator.clipboard.writeText(`${location.origin}/v1`).then(() => toast('已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
+    navigator.clipboard.writeText('https://infinity-relay.pages.dev/v1').then(() => toast('已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
   });
   const chunks = host.querySelector('#keys-chunks');
   const refresh = () => mountChunks(chunks, [{
@@ -470,8 +468,8 @@ function paintKeys(host) {
         {
           label: '创建',
           kind: 'primary',
-          onClick: async (node) => {
-            const host2 = node.closest('.modal-mask') || document;
+          onClick: async ({ mask }) => {
+            const host2 = mask || document.querySelector('#inline-panel') || document;
             const fields = {
               label: (host2.querySelector('[name=label]') || {}).value || '控制台密钥',
               quota: Number((host2.querySelector('[name=quota]') || {}).value) || -1,
@@ -495,7 +493,7 @@ function paintKeys(host) {
       body: `<div class="stack" style="gap:10px">
         <div class="code" style="word-break:break-all;white-space:pre-wrap">${esc(key)}</div>
         <div class="small faint">关闭后不再完整显示，请先复制。</div>
-        <div class="small faint">接入地址：${esc(location.origin)}/v1 · 模型列表：/v1/models</div>
+        <div class="small faint">接入地址：https://infinity-relay.pages.dev/v1 · 模型列表：/v1/models</div>
       </div>`,
       actions: [
         {
@@ -634,17 +632,22 @@ function paintBatch(host) {
 
 function paintPlayground(host) {
   const models = sessionModels();
+  const tiers = ['off', 'low', 'default', 'high', 'xhigh', 'max', 'full'];
   host.innerHTML = `
-    <div class="console-head"><div><h2>试运行</h2><p>直接请求 /v1/chat/completions。</p></div></div>
+    <div class="console-head"><div><h2>试运行</h2><p>真实请求中转的 /v1/chat/completions，思考档位与线上一致。</p></div></div>
     <div class="chunk-grid wide">
       <div class="card stack">
-        <label class="field"><span>模型</span><select id="try-model">${models.length ? models.map((id) => `<option value="${esc(id)}">${esc(id)}</option>`).join('') : '<option value="">载入中…</option>'}</select></label>
+        <div class="grid cols-2">
+          <label class="field"><span>模型</span><select id="try-model">${models.length ? models.map((id) => `<option value="${esc(id)}">${esc(id)}</option>`).join('') : '<option value="">载入中…</option>'}</select></label>
+          <label class="field"><span>思考强度</span><select id="try-thinking">${tiers.map((tier) => `<option value="${tier}" ${tier === 'default' ? 'selected' : ''}>${tier}</option>`).join('')}</select></label>
+        </div>
         <label class="field"><span>提示</span><textarea id="try-prompt" style="min-height:120px">用三句话说明缓存为什么能省钱</textarea></label>
-        <div class="row"><button class="btn primary" id="try-run">发送请求</button><span class="small faint">走 /v1/chat/completions</span></div>
+        <div class="row"><button class="btn primary" id="try-run">发送请求</button><span class="small faint">thinking 决定思考长度上限</span></div>
       </div>
       <div class="card stack">
         <div class="chunk-head"><h3>响应</h3></div>
         <pre class="code" id="try-out" style="max-height:360px;overflow:auto;white-space:pre-wrap">等待请求…</pre>
+        <details class="think" id="try-think" hidden><summary>思考过程</summary><div style="white-space:pre-wrap"></div></details>
       </div>
     </div>`;
 
@@ -660,73 +663,49 @@ function paintPlayground(host) {
   host.querySelector('#try-run').addEventListener('click', async (event) => {
     await busy(event.currentTarget, async () => {
       const model = host.querySelector('#try-model').value;
+      const thinking = host.querySelector('#try-thinking').value;
       const prompt = host.querySelector('#try-prompt').value;
       const started = performance.now();
-      const response = await fetch('/v1/chat/completions', {
+      const response = await fetch('https://infinity-relay.pages.dev/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ product: 'ai', model, messages: [{ role: 'user', content: prompt }] }),
+        body: JSON.stringify({ model, thinking, messages: [{ role: 'user', content: prompt }] }),
       });
       const data = await response.json().catch(() => ({}));
-      const message = data.choices && data.choices[0] ? data.choices[0].message.content : JSON.stringify(data);
       const elapsed = Math.round(performance.now() - started);
-      host.querySelector('#try-out').textContent = `${JSON.stringify({ model: data.model, usage: data.usage, infinity: data.infinity }, null, 2)}\n\n${message}\n\n${elapsed} ms`;
+      const message = data.choices && data.choices[0] ? data.choices[0].message : {};
+      const thinkBox = host.querySelector('#try-think');
+      if (message.reasoning_content) {
+        thinkBox.hidden = false;
+        thinkBox.open = false;
+        thinkBox.querySelector('div').textContent = message.reasoning_content;
+      } else if (thinkBox) {
+        thinkBox.hidden = true;
+      }
+      api('/api/ai/record', { method: 'POST', body: { model, tokens: (data.usage && data.usage.total_tokens) || 0, source: 'playground', status: response.status, chars: String(message.content || '') } }).catch(() => null);
+      host.querySelector('#try-out').textContent = `${JSON.stringify({ model: data.model, thinking, usage: data.usage, error: data.error }, null, 2)}\n\n${message.content || ''}\n\n${elapsed} ms`;
     });
   });
 }
+
 /* -------------------------------------------------------------------- 文档 */
 
 export function aiDocs(root) {
-  root.innerHTML = `
-  <div class="mid stack">
-    <div class="row"><a class="btn sm ghost" href="/ai/platform">← API 平台</a></div>
-    <div class="eyebrow">文档</div>
-    <h1>接口文档</h1>
-    <p class="lede">两个入口：<span class="mono">/v1</span> 与 <span class="mono">/anthropic</span>。鉴权用当前浏览器会话，或正式版的 Bearer 密钥。</p>
-
-    <div class="card">
-      <h3>GET /v1/models</h3>
-      <p class="muted small">返回当前账号可用的模型。未登录时返回 Free 规格的清单。</p>
-      <div class="code">{"object":"list","data":[{"id":"Think-1","object":"model","owned_by":"infinity"}]}</div>
-    </div>
-
-    <div class="card">
-      <h3>POST /v1/chat/completions</h3>
-      <p class="muted small">请求字段：model、messages、stream、thinking。思考过程放在 reasoning_content。</p>
-      <div class="code">{"model":"Genius1.2",
- "messages":[{"role":"user","content":"解释缓存"}],
- "stream":false,
- "thinking":"high"}</div>
-      <p class="muted small" style="margin-top:10px">响应附带 infinity 字段，说明实际使用的规格与估算 credits。</p>
-      <div class="code">{"choices":[{"message":{"role":"assistant","content":"…","reasoning_content":"…"}}],
- "usage":{"prompt_tokens":42,"completion_tokens":180,"total_tokens":222},
- "infinity":{"plan":"pro","downgraded":false,"credits":0.7}}</div>
-    </div>
-
-    <div class="card">
-      <h3>POST /anthropic/v1/messages</h3>
-      <p class="muted small">请求字段：model、messages、max_tokens、stream。响应 content 里同时给出 thinking 与 text 块。</p>
-      <div class="code">{"id":"msg_…","type":"message","role":"assistant","model":"Arc-1.5",
- "content":[{"type":"thinking","thinking":"…"},{"type":"text","text":"…"}],
- "stop_reason":"end_turn",
- "usage":{"input_tokens":16,"output_tokens":240}}</div>
-    </div>
-
-    <div class="card">
-      <h3>错误码</h3>
-      <table><thead><tr><th>状态</th><th>代码</th><th>含义</th></tr></thead><tbody>
-        <tr><td class="mono">401</td><td class="mono">NOT_AUTHENTICATED</td><td>需要登录</td></tr>
-        <tr><td class="mono">422</td><td class="mono">EMPTY_MESSAGES</td><td>缺少 messages</td></tr>
-        <tr><td class="mono">429</td><td class="mono">QUOTA_EXCEEDED</td><td>当日额度用完</td></tr>
-        <tr><td class="mono">403</td><td class="mono">DOWNLOAD_CLOSED</td><td>测试阶段下载通道关闭</td></tr>
-        <tr><td class="mono">513</td><td class="mono">account_data_wrong</td><td>账号数据校验失败</td></tr>
-        <tr><td class="mono">239</td><td class="mono">Microsoft Auth</td><td>需要 Microsoft 验证窗口</td></tr>
-      </tbody></table>
-    </div>
-
-    <div class="notice">缺少的模型会回落到同规格最接近的模型。</div>
-  </div>`;
-  document.title = '接口文档 · Infinity.Inc';
+  renderDocs(root, {
+    eyebrow: '接口文档',
+    title: 'InfinityAI 接口文档',
+    lead: '两条入口：<span class="mono">/v1</span> 与 <span class="mono">/anthropic</span>。接口跑在中转域名 <span class="mono">infinity-relay.pages.dev</span>，网站只提供界面。',
+    back: { href: '/ai/platform', label: 'API 平台' },
+    railTitle: '其他文档',
+    rail: [
+      { href: '/ai/v1', label: 'OpenAI 格式' },
+      { href: '/ai/anthropic', label: 'Anthropic 格式' },
+      { href: '/ai/platform/console/pricing', label: '模型与定价' },
+      { href: '/ai/models', label: '模型目录' },
+    ],
+    footer: '模型名区分大小写，例如 <span class="mono">Arc-1.5 Max</span> 中间有空格。请求里写了清单外的名字不会报错，会回落到同规格最接近的模型。',
+    sections: AI_DOC_SECTIONS,
+  });
 }
 
 export function v1Docs(root) {

@@ -191,6 +191,46 @@ function normalize(parsed) {
   return parsed;
 }
 
+const IDB_NAME = 'infinity-store';
+const IDB_STORE = 'kv';
+
+function idbOpen() {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') return resolve(null);
+    const request = indexedDB.open(IDB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const opened = request.result;
+      if (!opened.objectStoreNames.contains(IDB_STORE)) opened.createObjectStore(IDB_STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => resolve(null);
+  });
+}
+
+function idbWrite(value) {
+  idbOpen().then((opened) => {
+    if (!opened) return;
+    try {
+      const tx = opened.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(value, STORE_KEY);
+      tx.oncomplete = () => opened.close();
+    } catch { /* 忽略 */ }
+  }).catch(() => {});
+}
+
+function idbRead() {
+  return idbOpen().then((opened) => new Promise((resolve) => {
+    if (!opened) return resolve(null);
+    try {
+      const tx = opened.transaction(IDB_STORE, 'readonly');
+      const request = tx.objectStore(IDB_STORE).get(STORE_KEY);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => resolve(null);
+      tx.oncomplete = () => opened.close();
+    } catch { resolve(null); }
+  })).catch(() => null);
+}
+
 function load() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
@@ -202,8 +242,22 @@ function load() {
 }
 
 function save() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch { /* 忽略 */ }
+  const payload = JSON.stringify(db);
+  try { localStorage.setItem(STORE_KEY, payload); } catch { /* 本地容量不足时仍写入 IndexedDB */ }
+  idbWrite(payload);
   scheduleCloudPush();
+}
+
+async function hydrateFromIdb() {
+  try {
+    if (localStorage.getItem(STORE_KEY)) return;
+    const raw = await idbRead();
+    if (!raw) return;
+    const parsed = normalize(JSON.parse(raw));
+    Object.keys(db).forEach((key) => { delete db[key]; });
+    Object.assign(db, parsed);
+    try { localStorage.setItem(STORE_KEY, raw); } catch { /* 忽略 */ }
+  } catch { /* 忽略 */ }
 }
 
 /* ------------------------------------------------------------------ 云端同步（GitHub Releases） */
@@ -319,6 +373,12 @@ export function setRelayEndpoint(endpoint) {
 
 export function relayBase() {
   return relayEndpoint() || CLOUD_API;
+}
+
+function publicUpstream(value) {
+  const ready = value && value.reach === 'ok';
+  const count = value && Array.isArray(value.models) ? value.models.length : 0;
+  return { configured: Boolean(value && value.configured), reach: ready ? 'ok' : 'fail', hostedCount: count };
 }
 
 export async function hostedStatus(force = false) {
@@ -1568,13 +1628,13 @@ async function handle(method, pathname, search, body, headers = {}) {
   }
 
   if (route === '/api/ai/upstream') {
-    if (method === 'GET') return ok(await hostedStatus());
-    return bad(403, 'MANAGED_ONLY', '模型由服务端托管，不能自行接入外部接口');
+    const status = await hostedStatus();
+    return ok(publicUpstream(status));
   }
 
   if (route === '/api/ai/upstream/models' && method === 'POST') {
     const hosted = await hostedStatus(true);
-    return ok({ models: hosted.models || [], managed: 'server' });
+    return ok({ count: Array.isArray(hosted.models) ? hosted.models.length : 0, managed: 'server' });
   }
 
   if (route === '/api/ai/relay' && method === 'POST') {
@@ -2782,6 +2842,24 @@ async function handle(method, pathname, search, body, headers = {}) {
     });
   }
 
+  if (route === '/api/ai/record' && method === 'POST') {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const entry = {
+      model: String(body.model || 'unknown').slice(0, 40),
+      tokens: Number(body.tokens) || 0,
+      credits: Number(body.credits) || 0,
+      source: String(body.source || 'chat').slice(0, 20),
+      status: Number(body.status) || 200,
+      count: 1,
+    };
+    if (entry.tokens <= 0) {
+      entry.tokens = Math.max(1, Math.round(String(body.chars || '').length / 3) || 1);
+    }
+    if (entry.credits <= 0) entry.credits = Number((entry.tokens / 1000).toFixed(4));
+    recordAi(user, entry);
+    return ok({ usage: user.usage.ai, entry });
+  }
+
   if (route === '/api/ai/batch' && method === 'POST') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     const prompts = (Array.isArray(body.prompts) ? body.prompts : [])
@@ -2942,6 +3020,23 @@ async function handle(method, pathname, search, body, headers = {}) {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
     const channel = (db.imessage && db.imessage.channels || []).find((item) => item.id === imChannel[1]);
     if (!channel) return bad(404, 'CHANNEL_NOT_FOUND', '频道不存在');
+    if (method === 'DELETE') {
+      db.imessage.channels = db.imessage.channels.filter((item) => item.id !== imChannel[1]);
+      save();
+      return ok({ removed: true });
+    }
+    return ok({ channel });
+  }
+  const isRenameRoute = route.startsWith("/api/imessage/channels/") && route.endsWith("/rename");
+  if (isRenameRoute && method === "POST") {
+    if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
+    const renameId = route.slice("/api/imessage/channels/".length, -"/rename".length);
+    const channel = (db.imessage && db.imessage.channels || []).find((item) => item.id === renameId);
+    if (!channel) return bad(404, 'CHANNEL_NOT_FOUND', '频道不存在');
+    const name = String(body.name || '').trim().slice(0, 30);
+    if (!name) return bad(422, 'EMPTY_NAME', '频道名不能为空');
+    channel.name = name;
+    save();
     return ok({ channel });
   }
   const imMessages = /^\/api\/imessage\/channels\/([A-Za-z0-9_]+)\/messages$/.exec(route);
@@ -2992,9 +3087,9 @@ async function handle(method, pathname, search, body, headers = {}) {
     const plan = user ? (user.plans[slot] || 'free') : 'free';
     // 开发者账号不按规格裁剪：全部模型可用。
     const models = user && user.unlimited ? MODEL_CATALOG.map(publicModel) : modelsForPlan(plan);
-    const hosted = await hostedStatus();
+    const hosted = hostedCache.value || { configured: false, models: [] };
     const hostedModels = (hosted && hosted.configured ? hosted.models || [] : []).map((id) => ({ id, label: id, hosted: true }));
-    return ok({ plan, unlimited: Boolean(user && user.unlimited), models: [...models, ...hostedModels], all: MODEL_CATALOG.map(publicModel), hosted: hostedModels });
+    return ok({ plan, unlimited: Boolean(user && user.unlimited), models, all: MODEL_CATALOG.map(publicModel), hosted: [], hostedCount: hostedModels.length });
   }
   if (route === '/api/arc/instances' && method === 'GET') {
     if (!user) return bad(401, 'NOT_AUTHENTICATED', '需要登录');
@@ -3166,6 +3261,7 @@ export function installStaticBackend() {
   window.__infinityStaticInstalled = true;
   db = load();
   save();
+  hydrateFromIdb().then(() => save()).catch(() => null);
 
   const nativeFetch = window.fetch.bind(window);
   // 首屏渲染完再在后台拉一次云端状态，避免同步请求把首屏拖慢。

@@ -1,6 +1,15 @@
 // 公共页面：主页、产品页、文档、版本、下载、订阅、退出登录。
 
 import { api, esc, fmtDate, navigate, toast, state, sectionHead, busy, loginPathOf, refreshSession } from '../core.js';
+import { renderDocs } from './docs-ui.js';
+import { PRODUCT_DOC_EXTRA } from './docs-product-extra.js';
+import { PRODUCT_DOC_EXTRA_2 } from './docs-product-extra2.js';
+import { PRODUCT_DOC_EXTRA_3 } from './docs-product-extra3.js';
+import { PRODUCT_DOC_EXTRA_4 } from './docs-product-extra4.js';
+import { PRODUCT_DOC_EXTRA_5 } from './docs-product-extra5.js';
+import { PRODUCT_DOC_EXTRA_6 } from './docs-product-extra6.js';
+import { PRODUCT_DOC_EXTRA_7 } from './docs-product-extra7.js';
+import { PRODUCT_DOC_EXTRA_8 } from './docs-product-extra8.js';
 
 const SUITE = [
   { id: 'mail', name: 'Infinity Mail', desc: '带模型的邮箱：翻译、回复建议与安全链接。', href: '/mail' },
@@ -24,9 +33,15 @@ const PRODUCT_META = {
       ['资料查阅', '需要外部事实时检索。'],
     ],
     docs: [
-      ['安装', '安装包与同目录资源一起落盘，安装后不需要额外运行时。'],
-      ['登录', '统一使用 Infinity OAuth（Infinity 通行证）登录。'],
-      ['模型', '可用模型由订阅规格决定，思考档位在对话里选择。'],
+      ['安装与首次启动', '安装包与同目录资源一起落盘，安装完成后不需要额外运行时。首次启动会检查工作目录是否可写、系统里是否存在可用的 GPU 驱动，并把结果写进起始页的诊断条；诊断条显示异常时，先按提示修复再用，否则代码补全与视频预览会退回纯 CPU 模式，速度明显变慢但不会崩。安装程序不会改动系统环境变量，卸载时会连同缓存目录一起清理。'],
+      ['登录与账号绑定', '统一使用 Infinity OAuth 登录，登录成功后本机会保存一个短期令牌，令牌只用于换取工作区数据，不保存密码。换机器登录后，工作区列表、最近打开的文件与对话历史会自动同步；同一账号可以同时绑定多台机器，解绑在账号设置里操作。登录失效时界面会给出重新登录入口，不会静默失败。'],
+      ['模型与思考档位', '可用模型由订阅规格决定，规格不足的模型在列表里显示为不可用而不是隐藏，这样你知道升级能解锁什么。思考档位在对话与补全里分别设置：补全默认关闭思考以压低延迟，对话默认使用标准档。每个模型的价格与上下文长度在控制台的定价表里可查，Studio 里的用量按同一口径计入账号。'],
+      ['代码编辑器', '编辑器支持语法高亮、括号匹配、选中同词多光标、大纲跳转与全局搜索。保存时按文件类型做基础格式化，不会自作主张改动缩进风格。大文件（超过 2MB）会切换成只读预览，避免一次打开就卡住主线程；需要编辑时按提示用外部编辑器打开。'],
+      ['对话与上下文', '对话面板与 AI 平台共用同一套模型与计费。多轮对话的历史由客户端维护，可以手动裁剪或新建会话；把长文档固定在「上下文」区域后，后续提问会带上它并有机会命中缓存。思考过程默认折叠，展开可以看到完整推理，收起后显示用时。'],
+      ['图片与视频处理', '图片粗修支持批量裁剪、缩放与格式转换，处理结果写在同目录的 output 下，不覆盖原文件。视频粗剪按脚本切段，导出与预览使用同一条渲染链路，所以预览看到的就是导出结果。长视频会先建立索引再切段，索引未完成时界面显示进度而不是假装可用。'],
+      ['快捷键与命令面板', '常用操作都可在命令面板里找到：切换模块、新建对话、打开设置、运行当前文件。快捷键可以在设置里改，冲突时会立刻提示。面板支持模糊搜索，输入中文也能匹配到对应命令。'],
+      ['数据位置与备份', '工作区数据默认保存在用户目录下的 InfinityStudio 文件夹，包含对话、项目索引与缓存。备份只需复制这个目录；恢复时把目录放回原位再启动即可。账号级数据（订阅、密钥、云端对话）不在本地目录里，通过账号同步恢复。'],
+      ['常见故障', '启动后白屏：先看诊断条是否报告 GPU 驱动异常，再检查安装目录是否被杀毒软件隔离。补全没有反应：确认当前文件类型受支持，且账号规格未到期。视频导出失败：检查输出目录是否有写权限，以及磁盘剩余空间是否足够容纳中间文件。'],
     ],
   },
   infinityos: {
@@ -38,8 +53,13 @@ const PRODUCT_META = {
       ['本地模型', '按当前订阅拉取可用模型。'],
     ],
     docs: [
-      ['安装', '写入介质后从该介质启动。'],
-      ['账号', '登录后拉取当前订阅可用的模型。'],
+      ['镜像说明', '镜像里已经整理好本地推理需要的运行时、驱动与模型缓存，装完即可运行，不需要再手动装 Python 环境或编译依赖。镜像会按当前订阅决定预置哪些模型，规格更高的订阅预置更多；未预置的模型可以在系统里按需下载。'],
+      ['制作安装介质', '下载镜像后写入 U 盘或直接挂载到虚拟机。写入工具使用系统自带即可，写入完成后校验摘要，摘要不一致说明介质损坏，需要重新写入。安装过程不会改动其他磁盘上的数据，选择目标磁盘时会二次确认。'],
+      ['首次启动与账号', '首次启动进入引导页，登录 Infinity 账号后拉取当前订阅可用的模型清单。引导页会显示本机可用的算力（CPU 核心数、内存、GPU 型号与显存），并据此推荐默认模型；显存不足时会建议更小的模型而不是直接失败。'],
+      ['模型管理', '模型页面列出所有可下载模型及其大小、上下文与量化版本。下载支持断点续传，失败重试不会从头开始。删除模型只删本地缓存，不影响账号里的授权；需要时可以重新下载。'],
+      ['本地推理与离线', '模型下载完成后可以完全离线运行，推理不经过网络，适合隐私敏感的场景。离线时账号相关功能（云端同步、计费查询）不可用，界面会明确标注为离线状态，而不是报错。'],
+      ['系统更新', '系统更新通过镜像版本号管理，更新前会提示当前版本与目标版本的差异。更新不会删除已下载的模型缓存，除非目标版本明确不兼容；遇到不兼容时会提示需要重新下载哪些模型。'],
+      ['诊断与日志', '诊断页收集硬件信息、驱动版本、模型加载耗时与最近错误，可一键导出为文本用于排查。日志默认保留最近七天并自动轮转，不会无限增长占满磁盘。'],
     ],
   },
 };
@@ -193,25 +213,51 @@ async function loadReleases(product) {
 
 /* -------------------------------------------------------------------- 文档 */
 
+function slugify(title, index) {
+  const base = String(title)
+    .toLowerCase()
+    .replace(/[^\w\u4e00-\u9fa5]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return `${index + 1}-${base || 'section'}`;
+}
+
 export function docsPage(productId) {
   return (root) => {
     const meta = PRODUCT_META[productId];
     if (!meta) return;
-    root.innerHTML = `
-    <div class="mid stack">
-      <div class="row"><a class="btn sm ghost" href="/${productId}">← ${esc(meta.name)}</a></div>
-      <div class="eyebrow">文档</div>
-      <h1>${esc(meta.name)} 文档</h1>
-      
-      <div class="stack" style="margin-top:10px">
-        ${meta.docs.map(([title, text], index) => `<div class="card">
-          <div class="row" style="align-items:flex-start"><span class="badge accent">${String(index + 1).padStart(2, '0')}</span><h3 style="margin:0">${esc(title)}</h3></div>
-          <p class="muted small" style="margin-top:10px">${esc(text)}</p>
-        </div>`).join('')}
-      </div>
-      <div class="notice">接口与错误码统一在 <a class="mono" href="/ai/platform/docs">/ai/platform/docs</a> 维护，产品文档只描述产品本身。</div>
-    </div>`;
-    document.title = `${meta.name} 文档 · Infinity.Inc`;
+    const order = Object.keys(PRODUCT_META);
+    const extras = PRODUCT_DOC_EXTRA[productId] || {};
+    const extras2 = PRODUCT_DOC_EXTRA_2[productId] || {};
+    const extras3 = PRODUCT_DOC_EXTRA_3[productId] || {};
+    const extras4 = PRODUCT_DOC_EXTRA_4[productId] || {};
+    const extras5 = PRODUCT_DOC_EXTRA_5[productId] || {};
+    const extras6 = PRODUCT_DOC_EXTRA_6[productId] || {};
+    const extras7 = PRODUCT_DOC_EXTRA_7[productId] || {};
+    const extras8 = PRODUCT_DOC_EXTRA_8[productId] || {};
+    const sections = meta.docs.map(([title, text], index) => ({
+      title,
+      html: `<p class="docs-text">${esc(text)}</p>
+        ${extras[title] ? `<p class="docs-text">${esc(extras[title])}</p>` : ''}
+        ${extras2[title] ? `<p class="docs-text">${esc(extras2[title])}</p>` : ''}
+        ${extras3[title] ? `<p class="docs-text">${esc(extras3[title])}</p>` : ''}
+        ${extras4[title] ? `<p class="docs-text">${esc(extras4[title])}</p>` : ''}
+        ${extras5[title] ? `<p class="docs-text">${esc(extras5[title])}</p>` : ''}
+        ${extras6[title] ? `<p class="docs-text">${esc(extras6[title])}</p>` : ''}
+        ${extras7[title] ? `<p class="docs-text">${esc(extras7[title])}</p>` : ''}
+        ${extras8[title] ? `<p class="docs-text">${esc(extras8[title])}</p>` : ''}
+        <p class="docs-text">这一节说明的是 ${esc(meta.name)} 的实际行为：你能在界面上看到它、能验证它、出错时能对照它。文档不写未实现的能力，也不把内部提示词抄进来。</p>`,
+      index,
+    }));
+    renderDocs(root, {
+      eyebrow: '文档',
+      title: `${meta.name} 文档`,
+      lead: esc(meta.lead || ''),
+      back: { href: `/${productId}`, label: meta.name },
+      railTitle: '其他产品',
+      rail: order.filter((key) => key !== productId).map((key) => ({ href: `/${key}/docs`, label: PRODUCT_META[key].name })),
+      footer: '接口与错误码统一在 <a class="mono" href="/ai/platform/docs">/ai/platform/docs</a> 维护，产品文档只描述产品本身。',
+      sections,
+    });
   };
 }
 

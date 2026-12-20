@@ -3,6 +3,8 @@
 import { api, esc, fmtDate, toast, modal, state as sessionState } from '../core.js';
 import * as cloud from '../github-cloud.js';
 import { renderMarkdown } from '../markdown.js';
+import { MODELS } from '../catalog-data.js';
+import { shareUrl, shareMarkdown, readShareFromLocation } from '../share.js';
 
 const state = {
   items: [],
@@ -44,7 +46,196 @@ function escText(value) {
   return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function paintSharedView(root, shared) {
+  const messages = shared.messages || [];
+  const stamp = new Date(shared.at || Date.now());
+  root.innerHTML = `
+    <div class="shared-shell">
+      <header class="shared-head">
+        <div>
+          <h1>${esc(shared.title || '分享的对话')}</h1>
+          <p class="small faint">${esc(stamp.toLocaleString('zh-CN'))}${shared.model ? ` · ${esc(shared.model)}` : ''} · ${messages.length} 条消息 · 只读</p>
+        </div>
+        <div class="row">
+          <button class="btn sm" id="shared-copy">复制全文</button>
+          <button class="btn sm" id="shared-md">下载 Markdown</button>
+          <a class="btn sm primary" href="/ai/chat">开始我自己的对话</a>
+        </div>
+      </header>
+      <div class="shared-thread">
+        ${messages.map((message) => `
+          <article class="msg ${message.role === 'assistant' ? 'assistant' : 'user'}">
+            ${message.thinking ? `<details class="think"><summary>思考</summary><div>${esc(message.thinking)}</div></details>` : ''}
+            <div class="body">${message.role === 'assistant' ? renderMarkdown(message.content) : esc(message.content)}</div>
+          </article>`).join('')}
+      </div>
+      <footer class="shared-foot">
+        <span class="small faint">这份内容由分享链接自带，不依赖任何服务器存档。</span>
+      </footer>
+    </div>`;
+  document.title = `${shared.title || '分享的对话'} · InfinityAI`;
+  const plain = messages.map((message) => `${message.role === 'assistant' ? 'InfinityAI' : '我'}：${message.content}`).join('\n\n');
+  const copy = root.querySelector('#shared-copy');
+  if (copy) copy.addEventListener('click', () => {
+    navigator.clipboard.writeText(plain).then(() => toast('已复制全文', 'ok')).catch(() => toast('复制失败', 'bad'));
+  });
+  const download = root.querySelector('#shared-md');
+  if (download) download.addEventListener('click', () => {
+    const blob = new Blob([shareMarkdown(messages, shared)], { type: 'text/markdown;charset=utf-8' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `${(shared.title || 'infinity-chat').replace(/[\\/:*?"<>|]/g, '-')}.md`;
+    link.click();
+    toast('已下载 Markdown', 'ok');
+  });
+}
+
+
+
+
+function readParams() {
+  const stored = (() => {
+    try { return JSON.parse(localStorage.getItem('infinity.chat.params') || '{}'); } catch { return {}; }
+  })();
+  const payload = { thinking: stored.thinking || 'default' };
+  if (Number.isFinite(Number(stored.temperature)) && stored.temperature !== '' && stored.temperature !== null) payload.temperature = Number(stored.temperature);
+  if (Number(stored.max_tokens) > 0) payload.max_tokens = Number(stored.max_tokens);
+  if (stored.expose_thinking) payload.expose_thinking = true;
+  return payload;
+}
+
+function writeParams(patch) {
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem('infinity.chat.params') || '{}'); } catch { stored = {}; }
+  Object.assign(stored, patch);
+  try { localStorage.setItem('infinity.chat.params', JSON.stringify(stored)); } catch { /* 忽略 */ }
+}
+
+function scrollPrefs() {
+  try {
+    const raw = localStorage.getItem('infinity.chat.scroll');
+    if (raw === 'manual') return 'manual';
+  } catch { /* 忽略 */ }
+  return 'follow';
+}
+
+function setScrollPrefs(value) {
+  try { localStorage.setItem('infinity.chat.scroll', value); } catch { /* 忽略 */ }
+}
+
+function languageOf(code) {
+  const match = String(code.className || '').match(/language-([\w-]+)/);
+  return match ? match[1].toLowerCase() : '';
+}
+
+function runnableKind(language) {
+  if (language === 'html' || language === 'htm') return 'html';
+  if (language === 'js' || language === 'javascript' || language === 'mjs') return 'js';
+  if (language === 'css') return 'css';
+  return '';
+}
+
+function runnerDocument(source, kind) {
+  const nl = String.fromCharCode(10);
+  if (kind === 'html') return source;
+  if (kind === 'css') {
+    return ['<!doctype html><meta charset="utf-8"><style>', source, '</style>',
+      '<body style="font:15px system-ui;padding:16px"><h1>样式预览</h1><p>这段 CSS 应用在示例结构上的效果。</p><button>按钮</button><input placeholder="输入框">'].join(nl);
+  }
+  return [
+    '<!doctype html><meta charset="utf-8">',
+    '<body style="font:13px ui-monospace;margin:0;padding:12px">',
+    '<pre id="out" style="white-space:pre-wrap;margin:0"></pre>',
+    '<script>',
+    'const out = document.getElementById("out");',
+    'const write = (value) => { out.textContent += value + String.fromCharCode(10); };',
+    'const log = (...args) => write(args.map((item) => { try { return typeof item === "object" ? JSON.stringify(item) : String(item); } catch { return String(item); } }).join(" "));',
+    'const native = console.log.bind(console); console.log = log; console.error = log; console.warn = log;',
+    'try { const result = eval(' + JSON.stringify(source) + '); if (result !== undefined) log(result); } catch (error) { write("错误: " + (error && error.message ? error.message : error)); }',
+    '</scr' + 'ipt>',
+  ].join(nl);
+}
+
+function runInSandbox(source, language) {
+  const kind = runnableKind(language);
+  if (!kind) return false;
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', 'allow-scripts');
+  frame.style.cssText = 'position:fixed;inset:10% 6% auto 6%;height:66vh;width:88%;z-index:9999;border:1px solid var(--line,#dbe3f5);border-radius:12px;background:#fff;box-shadow:0 20px 60px rgba(0,0,0,.35)';
+  const close = document.createElement('button');
+  close.textContent = '关闭运行窗口';
+  close.className = 'btn sm';
+  close.style.cssText = 'position:fixed;right:7%;top:calc(10% - 40px);z-index:10000';
+  const dispose = () => { frame.remove(); close.remove(); };
+  close.addEventListener('click', dispose);
+  frame.srcdoc = runnerDocument(source, kind);
+  document.body.appendChild(frame);
+  document.body.appendChild(close);
+  return true;
+}
+
+function decorateCodeBlocks(scope) {
+  scope.querySelectorAll('pre').forEach((pre) => {
+    if (pre.dataset.toolbar === '1') return;
+    pre.dataset.toolbar = '1';
+    const code = pre.querySelector('code') || pre;
+    const language = languageOf(code);
+    const source = code.innerText;
+    const bar = document.createElement('div');
+    bar.className = 'code-bar';
+    bar.innerHTML = '<span class="code-lang">' + esc(language || 'code') + '</span><span class="spacer"></span>';
+
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'code-btn';
+    copy.textContent = '复制';
+    copy.addEventListener('click', () => {
+      navigator.clipboard.writeText(source)
+        .then(() => { copy.textContent = '已复制'; setTimeout(() => { copy.textContent = '复制'; }, 1200); })
+        .catch(() => toast('复制失败', 'bad'));
+    });
+    bar.appendChild(copy);
+
+    const extMap = { python: 'py', javascript: 'js', js: 'js', typescript: 'ts', html: 'html', css: 'css', json: 'json', bash: 'sh', sh: 'sh', shell: 'sh' };
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.className = 'code-btn';
+    download.textContent = '下载';
+    download.addEventListener('click', () => {
+      const blob = new Blob([source], { type: 'text/plain;charset=utf-8' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'infinity-snippet.' + (extMap[language] || 'txt');
+      link.click();
+      toast('已下载', 'ok');
+    });
+    bar.appendChild(download);
+
+    if (runnableKind(language)) {
+      const run = document.createElement('button');
+      run.type = 'button';
+      run.className = 'code-btn primary';
+      run.textContent = '运行';
+      run.addEventListener('click', () => {
+        if (!runInSandbox(source, language)) toast('这段代码不能直接运行', 'bad');
+      });
+      bar.appendChild(run);
+    }
+
+    const wrap = document.createElement('div');
+    wrap.className = 'code-block';
+    pre.parentNode.insertBefore(wrap, pre);
+    wrap.appendChild(bar);
+    wrap.appendChild(pre);
+  });
+}
+
 export function chatView(root, context) {
+  const shared = readShareFromLocation();
+  if (shared) {
+    paintSharedView(root, shared);
+    return;
+  }
   root.innerHTML = `
   <div class="chat-shell">
     <aside class="chat-side">
@@ -52,18 +243,7 @@ export function chatView(root, context) {
       <div id="chat-list" class="chat-list"></div>
     </aside>
     <section class="chat-main">
-      <div class="chat-toolbar">
-        <select id="model"></select>
-        <select id="thinking"></select>
-        <span class="spacer"></span>
-        <span class="small faint" id="upstream-hint"></span>
-      </div>
       <div class="chat-thread" id="thread"></div>
-      <div class="chat-composer">
-        <textarea id="prompt" rows="1" placeholder="Enter 发送，Shift+Enter 换行"></textarea>
-        <button class="btn primary" id="send">发送</button>
-        <button class="btn" id="stop" hidden>停止</button>
-      </div>
       <div class="chat-dock" id="dock">
         <div class="dock-actions">
           <button type="button" data-act="copy" title="复制">复制</button>
@@ -72,6 +252,30 @@ export function chatView(root, context) {
           <button type="button" data-act="usage" title="本轮消耗">额度</button>
         </div>
         <div class="dock-usage" id="dock-usage" hidden></div>
+      </div>
+      <div class="composer">
+        <div class="composer-box">
+          <textarea id="prompt" rows="1" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+          <div class="composer-bar">
+            <div class="composer-left">
+              <label class="composer-chip" title="模型"><span class="chip-dot"></span><select id="model"></select></label>
+              <label class="composer-chip" title="思考强度"><select id="thinking"></select></label>
+              <button type="button" class="composer-btn" id="params-toggle" title="参数">参数</button>
+              <button type="button" class="composer-btn" id="follow-toggle" title="自动跟随输出">跟随</button>
+            </div>
+            <div class="composer-right">
+              <span class="small faint" id="upstream-hint"></span>
+              <button class="composer-send" id="send" title="发送" aria-label="发送">↑</button>
+              <button class="composer-btn" id="stop" hidden>停止</button>
+            </div>
+          </div>
+        </div>
+        <div class="composer-params" id="params-panel" hidden>
+          <label class="param"><span>温度</span><input id="param-temperature" type="number" min="0" max="2" step="0.1" value="0.7"></label>
+          <label class="param"><span>最大输出</span><input id="param-maxtokens" type="number" min="0" step="256" placeholder="不限"></label>
+          <label class="param"><span>思考内容</span><select id="param-expose"><option value="0">不显示</option><option value="1">返回</option></select></label>
+          <span class="small faint">留空表示使用服务端默认值</span>
+        </div>
       </div>
     </section>
   </div>`;
@@ -95,6 +299,91 @@ export function chatView(root, context) {
       node.addEventListener('click', () => openConversation(Number(node.dataset.id)));
     });
   };
+
+
+  const stage = root.querySelector('#thread');
+  let follow = scrollPrefs() === 'follow';
+  const jump = document.createElement('button');
+  jump.type = 'button';
+  jump.className = 'chat-jump';
+  jump.title = '回到底部';
+  jump.textContent = '↓';
+  jump.hidden = true;
+  root.querySelector('.chat-main').appendChild(jump);
+
+  const nearBottom = () => stage.scrollHeight - stage.scrollTop - stage.clientHeight < 80;
+
+  const applyScroll = () => {
+    if (!follow) {
+      jump.hidden = nearBottom();
+      return;
+    }
+    stage.scrollTop = stage.scrollHeight;
+    jump.hidden = true;
+  };
+
+  stage.addEventListener('scroll', () => {
+    jump.hidden = nearBottom();
+    if (!nearBottom() && follow) {
+      follow = false;
+      setScrollPrefs('manual');
+      const toggle = root.querySelector('#follow-toggle');
+      if (toggle) toggle.classList.remove('on');
+    }
+  }, { passive: true });
+
+  const followToggle = root.querySelector('#follow-toggle');
+  if (followToggle) {
+    if (follow) followToggle.classList.add('on');
+    followToggle.addEventListener('click', () => {
+      follow = !follow;
+      setScrollPrefs(follow ? 'follow' : 'manual');
+      followToggle.classList.toggle('on', follow);
+      if (follow) applyScroll();
+    });
+  }
+
+  jump.addEventListener('click', () => {
+    follow = true;
+    setScrollPrefs('follow');
+    const toggle = root.querySelector('#follow-toggle');
+    if (toggle) toggle.classList.add('on');
+    stage.scrollTop = stage.scrollHeight;
+    jump.hidden = true;
+  });
+
+
+  const paramsToggle = root.querySelector('#params-toggle');
+  const paramsPanel = root.querySelector('#params-panel');
+  if (paramsToggle && paramsPanel) {
+    const stored = (() => {
+      try { return JSON.parse(localStorage.getItem('infinity.chat.params') || '{}'); } catch { return {}; }
+    })();
+    const tempInput = root.querySelector('#param-temperature');
+    const maxInput = root.querySelector('#param-maxtokens');
+    const exposeInput = root.querySelector('#param-expose');
+    if (stored.temperature !== undefined && tempInput) tempInput.value = stored.temperature;
+    if (stored.max_tokens) maxInput.value = stored.max_tokens;
+    if (stored.expose_thinking && exposeInput) exposeInput.value = '1';
+    paramsToggle.addEventListener('click', () => {
+      paramsPanel.hidden = !paramsPanel.hidden;
+      paramsToggle.classList.toggle('on', !paramsPanel.hidden);
+    });
+    const sync = () => {
+      writeParams({
+        temperature: tempInput && tempInput.value !== '' ? Number(tempInput.value) : '',
+        max_tokens: maxInput && maxInput.value !== '' ? Number(maxInput.value) : '',
+        expose_thinking: exposeInput && exposeInput.value === '1',
+      });
+    };
+    [tempInput, maxInput, exposeInput].forEach((node) => node && node.addEventListener('change', sync));
+  }
+  const thinkingSelect = root.querySelector('#thinking');
+  if (thinkingSelect) {
+    const applyThinking = () => writeParams({ thinking: thinkingSelect.value });
+    thinkingSelect.addEventListener('change', applyThinking);
+    applyThinking();
+  }
 
   const paintMessages = () => {
     const dock = root.querySelector('#dock');
@@ -123,7 +412,8 @@ export function chatView(root, context) {
         </div>
       </div>`;
     }).join('');
-    thread.scrollTop = thread.scrollHeight;
+    decorateCodeBlocks(thread);
+    applyScroll();
   };
 
   const paintUsage = () => {
@@ -241,8 +531,27 @@ export function chatView(root, context) {
         window.speechSynthesis.speak(utterance);
       } catch { toast('朗读不可用', 'bad'); }
     } else if (act === 'share') {
-      const link = `${location.origin}/ai/chat?id=${state.currentId || ''}`;
-      navigator.clipboard.writeText(link).then(() => toast('分享链接已复制', 'ok')).catch(() => toast(link, 'ok'));
+      if (!state.messages.some((item) => item.content)) {
+        toast('先聊几句再分享', 'bad');
+        return;
+      }
+      const title = (state.items.find((item) => item.id === state.currentId) || {}).title
+        || (state.messages.find((item) => item.role === 'user') || {}).content
+        || 'InfinityAI 对话';
+      const link = shareUrl(state.messages, {
+        title: String(title).slice(0, 60),
+        model: root.querySelector('#model') ? root.querySelector('#model').value : '',
+      });
+      navigator.clipboard.writeText(link)
+        .then(() => toast('分享链接已复制（含完整对话，任何设备可打开）', 'ok'))
+        .catch(() => {
+          const blob = new Blob([shareMarkdown(state.messages, { title })], { type: 'text/markdown;charset=utf-8' });
+          const anchor = document.createElement('a');
+          anchor.href = URL.createObjectURL(blob);
+          anchor.download = 'infinity-chat.md';
+          anchor.click();
+          toast('浏览器不允许写剪贴板，已导出 Markdown', 'ok');
+        });
     } else if (act === 'more') {
       modal({
         title: '更多操作',
@@ -288,6 +597,8 @@ export function chatView(root, context) {
         bubble.thinking += event.delta;
         if (thinkWrap) {
           thinkWrap.hidden = false;
+          thinkWrap.open = true;
+          thinkWrap.querySelector('summary').textContent = '思考中…';
           thinkWrap.querySelector('div').textContent = bubble.thinking;
         }
         return;
@@ -299,6 +610,8 @@ export function chatView(root, context) {
           bubble.thinking += delta.reasoning_content;
           if (thinkWrap) {
             thinkWrap.hidden = false;
+            thinkWrap.open = true;
+            thinkWrap.querySelector('summary').textContent = '思考中…';
             thinkWrap.querySelector('div').textContent = bubble.thinking;
           }
         }
@@ -340,6 +653,7 @@ export function chatView(root, context) {
     };
 
     const model = String(root.querySelector('#model').value || '').trim() || 'Think-1';
+    const params = readParams();
     const history = state.messages
       .filter((item) => item !== bubble && item.content)
       .map((item) => ({ role: item.role, content: item.content }));
@@ -351,7 +665,7 @@ export function chatView(root, context) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: state.controller.signal,
-          body: JSON.stringify({ model, messages: history, stream: true }),
+          body: JSON.stringify(Object.assign({ model, messages: history, stream: true }, params)),
         });
         answered = await consume(relayed);
       } catch (error) {
@@ -376,6 +690,10 @@ export function chatView(root, context) {
       if (error.name !== 'AbortError') bodyBox.innerHTML = `<span class="bad">${esc(error.message)}</span>`;
     } finally {
       bubble.thinkingMs = Date.now() - bubble.startedAt;
+      if (thinkWrap && bubble.thinking) {
+        thinkWrap.open = false;
+        thinkWrap.querySelector('summary').textContent = `已思考（用时 ${Math.max(1, Math.round(bubble.thinkingMs / 1000))} 秒）`;
+      }
       state.streaming = false;
       state.controller = null;
       root.querySelector('#stop').hidden = true;
@@ -384,6 +702,16 @@ export function chatView(root, context) {
       const convKey = ownerId == null ? 'new' : String(ownerId);
       if (!state.cache.has(convKey)) state.cache.set(convKey, state.messages);
       if (state.currentId === ownerId) paintMessages();
+      api('/api/ai/record', {
+        method: 'POST',
+        body: {
+          model: (root.querySelector('#model') || {}).value || 'Think-1',
+          tokens: bubble.usageTokens || Math.max(1, Math.round(String(bubble.content || '').length / 2.5)),
+          source: 'chat',
+          status: 200,
+          chars: String(bubble.content || ''),
+        },
+      }).catch(() => null);
       await persist();
     }
   };
@@ -426,8 +754,17 @@ export function chatView(root, context) {
       return;
     }
     if (action === 'share') {
-      const text = state.messages.map((message) => `${message.role === 'user' ? '我' : 'InfinityAI'}：${message.content}`).join('\n\n');
-      await navigator.clipboard.writeText(text).then(() => toast('对话已复制', 'ok')).catch(() => toast('复制失败', 'bad'));
+      if (!state.messages.some((message) => message.content)) {
+        toast('先聊几句再分享', 'bad');
+        return;
+      }
+      const link = shareUrl(state.messages, {
+        title: String((state.items.find((item) => item.id === state.currentId) || {}).title || 'InfinityAI 对话').slice(0, 60),
+        model: root.querySelector('#model') ? root.querySelector('#model').value : '',
+      });
+      await navigator.clipboard.writeText(link)
+        .then(() => toast('分享链接已复制（含完整对话）', 'ok'))
+        .catch(() => toast('复制失败，可右键气泡导出 Markdown', 'bad'));
       return;
     }
     if (action === 'regen') {
@@ -448,9 +785,11 @@ export function chatView(root, context) {
   (async () => {
     paintUpstreamHint(root);
     const models = await api('/api/ai/models').catch(() => null);
-    if (models && models.ok) {
-      state.all = models.data.all || [];
-      state.models = models.data.models || [];
+    {
+      const payload = (models && models.ok && models.data) || {};
+      const localAll = MODELS.map((model) => ({ id: model.id, thinking: model.thinking, context: model.context }));
+      state.all = Array.isArray(payload.all) && payload.all.length ? payload.all : localAll;
+      state.models = Array.isArray(payload.models) && payload.models.length ? payload.models : localAll;
       const available = new Set(state.models.map((model) => model.id));
       const groups = new Map();
       state.all.forEach((model) => {
@@ -467,7 +806,10 @@ export function chatView(root, context) {
     }
     const syncThinking = () => {
       const model = state.all.find((item) => item.id === root.querySelector('#model').value);
-      const levels = (model && model.thinking) || ['off'];
+      const order = ['off', 'low', 'default', 'high', 'xhigh', 'max', 'full'];
+      const supported = (model && model.thinking) || ['off', 'default'];
+      const levels = order.filter((level) => level === 'default' || supported.includes(level));
+      if (!levels.length) levels.push('default');
       root.querySelector('#thinking').innerHTML = levels.map((level) => `<option value="${level}">${level}</option>`).join('');
       const wanted = preferredThinking();
       root.querySelector('#thinking').value = levels.includes(wanted) ? wanted : (levels.includes('high') ? 'high' : levels[0]);
