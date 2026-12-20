@@ -13,6 +13,12 @@ contextBridge.exposeInMainWorld('studio', {
   esxRequest: (spec) => ipcRenderer.invoke('esx:request', spec),
   debugList: (spec) => ipcRenderer.invoke('debug:list', spec),
   stopProcess: (id) => ipcRenderer.invoke('proc:stop', id),
+  setDownloadDir: (dir) => ipcRenderer.invoke('downloads:setDir', dir),
+  onDownload: (handler) => {
+    const listener = (_event, payload) => handler(payload);
+    ipcRenderer.on('download:update', listener);
+    return () => ipcRenderer.removeListener('download:update', listener);
+  },
   onProcessOutput: (handler) => {
     const listener = (_event, payload) => handler(payload);
     ipcRenderer.on('proc:out', listener);

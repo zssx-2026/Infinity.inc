@@ -39,6 +39,36 @@ const PROJECT_FILTERS = [
   { name: 'Infinity Studio 项目', extensions: ['is-ccp', 'is-ccpx', 'is-pcp', 'is-pcpx', 'is-vcp', 'is-vcpx', 'is-picp', 'is-3dcp', 'is-acp', 'is-aucp', 'is-gcp', 'is-aicp'] },
 ];
 
+/* 网页里点下载链接时，交给主进程落盘：目录由渲染进程设置，未设置则用系统「下载」目录。 */
+let downloadDir = null;
+ipcMain.handle('downloads:setDir', (_event, dir) => {
+  downloadDir = typeof dir === 'string' && dir.trim() ? dir.trim() : null;
+  return downloadDir;
+});
+
+app.whenReady().then(() => {
+  const { session } = require('electron');
+  session.defaultSession.on('will-download', (event, item) => {
+    const baseDir = downloadDir || app.getPath('downloads');
+    const target = path.join(baseDir, item.getFilename());
+    item.setSavePath(target);
+    const payload = () => ({
+      name: item.getFilename(),
+      path: target,
+      total: item.getTotalBytes(),
+      received: item.getReceivedBytes(),
+      state: item.getState(),
+    });
+    send('download:update', { ...payload(), status: 'started' });
+    item.on('updated', (_e, state) => send('download:update', { ...payload(), status: state }));
+    item.on('done', (_e, state) => send('download:update', { ...payload(), status: state }));
+  });
+});
+
+function send(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+}
+
 ipcMain.handle('app:info', () => ({
   version: app.getVersion(),
   electron: process.versions.electron,

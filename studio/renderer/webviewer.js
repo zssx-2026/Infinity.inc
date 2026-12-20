@@ -445,6 +445,30 @@
       paintShelf();
     };
 
+    /* 网页内触发的下载：主进程落盘后把任务同步进面板 */
+    const pathToTask = new Map();
+    if (window.studio && window.studio.onDownload) {
+      window.studio.onDownload((payload) => {
+        if (!payload || !payload.path) return;
+        let task = pathToTask.get(payload.path);
+        if (!task) {
+          task = window.DownloadEngine.createTask(payload.path, payload.name || '下载文件');
+          task.path = payload.path;
+          task.status = '正在保存';
+          downloads.unshift(task);
+          pathToTask.set(payload.path, task);
+        }
+        task.total = payload.total || task.total;
+        task.received = payload.received || task.received;
+        task.percent = task.total ? Math.min(100, Math.round((task.received / task.total) * 100)) : task.percent;
+        if (payload.status === 'completed') { task.state = 'done'; task.percent = 100; task.status = '已保存'; }
+        else if (payload.status === 'interrupted' || payload.status === 'cancelled') { task.state = 'failed'; task.status = '已中断'; }
+        else { task.state = 'running'; task.status = '保存中'; }
+        writeList(DOWNLOAD_KEY, downloads.map((item) => ({ ...item, chunks: null, controller: null })));
+        paintShelf();
+      });
+    }
+
     const fileNameFor = (url) => {
       try {
         const parsed = new URL(url);
@@ -463,6 +487,12 @@
       paintShelf();
       runDownload(task);
     };
+
+    const syncDownloadDir = () => {
+      const dir = localStorage.getItem('studio.browser.downloadDir');
+      if (dir && window.studio && window.studio.setDownloadDir) window.studio.setDownloadDir(dir);
+    };
+    syncDownloadDir();
 
     $('#bv-downloads').addEventListener('click', () => { paintShelf(); });
     $('#bv-shelf-close').addEventListener('click', () => { shelf.hidden = true; });
@@ -483,6 +513,7 @@
           const dir = await dirDialog('downloads');
           if (!dir) return;
           localStorage.setItem('studio.browser.downloadDir', dir);
+      syncDownloadDir();
           overlayBody.querySelector('#bv-set-dir').value = dir;
           toast('下载目录已设置');
         });
