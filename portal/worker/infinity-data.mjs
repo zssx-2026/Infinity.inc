@@ -1190,6 +1190,43 @@ export default {
         return json(out, 200, headers);
       }
 
+      if (url.pathname === '/api/video/manifest' && request.method === 'POST') {
+        const token = env.GITHUB_TOKEN || '';
+        if (!token) return json({ ok: false, error_code: 'TOKEN_MISSING', message: '缺少发布令牌' }, 409, headers);
+        const body = await request.json().catch(() => null);
+        const videos = body && Array.isArray(body.videos) ? body.videos : [];
+        if (!videos.length) return json({ ok: false, error_code: 'EMPTY_MANIFEST', message: '没有视频可发布' }, 422, headers);
+        const repo = env.VIDEO_REPO || 'Infinity-Studio-craft/infinity-video-manifest';
+        const tag = 'manifest-' + Date.now();
+        const api = 'https://api.github.com/repos/' + repo;
+        const gh = { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json', 'user-agent': 'infinity-video', 'content-type': 'application/json' };
+        const manifest = { version: tag, generatedAt: Date.now(), videos };
+        const file = JSON.stringify(manifest, null, 2);
+
+        const release = await fetch(api + '/releases', {
+          method: 'POST',
+          headers: gh,
+          body: JSON.stringify({ tag_name: tag, name: 'manifest ' + tag, body: 'InfinityVideo manifest', draft: false, prerelease: false }),
+        });
+        if (!release.ok) {
+          const detail = await release.text();
+          return json({ ok: false, error_code: 'RELEASE_FAILED', status: release.status, message: detail.slice(0, 200) }, 502, headers);
+        }
+        const releaseData = await release.json();
+        const uploadUrl = 'https://uploads.github.com/repos/' + repo + '/releases/' + releaseData.id + '/assets?name=manifest.json';
+        const upload = await fetch(uploadUrl, {
+          method: 'POST',
+          headers: { ...gh, 'content-type': 'application/json' },
+          body: file,
+        });
+        if (!upload.ok) {
+          const detail = await upload.text();
+          return json({ ok: false, error_code: 'UPLOAD_FAILED', status: upload.status, message: detail.slice(0, 200) }, 502, headers);
+        }
+        const asset = await upload.json();
+        return json({ ok: true, tag, count: videos.length, url: asset.browser_download_url }, 200, headers);
+      }
+
       if (url.pathname === '/v1/models' && request.method === 'GET') {
         return json({ object: 'list', data: PUBLIC_MODEL_IDS.map((id) => ({ id, object: 'model', created: 1735689600, owned_by: 'infinity' })) }, 200, headers);
       }
