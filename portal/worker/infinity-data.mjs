@@ -1196,7 +1196,7 @@ export default {
         const body = await request.json().catch(() => null);
         const videos = body && Array.isArray(body.videos) ? body.videos : [];
         if (!videos.length) return json({ ok: false, error_code: 'EMPTY_MANIFEST', message: '没有视频可发布' }, 422, headers);
-        const repo = env.VIDEO_REPO || 'Infinity-Studio-craft/infinity-video-manifest';
+        const repo = env.VIDEO_REPO || 'Infinity-Studio-craft/infinity-studio-craft.github.io';
         const tag = 'manifest-' + Date.now();
         const api = 'https://api.github.com/repos/' + repo;
         const gh = { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json', 'user-agent': 'infinity-video', 'content-type': 'application/json' };
@@ -1225,6 +1225,19 @@ export default {
         }
         const asset = await upload.json();
         return json({ ok: true, tag, count: videos.length, url: asset.browser_download_url }, 200, headers);
+      }
+
+      if (url.pathname === '/api/video/manifest' && request.method === 'GET') {
+        const repo = env.VIDEO_REPO || 'Infinity-Studio-craft/infinity-studio-craft.github.io';
+        const auth = env.GITHUB_TOKEN ? { authorization: 'Bearer ' + env.GITHUB_TOKEN } : {};
+        const response = await fetch('https://api.github.com/repos/' + repo + '/releases/latest', { headers: { ...auth, accept: 'application/vnd.github+json', 'user-agent': 'infinity-video' } });
+        if (!response.ok) return json({ ok: false, error_code: 'NO_MANIFEST', status: response.status }, 200, headers);
+        const release = await response.json();
+        const asset = (release.assets || []).find((item) => item.name === 'manifest.json');
+        if (!asset) return json({ ok: false, error_code: 'NO_ASSET' }, 200, headers);
+        const file = await fetch(asset.browser_download_url);
+        if (!file.ok) return json({ ok: false, error_code: 'FETCH_FAILED', status: file.status }, 200, headers);
+        return new Response(await file.text(), { status: 200, headers: { ...headers, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
       }
 
       if (url.pathname === '/v1/models' && request.method === 'GET') {
