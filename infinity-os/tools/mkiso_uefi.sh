@@ -5,7 +5,7 @@
 # combination every UEFI firmware (VMware, OVMF, real hardware) boots.
 set -e
 cd "$(dirname "$0")/.." || exit 1
-OUT=${1:-build/Infinity-26P1-amd64.iso}
+OUT=${1:-build/Infinity-26.01pn-amd64.iso}
 
 make kernel >/dev/null
 x86_64-w64-mingw32-gcc -c boot/efi.c -o build/efi.o -ffreestanding -fno-stack-protector \
@@ -37,7 +37,7 @@ cp build/BOOTX64.EFI build/isodir/EFI/BOOT/
 cp build/infinity.bin build/isodir/kernel.bin
 cp build/payload.bin build/isodir/payload.bin
 
-xorriso -as mkisofs -o "$OUT" -V INFINITY26P1 \
+xorriso -as mkisofs -o "$OUT" -V INFINITY_2601PN \
     -append_partition 2 0xef build/esp12.img \
     -e --interval:appended_partition_2:all:: -no-emul-boot \
     -isohybrid-gpt-basdat build/isodir 2>&1 | tail -2

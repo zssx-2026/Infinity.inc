@@ -1,4 +1,5 @@
 #include "wm.h"
+#include "svg.h"
 #include "kernel.h"
 #include "sys.h"
 
@@ -119,24 +120,44 @@ void wm_close_app(int app)
         wm_close(w);
 }
 
+// Windows-style caption: flat title strip with the three glyph buttons on the
+// right, minimise and maximise included, close turning red under the cursor.
+#define CAPTION_BTN 46
+
+// Windows caption glyphs are hairlines, not letters: a bar, a square and a
+// cross, so they stay crisp at any scale.
+static void caption_button(Surface *b, i32 x, i32 hdr, int kind, bool danger, bool hover)
+{
+    Rect r = {x, 0, CAPTION_BTN, hdr};
+    if (hover)
+        gfx_fill(b, r, danger ? 0xFFC42B1Cu : (P.layer3 & 0xFFFFFF) | 0xFF000000u);
+    u32 c = hover && danger ? 0xFFFFFFFFu : P.text2;
+    i32 cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    Surface *g = caption_glyph(kind, 16);
+    if (g)
+        gfx_blit_alpha(b, cx - 8, cy - 8, g, 255);
+    else
+        gfx_fill(b, (Rect){cx - 5, cy, 10, 1}, c);
+}
+
 static void window_draw(Window *w)
 {
     Surface *b = w->buf;
     i32 hdr = WM_HEADER;
     Rect body = {0, 0, b->w, b->h};
-    gfx_round(b, body, 14, (P.layer & 0xFFFFFF) | 0xF4000000u);
-    gfx_vgrad(b, (Rect){0, 0, b->w, hdr}, (P.layer2 & 0xFFFFFF) | 0xF8000000u,
-              (P.layer & 0xFFFFFF) | 0xF4000000u);
-    gfx_hline(b, 12, b->w - 12, hdr - 1, P.line);
+    gfx_round(b, body, 10, (P.layer & 0xFFFFFF) | 0xFF000000u);
+    gfx_hline(b, 0, b->w, hdr - 1, P.line);
 
     Font *ft = font_get(15);
-    text(b, ft, 18, (hdr - ft->line_height) / 2, P.text, w->title);
+    text(b, ft, 16, (hdr - ft->line_height) / 2, P.text, w->title);
 
-    Rect closeb = {b->w - 38, (hdr - 26) / 2, 26, 26};
-    bool hover_close = rect_has(closeb, U.mx, U.my);
-    if (hover_close)
-        gfx_round(b, closeb, 8, (P.bad & 0xFFFFFF) | 0x99000000u);
-    text_center(b, font_get(13), closeb, hover_close ? RGB(255, 255, 255) : P.text3, "x");
+    i32 bx = b->w - CAPTION_BTN;
+    caption_button(b, bx, hdr, 0, false,
+                   rect_has((Rect){bx, 0, CAPTION_BTN, hdr}, U.mx, U.my));
+    caption_button(b, bx + CAPTION_BTN, hdr, 1, false,
+                   rect_has((Rect){bx + CAPTION_BTN, 0, CAPTION_BTN, hdr}, U.mx, U.my));
+    caption_button(b, bx + CAPTION_BTN * 2, hdr, 2, true,
+                   rect_has((Rect){bx + CAPTION_BTN * 2, 0, CAPTION_BTN, hdr}, U.mx, U.my));
 
     if (w->draw)
         w->draw(w);
@@ -151,9 +172,9 @@ static void draw_window_on_screen(Window *w)
     if (r.w <= 0 || r.h <= 0)
         return;
 
-    gfx_shadow(g_screen, r, 14, 26, 10, 0x66000000u);
+    gfx_shadow(g_screen, r, 10, 20, 8, 0x2E000000u);
     gfx_blit_alpha(g_screen, r.x, r.y, w->buf, (u32)(a * 255.0));
-    gfx_round_border(g_screen, r, 14, 1, P.line_strong);
+    gfx_round_border(g_screen, r, 10, 1, P.line_strong);
 }
 
 void wm_frame(void)
@@ -239,7 +260,7 @@ void wm_handle_input(bool clicked)
             wm_focus(top);
             return;
         }
-        Rect closeb = {top->r.x + top->r.w - 38, top->r.y + (WM_HEADER - 26) / 2, 26, 26};
+        Rect closeb = {top->r.x + top->r.w - CAPTION_BTN, top->r.y, CAPTION_BTN, WM_HEADER};
         if (rect_has(closeb, wm_mouse_x, wm_mouse_y))
         {
             wm_close(top);

@@ -46,6 +46,7 @@ enum
 #define KEY_DELETE 0x105
 #define KEY_HOME 0x106
 #define KEY_END 0x107
+#define KEY_F12 0x110
 
 typedef struct
 {

@@ -1,6 +1,8 @@
 #include "shell.h"
 #include "kernel.h"
 #include "sys.h"
+#include "svg.h"
+#include "version.h"
 #include "theme.h"
 #include "font.h"
 
@@ -100,7 +102,7 @@ typedef struct
 
 static const AppDef k_apps[] = {
     {"Files", "F"},      {"Terminal", ">_"},  {"Settings", "S"}, {"Editor", "E"},
-    {"Monitor", "M"},    {"Calculator", "="}, {"About", "i"},
+    {"Monitor", "M"},    {"Calculator", "="}, {"About", "i"},  {"Store", "P"},
 };
 
 int g_app_count = (int)(sizeof(k_apps) / sizeof(k_apps[0]));
@@ -114,14 +116,17 @@ static double g_clock_t;
 static char g_toast[128];
 static double g_toast_until;
 
+#define TASKBAR_H 48
+
+// Windows 11 taskbar: a full-width strip docked to the bottom edge, with the
+// start button and the app icons centred as one group and the clock at right.
 static i32 taskbar_rect(Rect *r, int sw, int sh)
 {
-    i32 w = 200 + g_app_count * 46;
-    r->w = w;
-    r->h = 56;
-    r->x = (sw - w) / 2;
-    r->y = sh - 76;
-    return w;
+    r->w = sw;
+    r->h = TASKBAR_H;
+    r->x = 0;
+    r->y = sh - TASKBAR_H;
+    return sw;
 }
 
 void shell_toast(const char *msg)
@@ -145,30 +150,33 @@ static void draw_taskbar(Surface *b)
 {
     Rect bar;
     taskbar_rect(&bar, b->w, b->h);
-    gfx_shadow(b, bar, 18, 22, 8, 0x70000000u);
-    gfx_round(b, bar, 18, (P.layer & 0xFFFFFF) | 0xE8000000u);
-    gfx_round_border(b, bar, 18, 1, P.line_strong);
+    gfx_fill(b, bar, (P.layer & 0xFFFFFF) | 0xF2000000u);
+    gfx_hline(b, 0, b->w, bar.y, P.line);
 
-    // start button
-    Rect start = {bar.x + 8, bar.y + 8, 40, 40};
+    i32 group = 44 * (g_app_count + 1);
+    i32 gx = (b->w - group) / 2;
+
+    // start button leads the centred group
+    Rect start = {gx, bar.y + (TASKBAR_H - 40) / 2, 40, 40};
     bool hover = rect_has(start, wm_mouse_x, wm_mouse_y);
-    gfx_round(b, start, 12, g_start_open ? P.accent : (hover ? (P.layer3 & 0xFFFFFF) | 0xF0000000u
-                                                            : (P.layer2 & 0xFFFFFF) | 0x80000000u));
-    Font *f18 = font_get(19);
-    text_center(b, f18, start, g_start_open ? RGB(255, 255, 255) : P.accent, "\xE2\x88\x9E");
+    if (g_start_open || hover)
+        gfx_round(b, start, 6, (P.accent & 0xFFFFFF) | (g_start_open ? 0x33000000u : 0x22000000u));
+    text_center(b, font_get(19), start, P.accent, "\xE2\x88\x9E");
 
     for (int i = 0; i < g_app_count; i++)
     {
-        Rect ic = {bar.x + 56 + i * 46, bar.y + 8, 40, 40};
+        Rect ic = {gx + 44 * (i + 1), bar.y + (TASKBAR_H - 40) / 2, 40, 40};
         bool hov = rect_has(ic, wm_mouse_x, wm_mouse_y);
         bool running = wm_find(i) != NULL;
+        if (running || hov)
+            gfx_round(b, ic, 6, (P.layer3 & 0xFFFFFF) | (running ? 0xCC000000u : 0x88000000u));
+        Surface *ico = icon_for_app(i, 24);
+        if (ico)
+            gfx_blit_alpha(b, ic.x + 8, ic.y + 8, ico, 255);
+        else
+            text_center(b, font_get(13), ic, running ? P.accent : P.text2, app_glyph(i));
         if (running)
-            gfx_round(b, ic, 12, (P.accent & 0xFFFFFF) | 0x33000000u);
-        else if (hov)
-            gfx_round(b, ic, 12, (P.layer3 & 0xFFFFFF) | 0x99000000u);
-        text_center(b, font_get(13), ic, running ? P.accent : P.text2, app_glyph(i));
-        if (running)
-            gfx_round(b, (Rect){ic.x + 16, ic.y + ic.h + 3, 8, 3}, 2, P.accent);
+            gfx_round(b, (Rect){ic.x + 15, ic.y + ic.h + 2, 10, 3}, 2, P.accent);
     }
 
     // clock
@@ -181,7 +189,7 @@ static void draw_taskbar(Surface *b)
     snprintf(clock, sizeof clock, "%02d:%02d", hh, mm);
     char date[32];
     snprintf(date, sizeof date, "%s %02d/%02d", wd[(wday + 6) % 7], dd, mo);
-    Rect clk = {bar.x + bar.w - 96, bar.y + 8, 88, 40};
+    Rect clk = {bar.x + bar.w - 116, bar.y + 6, 104, 40};
     text_right(b, font_get(15), (Rect){clk.x, clk.y + 2, clk.w, 18}, P.text, clock);
     text_right(b, font_get(13), (Rect){clk.x, clk.y + 20, clk.w, 16}, P.text3, date);
 }
@@ -193,28 +201,47 @@ static void draw_start_menu(Surface *b)
     double a = ease_out(g_start_anim);
     Rect bar;
     taskbar_rect(&bar, b->w, b->h);
-    i32 w = 540, h = 430;
-    Rect m = {bar.x + 10, bar.y - h - 14 + (i32)((1.0 - a) * 26.0), w, h};
-    gfx_shadow(b, m, 18, 30, 12, 0x77000000u);
-    gfx_round(b, m, 18, (P.layer & 0xFFFFFF) | 0xF2000000u);
-    gfx_round_border(b, m, 18, 1, P.line_strong);
+    i32 w = 620, h = 470;
+    Rect m = {(b->w - w) / 2, bar.y - h - 12 + (i32)((1.0 - a) * 26.0), w, h};
+    gfx_shadow(b, m, 12, 26, 10, 0x45000000u);
+    gfx_round(b, m, 14, (P.layer & 0xFFFFFF) | 0xFA000000u);
+    gfx_round_border(b, m, 14, 1, P.line_strong);
+    gfx_round(b, (Rect){m.x + 22, m.y + 18, m.w - 44, 34}, 17, (P.layer3 & 0xFFFFFF) | 0xFF000000u);
+    text(b, font_get(13), m.x + 58, m.y + 26, P.text3, "Search apps");
 
     char hi[96];
-    snprintf(hi, sizeof hi, "Infinity 26P1");
+    snprintf(hi, sizeof hi, "Infinity " INFINITY_VERSION_FULL);
     text(b, font_get(19), m.x + 22, m.y + 20, P.text, hi);
     text(b, font_get(13), m.x + 22, m.y + 48, P.text3, "All applications");
 
     for (int i = 0; i < g_app_count; i++)
     {
-        Rect ic = {m.x + 20 + (i % 4) * 126, m.y + 78 + (i / 4) * 96, 110, 84};
+        Rect ic = {m.x + 22 + (i % 5) * 116, m.y + 78 + (i / 5) * 104, 104, 92};
         bool hov = rect_has(ic, wm_mouse_x, wm_mouse_y);
         if (hov)
             gfx_round(b, ic, 14, (P.layer3 & 0xFFFFFF) | 0xB0000000u);
         Rect box = {ic.x + 31, ic.y + 10, 48, 48};
-        gfx_round(b, box, 14, (P.accent & 0xFFFFFF) | 0x2A000000u);
-        text_center(b, font_get(19), box, P.accent, app_glyph(i));
+        gfx_round(b, box, 10, (P.layer3 & 0xFFFFFF) | 0xDD000000u);
+        Surface *ico = icon_for_app(i, 30);
+        if (ico)
+            gfx_blit_alpha(b, box.x + 9, box.y + 9, ico, 255);
+        else
+            text_center(b, font_get(19), box, P.accent, app_glyph(i));
         text_center(b, font_get(13), (Rect){ic.x, ic.y + 60, ic.w, 18}, P.text2, app_name(i));
     }
+
+    // footer: account row on the left, power control on the right
+    gfx_hline(b, m.x + 16, m.x + m.w - 16, m.y + m.h - 62, P.line);
+    Rect av = {m.x + 24, m.y + m.h - 48, 32, 32};
+    gfx_circle(b, av.x + 16, av.y + 16, 16, P.accent);
+    text_center(b, font_get(13), av, RGB(255, 255, 255), "U");
+    text(b, font_get(13), av.x + 44, av.y + 8, P.text, "user");
+    Rect pwrb = {m.x + m.w - 60, m.y + m.h - 48, 32, 32};
+    bool hpw = rect_has(pwrb, wm_mouse_x, wm_mouse_y);
+    if (hpw)
+        gfx_round(b, pwrb, 6, (P.layer3 & 0xFFFFFF) | 0xFF000000u);
+    gfx_fill(b, (Rect){pwrb.x + 15, pwrb.y + 7, 2, 9}, P.text2);
+    gfx_fill(b, (Rect){pwrb.x + 10, pwrb.y + 12, 12, 2}, P.text2);
 
     gfx_hline(b, m.x + 16, m.x + m.w - 16, m.y + m.h - 58, P.line);
     Rect power = {m.x + 20, m.y + m.h - 44, 120, 32};
@@ -240,9 +267,13 @@ static void draw_desktop_icons(Surface *b)
         if (hov)
             gfx_round(b, r, 14, (P.layer & 0xFFFFFF) | 0x44000000u);
         Rect box = {r.x + 30, r.y + 6, 48, 48};
-        gfx_round(b, box, 14, (P.layer & 0xFFFFFF) | 0x99000000u);
-        gfx_round_border(b, box, 14, 1, P.line_strong);
-        text_center(b, font_get(19), box, P.accent, app_glyph(app));
+        gfx_round(b, box, 10, (P.layer & 0xFFFFFF) | 0xE8000000u);
+        gfx_round_border(b, box, 12, 1, P.line_strong);
+        Surface *ico = icon_for_app(app, 30);
+        if (ico)
+            gfx_blit_alpha(b, box.x + 9, box.y + 9, ico, 255);
+        else
+            text_center(b, font_get(19), box, P.accent, app_glyph(app));
         text_center(b, font_get(13), (Rect){r.x, r.y + 60, r.w, 20}, P.text, app_name(app));
     }
 }
@@ -275,7 +306,8 @@ bool shell_chrome_click(void)
     Rect bar;
     taskbar_rect(&bar, b.w, b.h);
 
-    Rect start = {bar.x + 8, bar.y + 8, 40, 40};
+    i32 group_x = (b.w - 44 * (g_app_count + 1)) / 2;
+    Rect start = {group_x, bar.y + (TASKBAR_H - 40) / 2, 40, 40};
     if (rect_has(start, wm_mouse_x, wm_mouse_y))
     {
         g_start_open = !g_start_open;
@@ -283,7 +315,7 @@ bool shell_chrome_click(void)
     }
     for (int i = 0; i < g_app_count; i++)
     {
-        Rect ic = {bar.x + 56 + i * 46, bar.y + 8, 40, 40};
+        Rect ic = {group_x + 44 * (i + 1), bar.y + (TASKBAR_H - 40) / 2, 40, 40};
         if (rect_has(ic, wm_mouse_x, wm_mouse_y))
         {
             shell_launch_app(i);
@@ -293,13 +325,13 @@ bool shell_chrome_click(void)
 
     if (g_start_anim > 0.5)
     {
-        i32 w = 540, h = 430;
-        Rect m = {bar.x + 10, bar.y - h - 14, w, h};
+        i32 w = 620, h = 470;
+        Rect m = {(b.w - w) / 2, bar.y - h - 12, w, h};
         if (rect_has(m, wm_mouse_x, wm_mouse_y))
         {
             for (int i = 0; i < g_app_count; i++)
             {
-                Rect ic = {m.x + 20 + (i % 4) * 126, m.y + 78 + (i / 4) * 96, 110, 84};
+                Rect ic = {m.x + 22 + (i % 5) * 116, m.y + 78 + (i / 5) * 104, 104, 92};
                 if (rect_has(ic, wm_mouse_x, wm_mouse_y))
                 {
                     shell_launch_app(i);

@@ -31,4 +31,12 @@ int ifs_write_loader(const void *stage1, u32 stage1_len, const void *stage2, u32
                      const void *kernel, u32 kernel_len);
 int ifs_save_tree(void);
 int ifs_mount(void);
+
+// IFS v2 volume encryption: seal user data with the account password key.
+bool ifs_encrypted(void);
+bool ifs_encryption_ready(void);
+bool ifs_arm(const char *password);
+bool ifs_enable_encryption(const char *password);
+bool ifs_set_recovery(const char *codes[4]);
+bool ifs_arm_recovery(const char *code);
 u32 ifs_used_kb(void);

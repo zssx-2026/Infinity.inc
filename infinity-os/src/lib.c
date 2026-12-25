@@ -430,6 +430,34 @@ void klog(const char *fmt, ...)
     g_klog[g_klog_len] = 0;
 }
 
+void crash_record(const char *reason)
+{
+    extern struct FsNode *fs_root(void);
+    extern struct FsNode *fs_resolve(const char *path);
+    extern struct FsNode *fs_create(void *dir, const char *name, _Bool is_dir);
+    extern _Bool fs_write(void *f, const void *data, unsigned int len);
+    void *root = fs_root();
+    if (!root)
+        return;
+    void *sys = fs_resolve("/System");
+    if (!sys)
+        return;
+    void *f = fs_resolve("/System/crash.log");
+    if (!f)
+        f = fs_create(sys, "crash.log", 0);
+    if (!f)
+        return;
+    extern _Bool fs_append(void *f, const char *text);
+    fs_write(f, "", 0);
+    fs_append(f, "*** KERNEL PANIC: ");
+    fs_append(f, reason);
+    fs_append(f, "\n");
+    // the tree only lives in memory: flush it so the next boot can offer the
+    // record to the user instead of losing it with this kernel
+    extern int ifs_save_tree(void);
+    ifs_save_tree();
+}
+
 void panic(const char *fmt, ...)
 {
     char buf[1024];
@@ -438,6 +466,7 @@ void panic(const char *fmt, ...)
     vsnprintf(buf, sizeof buf, fmt, ap);
     __builtin_va_end(ap);
     klog("\n*** KERNEL PANIC: %s\n", buf);
+    crash_record(buf);
     for (;;)
         cpu_hlt();
 }

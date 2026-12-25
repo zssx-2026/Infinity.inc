@@ -185,6 +185,11 @@ static void kbd_handle(u8 sc)
     }
     else
     {
+        if (code == 0x58)
+        {
+            ev_push(EV_KEY, KEY_F12, release ? 0 : 1, 0);
+            return;
+        }
         if (code == 0x2A || code == 0x36)
         {
             if (release)
@@ -308,6 +313,49 @@ static void mouse_handle(u8 b)
     prev = btn;
 }
 
+// ---- ps2 byte queues ----------------------------------------------------
+#define PS2_RING 256
+static volatile u8 g_ps2[PS2_RING];
+static volatile u32 g_ps2_head, g_ps2_tail;
+static volatile u8 g_mouse_raw[PS2_RING];
+static volatile u32 g_mouse_head, g_mouse_tail;
+
+static void ps2_push(u8 b)
+{
+    u32 nt = (g_ps2_tail + 1) % PS2_RING;
+    if (nt == g_ps2_head)
+        return;
+    g_ps2[g_ps2_tail] = b;
+    g_ps2_tail = nt;
+}
+
+static bool ps2_pop(u8 *b)
+{
+    if (g_ps2_head == g_ps2_tail)
+        return false;
+    *b = g_ps2[g_ps2_head];
+    g_ps2_head = (g_ps2_head + 1) % PS2_RING;
+    return true;
+}
+
+static void report_push(u8 b)
+{
+    u32 nt = (g_mouse_tail + 1) % PS2_RING;
+    if (nt == g_mouse_head)
+        return;
+    g_mouse_raw[g_mouse_tail] = b;
+    g_mouse_tail = nt;
+}
+
+static bool report_pop(u8 *b)
+{
+    if (g_mouse_head == g_mouse_tail)
+        return false;
+    *b = g_mouse_raw[g_mouse_head];
+    g_mouse_head = (g_mouse_head + 1) % PS2_RING;
+    return true;
+}
+
 void irq_dispatch(u8 irq)
 {
     if (irq == 0)
@@ -316,14 +364,18 @@ void irq_dispatch(u8 irq)
     }
     else if (irq == 1)
     {
+        // Queue the raw byte and stop here: parsing in the interrupt handler
+        // costs time during which the one-byte controller buffer can be
+        // overwritten, which is how keystrokes were being lost.
         u8 st = inb(0x64);
-        if (st & 1)
+        while (st & 1)
         {
-            u8 sc = inb(0x60);
-            if (st & 0x20)
-                mouse_handle(sc);
+            u8 data = inb(0x60);
+            if ((st & 0x20) == 0)
+                ps2_push(data);
             else
-                kbd_handle(sc);
+                report_push(data);
+            st = inb(0x64);
         }
     }
     else if (irq == 12)
@@ -334,18 +386,35 @@ void irq_dispatch(u8 irq)
     }
 }
 
+// Bytes are collected with IRQ1 masked so the hardware and the handler can
+// never consume each other's scancode, then parsed at frame time.
 void input_poll(void)
 {
+    u8 was = 0;
+    __asm__ volatile("inb $0x21, %0" : "=a"(was));
+    outb(0x21, (u8)(was | 0x02));
     for (int guard = 0; guard < 64; guard++)
     {
         u8 st = inb(0x64);
         if (!(st & 1))
-            return;
+            break;
         u8 data = inb(0x60);
-        if (st & 0x20)
+        if ((st & 0x20) == 0)
+            ps2_push(data);
+        else
+            report_push(data);
+    }
+    outb(0x21, was);
+
+    for (int guard = 0; guard < 128; guard++)
+    {
+        u8 data;
+        if (ps2_pop(&data))
+            kbd_handle(data);
+        else if (report_pop(&data))
             mouse_handle(data);
         else
-            kbd_handle(data);
+            break;
     }
 }
 
@@ -409,17 +478,16 @@ void rtc_read(int *y, int *mo, int *d, int *h, int *mi, int *s, int *wday)
             v = (u8)((v & 0x0F) + ((v >> 4) * 10));
         out[i] = v;
     }
-    if (h12 && (vals[4] & 0x80))
-        out[4] = (out[4] & 0x7F) + 12;
-    int year = 2000 + out[5];
-    if (out[5] < 70)
-        year = 2000 + out[5];
+    // register order read above is seconds, minutes, hours, day, month, year
+    if (h12 && (vals[2] & 0x80))
+        out[2] = (out[2] & 0x7F) + 12;
+    int year = out[5] < 70 ? 2000 + out[5] : 1900 + out[5];
     if (y) *y = year;
-    if (mo) *mo = out[1];
-    if (d) *d = out[0];
-    if (h) *h = out[4];
-    if (mi) *mi = out[2];
-    if (s) *s = out[3];
+    if (mo) *mo = out[4];
+    if (d) *d = out[3];
+    if (h) *h = out[2];
+    if (mi) *mi = out[1];
+    if (s) *s = out[0];
     if (wday) *wday = out[6];
 }
 

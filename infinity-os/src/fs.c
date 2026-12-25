@@ -1,5 +1,6 @@
 #include "fs.h"
 #include "kernel.h"
+#include "version.h"
 
 static FsNode *g_root;
 static u32 g_used;
@@ -35,7 +36,7 @@ void fs_init(void)
 
     FsNode *readme = fs_create(g_root, "README.md", false);
     if (readme)
-        fs_write(readme, "# Infinity OS 26P1\n\nMinimal hardware, smooth motion,\n"
+        fs_write(readme, "# Infinity OS " INFINITY_VERSION_FULL "\n\nMinimal hardware, smooth motion,\n"
                          "a calm surface for your work.\n",
                  80);
 
@@ -47,7 +48,7 @@ void fs_init(void)
 
     FsNode *about = fs_create(sys, "version", false);
     if (about)
-        fs_write(about, "26P1\n", 5);
+        fs_write(about, INFINITY_VERSION_FULL "\n", (u32)strlen(INFINITY_VERSION_FULL "\n"));
 }
 
 void fs_reset(void)

@@ -12,6 +12,8 @@ typedef signed long long   i64;
 typedef unsigned long      usize;
 
 typedef _Bool bool;
+
+
 #define true  1
 #define false 0
 

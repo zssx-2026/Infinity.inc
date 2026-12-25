@@ -109,6 +109,10 @@ typedef struct
     void *SetWatchdogTimer;
     void *ConnectController;
     void *DisconnectController;
+    void *OpenProtocol;
+    void *CloseProtocol;
+    void *OpenProtocolInformation;
+    void *ProtocolsPerHandle;
     EFI_STATUS(EFIAPI *LocateHandleBuffer)(u32 search_type, void *guid, u64 *count,
                                             EFI_HANDLE **buf);
     EFI_STATUS(EFIAPI *LocateProtocol)(void *guid, void *reg, void **iface);
@@ -178,25 +182,12 @@ static void ser_hex(const char *tag, long v)
 extern u64 efi_call3(void *fn, u64 a, u64 b, u64 c);
 extern u64 efi_call4(void *fn, u64 a, u64 b, u64 c, u64 d);
 static void *g_conout;
+// Console output goes to the serial port only: the Simple Text Output vtable
+// layout differs between firmware builds and dispatching through a wrong slot
+// faults with #UD on EDK2 before the kernel ever runs.
 static void dbg_out(const char *s)
 {
-    if (!g_conout)
-        return;
-    u16 buf[2];
-    void **vt = *(void ***)g_conout;
-    typedef EFI_STATUS(EFIAPI * os_t)(void *, u16 *);
-    os_t out = (os_t)vt[1];
-    for (; *s; s++)
-    {
-        buf[0] = (u16)(u8)*s;
-        if (*s == 10)
-        {
-            buf[0] = 13;
-            out(g_conout, buf);
-            buf[0] = 10;
-        }
-        out(g_conout, buf);
-    }
+    ser_out(s);
 }
 static void dbg_hex(const char *tag, long v)
 {
@@ -260,6 +251,9 @@ typedef struct
     u32 PayloadLen;
     u32 PayloadMem;
     u32 HeapFloor;
+    u64 AcpiRsdp;
+    u32 MmioMaxMib;
+    u32 Rsvd2;
 } BootInfo;
 
 #define INFO_ADDR 0x7000
@@ -355,23 +349,41 @@ static int blob_init(EFI_HANDLE image)
 static u32 blob_u32(const u8 *p) { return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24); }
 
 static u64 g_pml4[512] __attribute__((aligned(4096)));
-static u64 g_pdpt[512] __attribute__((aligned(4096)));
+static u64 g_pdpt[2][512] __attribute__((aligned(4096)));
 static u64 g_pd[4][512] __attribute__((aligned(4096)));
+
+// The kernel runs with this identity map for its whole life, so it has to
+// cover device MMIO above 4 GiB: NVMe BARs sit at 0xc000000000 (768 GiB) on
+// q35/VMware. 4 GiB of RAM is mapped with 2 MiB pages, the rest with 1 GiB
+// pages marked uncached, which is what device registers need.
+static int has_1g_pages(void)
+{
+    u32 a, b, c, d;
+    __asm__ __volatile__("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0x80000001u));
+    (void)a;
+    (void)b;
+    (void)c;
+    return (int)((d >> 26) & 1);
+}
 
 static void build_page_tables(void)
 {
     for (int i = 0; i < 512; i++)
-    {
         g_pml4[i] = 0;
-        g_pdpt[i] = 0;
-    }
-    g_pml4[0] = (u64)(u64)&g_pdpt[0] | 3;
     for (int i = 0; i < 4; i++)
-    {
-        g_pdpt[i] = (u64)(u64)&g_pd[i][0] | 3;
         for (int j = 0; j < 512; j++)
             g_pd[i][j] = ((u64)(i * 512 + j) << 21) | 0x83;
-    }
+    for (int p = 0; p < 2; p++)
+        for (int j = 0; j < 512; j++)
+            g_pdpt[p][j] = (((u64)p * 512 + j) << 30) | 0x9B;
+    for (int i = 0; i < 4; i++)
+        g_pdpt[0][i] = ((u64)(u64)&g_pd[0][0] + (u64)i * 4096) | 3;
+    g_pml4[0] = (u64)(u64)&g_pdpt[0][0] | 3;
+    if (has_1g_pages())
+        g_pml4[1] = (u64)(u64)&g_pdpt[1][0] | 3;
+    else
+        for (int j = 4; j < 512; j++)
+            g_pdpt[0][j] = 0;
 }
 
 __attribute__((noreturn)) static void jump_to_kernel(u64 info_addr)
@@ -494,6 +506,92 @@ static int fat_read(const u8 *vol, u64 len, const char *name11, u8 *dest, u64 ca
 
 /* find the display adapter and its linear framebuffer without any firmware
    graphics protocol: bochs/QEMU VBE and VMware SVGA-II are handled directly. */
+// Graphics Output Protocol is the portable path: every UEFI (VMware, EDK2,
+// OVMF, real firmware) drives its display through it, while the PCI probe
+// below only knows the two emulated cards we test with.
+static int gop_display(u64 *fb, u32 *w, u32 *h, u32 *pitch, u32 *bpp)
+{
+    if (!g_bs || !g_bs->LocateProtocol)
+        return -1;
+    void *iface = NULL;
+    EFI_STATUS st = g_bs->LocateProtocol(&g_gop_guid, NULL, &iface);
+    ser_hex("gopst", (long)st);
+    if (st != 0 || !iface)
+        return -1;
+    EFI_GOP *gop = (EFI_GOP *)iface;
+    if (!gop->ModeInfo)
+        return -2;
+    ser_hex("gopmax", (long)gop->ModeInfo->MaxMode);
+
+    u32 pick = 0xFFFFFFFF, bw = 0, bh = 0, best = 0;
+    for (u32 i = 0; i < gop->ModeInfo->MaxMode; i++)
+    {
+        u64 isz = 0;
+        GOP_MODE_INFO *inf = NULL;
+        if (gop->QueryMode(gop, i, &isz, &inf) != 0 || !inf)
+            continue;
+        if (inf->PixelFormat != 0 && inf->PixelFormat != 1 && inf->PixelFormat != 2)
+            continue;
+        u32 mw = inf->HorizontalResolution, mh = inf->VerticalResolution;
+        if (mw < 640 || mh < 480 || mw > 1920 || mh > 1200)
+            continue;
+        if (mw == 1280 && mh == 1024)
+        {
+            pick = i;
+            bw = mw;
+            bh = mh;
+            best = inf->PixelFormat;
+            break;
+        }
+        if (mw * mh > bw * bh)
+        {
+            pick = i;
+            bw = mw;
+            bh = mh;
+            best = inf->PixelFormat;
+        }
+    }
+    if (pick == 0xFFFFFFFF)
+        return -3;
+    if (gop->SetMode(gop, pick) != 0)
+        return -4;
+    u64 base = gop->ModeInfo->FrameBufferBase;
+    if (!base)
+        return -5;
+    *fb = base;
+    *w = bw;
+    *h = bh;
+    *pitch = (u32)(gop->ModeInfo->Info ? gop->ModeInfo->Info->HorizontalResolution * 4 : bw * 4);
+    *bpp = best == 2 ? 24 : 32;
+    ser_hex("gop", (long)base);
+    ser_hex("gopw", (long)bw);
+    ser_hex("goph", (long)bh);
+    return 0;
+}
+
+static u64 find_rsdp(void)
+{
+    // 8868e871-e4f1-11d3-bc22-0080c73c8881 in little-endian GUID order
+    static const u8 want[16] = {0x71, 0xE8, 0x68, 0x88, 0xF1, 0xE4, 0xD3, 0x11,
+                                0xBC, 0x22, 0x00, 0x80, 0xC7, 0x3C, 0x88, 0x81};
+    if (!g_st || !g_st->ConfigurationTable || !g_st->NumberOfTableEntries)
+        return 0;
+    u8 *ct = (u8 *)g_st->ConfigurationTable;
+    for (u64 i = 0; i < g_st->NumberOfTableEntries; i++, ct += 24)
+    {
+        int same = 1;
+        for (int k = 0; k < 16; k++)
+            if (ct[k] != want[k])
+            {
+                same = 0;
+                break;
+            }
+        if (same)
+            return *(u64 *)(ct + 16);
+    }
+    return 0;
+}
+
 static int pci_display(u64 *fb, u32 *w, u32 *h, u32 *pitch, u32 *bpp)
 {
     for (u32 bus = 0; bus < 8; bus++)
@@ -614,7 +712,9 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
 
     u64 fbv = 0;
     u32 fw = 0, fh = 0, fpitch = 0, fbpp = 0;
-    int have_fb = pci_display(&fbv, &fw, &fh, &fpitch, &fbpp) == 0;
+    int have_fb = gop_display(&fbv, &fw, &fh, &fpitch, &fbpp) == 0;
+    if (!have_fb)
+        have_fb = pci_display(&fbv, &fw, &fh, &fpitch, &fbpp) == 0;
     ser_hex("fb", (long)fbv);
     ser_hex("fww", (long)fw);
     ser_hex("fhh", (long)fh);
@@ -658,6 +758,9 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
     bi->PayloadLen = (u32)plen;
     bi->PayloadMem = PAYLOAD_ADDR;
     bi->HeapFloor = PAYLOAD_ADDR + (u32)((plen + 0xFFFFF) & ~0xFFFFF);
+    bi->AcpiRsdp = find_rsdp();
+    bi->MmioMaxMib = has_1g_pages() ? 1048576u : 4096u;
+    ser_hex("rsdp", (long)bi->AcpiRsdp);
 
     u64 map_size = 0, key = 0, desc_size = 0;
     u32 desc_ver = 0;

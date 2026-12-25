@@ -7,6 +7,7 @@ i32 g_ui_scale = 1;
 
 static i32 g_edit_id;
 static i32 g_caret;
+static i32 g_caret_owner = -1;
 
 void ui_begin(Surface *s, i32 mx, i32 my, bool down, bool clicked, i32 key, const char *text,
               i32 wheel, int mods)
@@ -152,14 +153,23 @@ bool ui_textfield_ex(Rect r, char *buf, i32 cap, bool password, const char *plac
 {
     i32 id = fixed_id ? fixed_id : U.next_id++;
     bool over = hit(r);
-    if (over && U.clicked)
+    if (over && U.clicked && U.focus != id)
     {
         U.focus = id;
         g_edit_id = id;
+        g_caret_owner = id;
         g_caret = (i32)strlen(buf);
     }
     bool focused = (U.focus == id);
     bool changed = false;
+    // gaining focus puts the caret at the end of the existing text instead of
+    // at column 0, which used to prepend every new keystroke
+    if (focused && g_caret_owner != id)
+    {
+        g_caret_owner = id;
+        g_edit_id = id;
+        g_caret = (i32)strlen(buf);
+    }
 
     u32 bg = (P.layer2 & 0xFFFFFF) | 0xE8000000u;
     gfx_round(U.s, r, 10, bg);
@@ -171,7 +181,7 @@ bool ui_textfield_ex(Rect r, char *buf, i32 cap, bool password, const char *plac
     i32 ty = r.y + (r.h - f->line_height) / 2;
     i32 len = (i32)strlen(buf);
 
-    if (focused && g_edit_id == id)
+    if (focused)
     {
         if (U.text && *U.text && len < cap - 1)
         {
@@ -214,7 +224,8 @@ bool ui_textfield_ex(Rect r, char *buf, i32 cap, bool password, const char *plac
         else if (U.key == KEY_END)
             g_caret = len;
     }
-    g_caret = CLAMP(g_caret, 0, len);
+    if (focused)
+        g_caret = CLAMP(g_caret, 0, len);
 
     if (password)
     {
@@ -253,9 +264,9 @@ bool ui_textfield(Rect r, char *buf, i32 cap, bool password, const char *placeho
 
 void ui_focus(i32 id)
 {
+    // caret placement is decided by the field when it gains focus, so this
+    // only records the focus change
     U.focus = id;
-    g_edit_id = id;
-    g_caret = 0;
 }
 
 i32 ui_focused(void) { return U.focus; }

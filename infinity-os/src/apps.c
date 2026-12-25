@@ -8,9 +8,14 @@
 #include "ata.h"
 #include "payload.h"
 #include "bootinfo.h"
+#include "program.h"
+#include "version.h"
+#include "reg.h"
 
 bool g_animations = true;
 i32 g_wall_intensity = 70;
+static char g_update_msg[96];
+static double g_update_until;
 
 // ------------------------------------------------------------------ terminal
 #define TERM_LINES 220
@@ -95,7 +100,7 @@ static void cmd_line(const char *line)
     if (strcmp(cmd, "help") == 0)
     {
         term_push("commands: help ls cd cat write mkdir rm clear theme mem time");
-        term_push("          neofetch reboot shutdown about");
+        term_push("          neofetch reboot shutdown about store reg plugins update");
     }
     else if (strcmp(cmd, "ls") == 0)
     {
@@ -236,7 +241,7 @@ static void cmd_line(const char *line)
     else if (strcmp(cmd, "neofetch") == 0)
     {
         BootInfo *bi = boot_info();
-        term_push("        Infinity OS 26P1");
+        term_push("        Infinity OS " INFINITY_VERSION_FULL);
         term_printf("        kernel    infinity 1.0 (%s)", "x86_64");
         term_printf("        display   %ux%u @%u", bi->fb_width, bi->fb_height, bi->fb_bpp);
         term_printf("        memory    %lu MB", (u64)(mm_total_bytes() / (1024 * 1024)));
@@ -249,6 +254,76 @@ static void cmd_line(const char *line)
         shell_request_reboot(false);
     else if (strcmp(cmd, "about") == 0)
         shell_launch_app(6);
+    else if (strcmp(cmd, "store") == 0)
+    {
+        if (str_starts(arg, "install ") && arg[8])
+        {
+            if (store_install(arg + 8))
+                term_printf("%s installed", arg + 8);
+            else
+                term_printf("install failed: %s", arg + 8);
+        }
+        else
+        {
+            for (int i = 0; i < store_count(); i++)
+            {
+                StoreItem it;
+                if (store_item(i, &it))
+                    term_printf("  %-12s %s  v%s  %s", it.id, it.name, it.version,
+                                it.installed ? "[installed]" : "");
+            }
+            term_push("usage: store install <id>");
+        }
+    }
+    else if (strcmp(cmd, "reg") == 0)
+    {
+        char listing[512];
+        if (!arg[0])
+        {
+            int n = reg_list(listing, sizeof listing, 24);
+            term_printf("%d keys: %s", n, listing);
+        }
+        else
+        {
+            char key[96];
+            strncpy(key, arg, sizeof key - 1);
+            key[sizeof key - 1] = 0;
+            for (usize i = 0; key[i]; i++)
+                if (key[i] == '.')
+                    key[i] = '/';
+            char val[96];
+            char *eq = strchr(key, '=');
+            if (eq)
+            {
+                *eq = 0;
+                char k2[96];
+                strncpy(k2, key, sizeof k2 - 1);
+                k2[sizeof k2 - 1] = 0;
+                for (usize i = 0; k2[i]; i++)
+                    if (k2[i] == '.')
+                        k2[i] = '/';
+                while (*(eq + 1) == ' ')
+                    eq++;
+                bool ok = reg_put(k2, eq + 1);
+                term_printf("%s = %s  (%s)", k2, eq + 1, ok ? "written" : "failed");
+            }
+            else if (reg_get(key, val, sizeof val))
+                term_printf("%s = %s", arg, val);
+            else
+                term_printf("%s: not found", arg);
+        }
+    }
+    else if (strcmp(cmd, "plugins") == 0)
+    {
+        term_printf("installed plugins: %d", program_installed_plugins());
+        term_printf("components: %d   registry: %d", program_components(), reg_count());
+    }
+    else if (strcmp(cmd, "update") == 0)
+    {
+        char msg[96];
+        program_check_update(msg, sizeof msg);
+        term_printf("%s", msg);
+    }
     else
         term_printf("unknown command: %s", cmd);
 }
@@ -411,7 +486,27 @@ static void settings_draw(Window *w)
     text_right(s, font_get(13), (Rect){x, y + 100, cw - 24, 20}, P.text3, pct);
 
     y += 206;
-    text(s, font_get(13), x + 8, y, P.text3, "Infinity OS 26P1  -  all settings apply immediately");
+    ui_card((Rect){x - 8, y - 8, cw + 16, 150});
+    text(s, font_get(15), x + 8, y + 4, P.text, "系统");
+    char sysinfo[128];
+    snprintf(sysinfo, sizeof sysinfo, "版本 %s  ·  组件 %d  ·  注册表 %d 项  ·  插件 %d",
+             program_version(), program_components(), reg_count(), program_installed_plugins());
+    text(s, font_get(13), x + 8, y + 28, P.text3, sysinfo);
+    Rect updbtn = {x + 8, y + 56, 132, 34};
+    if (ui_button(updbtn, "检查更新", false))
+    {
+        char msg[96];
+        program_check_update(msg, sizeof msg);
+        snprintf(g_update_msg, sizeof g_update_msg, "%s", msg);
+        g_update_until = (double)timer_ticks() + 5000.0;
+    }
+    if (g_update_msg[0] && (double)timer_ticks() < g_update_until)
+        text(s, font_get(13), x + 156, y + 66, P.ok, g_update_msg);
+    else
+        text(s, font_get(13), x + 156, y + 66, P.text3, "离线检查，读取本机实验版本号");
+
+    y += 160;
+    text(s, font_get(13), x + 8, y, P.text3, "Infinity OS " INFINITY_VERSION_FULL "  -  all settings apply immediately");
 }
 
 // ------------------------------------------------------------------ monitor
@@ -457,7 +552,7 @@ static void about_draw(Window *w)
     text_center(s, font_get(27), logo, RGB(255, 255, 255), "\xE2\x88\x9E");
 
     text_center(s, font_get(27), (Rect){0, top + 108, s->w, 40}, P.text, "Infinity OS");
-    text_center(s, font_get(13), (Rect){0, top + 146, s->w, 20}, P.text3, "26P1  -  build from scratch");
+    text_center(s, font_get(13), (Rect){0, top + 146, s->w, 20}, P.text3, INFINITY_VERSION_FULL "  -  build from scratch");
 
     BootInfo *bi = boot_info();
     char buf[96];
@@ -627,11 +722,64 @@ static void calc_draw(Window *w)
     }
 }
 
+// -------------------------------------------------------------------- store
+static void store_draw(Window *w)
+{
+    Surface *s = w->buf;
+    i32 top = WM_HEADER;
+    i32 x = 20;
+    i32 y = top + 16;
+    i32 cw = s->w - 40;
+
+    ui_card((Rect){x - 8, y - 8, cw + 16, 74});
+    text(s, font_get(15), x + 6, y + 4, P.text, "插件商店");
+    text(s, font_get(13), x + 6, y + 26, P.text3,
+         "目录来自 github.com/zssx-2026/infinity-store-awesome");
+    char buf[64];
+    snprintf(buf, sizeof buf, "已安装 %d 个插件", program_installed_plugins());
+    text_right(s, font_get(13), (Rect){x, y + 26, cw - 6, 20}, P.text2, buf);
+
+    y += 84;
+    int n = store_count();
+    for (int i = 0; i < n; i++)
+    {
+        StoreItem it;
+        if (!store_item(i, &it))
+            continue;
+        Rect card = {x - 8, y - 8, cw + 16, 66};
+        ui_card(card);
+        text(s, font_get(15), x + 6, y + 2, P.text, it.name);
+        text(s, font_get(13), x + 6, y + 24, P.text3, it.desc);
+        char meta[64];
+        snprintf(meta, sizeof meta, "%s  ·  v%s", it.id, it.version);
+        text(s, font_get(13), x + 6, y + 42, P.text3, meta);
+
+        Rect btn = {card.x + card.w - 108, card.y + 18, 92, 32};
+        if (it.installed)
+            text_right(s, font_get(13), (Rect){x, y + 20, cw - 12, 20}, P.ok, "已安装");
+        else if (ui_button(btn, "安装", true))
+        {
+            if (store_install(it.id))
+            {
+                snprintf(g_update_msg, sizeof g_update_msg, "%s 已安装", it.name);
+                g_update_until = (double)timer_ticks() + 3000.0;
+            }
+        }
+        y += 74;
+    }
+
+    if (g_update_msg[0] && (double)timer_ticks() < g_update_until)
+        text(s, font_get(13), x, s->h - 30, P.ok, g_update_msg);
+    else
+        text(s, font_get(13), x, s->h - 30, P.text3,
+             "插件会写入 A:/Infinity/System/Program/plugins 并登记注册表");
+}
+
 // ------------------------------------------------------------------ launcher
-static void (*const k_draws[])(Window *) = {files_draw, terminal_draw, settings_draw, editor_draw,
-                                            monitor_draw, calc_draw, about_draw};
-static const i32 k_sizes[][2] = {{760, 520}, {720, 460}, {820, 600}, {700, 520},
-                                 {560, 420}, {330, 470}, {540, 470}};
+static void (*const k_draws[])(Window *) = {files_draw,   terminal_draw, settings_draw, editor_draw,
+                                            monitor_draw, calc_draw,     about_draw,    store_draw};
+static const i32 k_sizes[][2] = {{760, 520}, {720, 460}, {820, 700}, {700, 520},
+                                 {560, 420}, {330, 470}, {540, 470}, {640, 520}};
 
 int shell_launch(int app) { return 0; }
 

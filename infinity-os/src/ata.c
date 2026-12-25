@@ -1,5 +1,6 @@
 #include "kernel.h"
 #include "ata.h"
+#include "nvme.h"
 
 int ahci_init(void);
 bool ahci_present(void);
@@ -9,6 +10,7 @@ int ahci_write(u32 lba, u32 count, const void *buf);
 void ahci_flush(void);
 
 static bool g_use_ahci;
+static bool g_use_nvme;
 
 static u16 g_base, g_ctrl;      // device currently selected
 static u8 g_dev;
@@ -120,6 +122,14 @@ static int probe(u16 base, u16 ctrl, u8 dev)
 
 int ata_init(void)
 {
+    if (nvme_init() == 0)
+    {
+        g_use_nvme = true;
+        g_ata_ok = true;
+        g_ata_sectors = nvme_capacity();
+        klog("[ata] nvme %u sectors\n", g_ata_sectors);
+        return 2;
+    }
     if (ahci_init() == 0)
     {
         g_use_ahci = true;
@@ -261,14 +271,27 @@ static int ata_io(bool write, u32 lba, u32 count, void *buf)
     return 0;
 }
 
+const char *ata_kind(void)
+{
+    if (g_use_nvme)
+        return "NVMe";
+    if (g_use_ahci)
+        return "AHCI";
+    return "ATA";
+}
+
 int ata_read(u32 lba, u32 count, void *buf)
 {
+    if (g_use_nvme)
+        return nvme_read(lba, count, buf);
     if (g_use_ahci)
         return ahci_read(lba, count, buf);
     return ata_io(false, lba, count, buf);
 }
 int ata_write(u32 lba, u32 count, const void *buf)
 {
+    if (g_use_nvme)
+        return nvme_write(lba, count, buf);
     if (g_use_ahci)
         return ahci_write(lba, count, buf);
     return ata_io(true, lba, count, (void *)buf);
@@ -276,6 +299,11 @@ int ata_write(u32 lba, u32 count, const void *buf)
 
 void ata_flush(void)
 {
+    if (g_use_nvme)
+    {
+        nvme_flush();
+        return;
+    }
     if (g_use_ahci)
     {
         ahci_flush();

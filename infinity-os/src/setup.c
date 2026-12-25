@@ -6,6 +6,10 @@
 #include "theme.h"
 #include "fs.h"
 #include "disk.h"
+#include "ata.h"
+#include "program.h"
+#include "version.h"
+#include "reg.h"
 #include "payload.h"
 #include "shell.h"
 #include "wm.h"
@@ -33,7 +37,8 @@ static char g_typed[40];
 static char g_recovery[4][28];
 static int g_region;
 static bool g_use24h = true;
-static bool g_encrypt;
+static bool g_encrypt = true; // new installs encrypt user data by default
+static bool g_enter_latch;
 static u32 g_part_gb = 16;
 static bool g_comp[4] = {true, true, true, true};
 static int g_net;
@@ -54,6 +59,10 @@ static void make_hash(const char *user, const char *pass)
         h ^= (u8)*p;
         h *= 16777619u;
     }
+    // must match oauth's digest(), or sign-in can never succeed
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
     snprintf(g_hash, sizeof g_hash, "%08x", h);
 }
 
@@ -73,6 +82,77 @@ static void gen_recovery(void)
         }
         g_recovery[r][k] = 0;
     }
+}
+
+static void write_key_file(const char *name, const char *text)
+{
+    FsNode *d = fs_resolve("/System/Keys");
+    if (!d)
+        d = fs_create(fs_resolve("/System"), "Keys", true);
+    if (!d)
+        return;
+    FsNode *f = fs_lookup(d, name);
+    if (!f)
+        f = fs_create(d, name, false);
+    if (f)
+        fs_write(f, text, (u32)strlen(text));
+}
+
+// The component and driver switches in the OOBE are not decoration: each one
+// leaves a package file plus a registry entry on the system partition.
+static void install_choices(void)
+{
+    program_seed();
+    const char *cid[4] = {"explorer", "terminal", "media", "drivers"};
+    const char *cname[4] = {"文件资源管理器", "终端与应用平台", "多媒体组件", "通用驱动包"};
+    char buf[96];
+    for (int i = 0; i < 4; i++)
+    {
+        if (!g_comp[i])
+            continue;
+        snprintf(buf, sizeof buf, "name=%s\nversion=%s\n", cname[i], INFINITY_VERSION_FULL);
+        FsNode *d = fs_resolve("/Infinity/System/Program/components");
+        if (!d)
+            d = fs_create(fs_resolve("/Infinity/System"), "components", true);
+        if (!d)
+            continue;
+        char fn[48];
+        snprintf(fn, sizeof fn, "%s.pkg", cid[i]);
+        FsNode *f = fs_lookup(d, fn);
+        if (!f)
+            f = fs_create(d, fn, false);
+        if (f)
+            fs_write(f, buf, (u32)strlen(buf));
+        char key[64];
+        snprintf(key, sizeof key, "System/Components/%s", cid[i]);
+        reg_put(key, "installed");
+    }
+    if (g_drv)
+    {
+        const char *drv[3] = {"storage", "input", "display"};
+        for (int i = 0; i < 3; i++)
+        {
+            char key[64];
+            snprintf(key, sizeof key, "System/Drivers/%s", drv[i]);
+            reg_put(key, "installed");
+        }
+    }
+    if (g_encrypt)
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            char fn[32];
+            snprintf(fn, sizeof fn, "recovery-%d.key", i + 1);
+            write_key_file(fn, g_recovery[i]);
+        }
+        reg_put("System/Security/RecoveryKeys", "4");
+    }
+    reg_put("System/Account/User", g_username);
+    reg_put("System/Account/Provider", "Infinity OAuth");
+    char reg_n[16];
+    snprintf(reg_n, sizeof reg_n, "%d", reg_count());
+    klog("[oobe] components=%d drivers=%d registry=%s\n",
+         (int)g_comp[0] + g_comp[1] + g_comp[2] + g_comp[3], (int)g_drv, reg_n);
 }
 
 static void save_config(void)
@@ -358,21 +438,68 @@ static void oobe_body(Surface *b, Rect panel)
         }
         break;
     case 6:
+    {
+        // The account page routes typing itself instead of relying on the UI
+        // focus system: widgets allocate their own ids and were stealing focus
+        // mid-typing, which silently sent every keystroke to the first field.
+        static int field;
+        char *bufs[3] = {g_username, g_pass, g_pass2};
+        i32 caps[3] = {(i32)sizeof g_username, (i32)sizeof g_pass, (i32)sizeof g_pass2};
+
+        if (g_key_pending == KEY_TAB)
+            field = (field + 1) % 3;
+        // Enter walks through the fields and only validates on the last one, so
+        // the page never depends on Tab reaching the guest
+        if (g_enter_latch && field < 2)
+        {
+            field++;
+            g_enter_latch = false;
+            g_key_pending = 0;
+            g_enter_count = 0;
+        }
+        // clicking a field selects it, so switching never depends on Tab
+        {
+            Rect r0 = {x, y + 80, 420, 44}, r1 = {x, y + 156, 420, 44}, r2 = {x, y + 232, 420, 44};
+            i32 mx = wm_mouse_x - panel.x - 0, my = wm_mouse_y;
+            (void)mx;
+            if (U.clicked)
+            {
+                if (rect_has(r0, wm_mouse_x, my))
+                    field = 0;
+                else if (rect_has(r1, wm_mouse_x, my))
+                    field = 1;
+                else if (rect_has(r2, wm_mouse_x, my))
+                    field = 2;
+            }
+        }
+        char *cur = bufs[field];
+        i32 cap = caps[field];
+        i32 len = (i32)strlen(cur);
+        if (U.text && *U.text)
+        {
+            for (const char *p = U.text; *p && len < cap - 1; p++)
+                cur[len++] = *p;
+            cur[len] = 0;
+        }
+        if (g_key_pending == KEY_BACKSPACE && len > 0)
+        {
+            cur[len - 1] = 0;
+            len--;
+        }
+
+
         text(b, font_get(15), x, y, P.text, "创建账户");
         text(b, font_get(13), x, y + 24, P.text3, "这是本机的管理员账户");
         text(b, font_get(13), x + 2, y + 60, P.text3, "用户名");
-        ui_textfield_ex((Rect){x, y + 80, 420, 44}, g_username, sizeof g_username, false, "user", 1001);
+        ui_textfield_ex((Rect){x, y + 80, 420, 44}, g_username, sizeof g_username, false, "user", 9001);
         text(b, font_get(13), x + 2, y + 136, P.text3, "密码");
-        ui_textfield_ex((Rect){x, y + 156, 420, 44}, g_pass, sizeof g_pass, true, "至少 4 个字符", 1002);
+        ui_textfield_ex((Rect){x, y + 156, 420, 44}, g_pass, sizeof g_pass, true, "至少 4 个字符", 9002);
         text(b, font_get(13), x + 2, y + 212, P.text3, "确认密码");
-        ui_textfield_ex((Rect){x, y + 232, 420, 44}, g_pass2, sizeof g_pass2, true, "再输入一次", 1003);
+        ui_textfield_ex((Rect){x, y + 232, 420, 44}, g_pass2, sizeof g_pass2, true, "再输入一次", 9003);
         if (g_error[0])
             text(b, font_get(13), x, y + 292, P.bad, g_error);
-        if (g_key_pending == KEY_TAB)
-        {
-            i32 cur = ui_focused();
-            ui_focus(cur == 1001 ? 1002 : cur == 1002 ? 1003 : 1001);
-        }
+        break;
+    }
         break;
     case 7:
         text(b, font_get(15), x, y, P.text, "确认并开始初始化");
@@ -404,42 +531,86 @@ static void oobe_body(Surface *b, Rect panel)
     }
 }
 
+// Windows 11 lock screen: bloom wallpaper, big clock and date, the account
+// centred with a PIN box under it, power glyph bottom right.
 static void draw_login(Surface *b)
 {
-    i32 cx = MAX(320, b->w - 470);
-    if (!g_dark)
-        theme_apply(0);
-    for (int y = 0; y < b->h; y++)
-        gfx_fill(b, (Rect){0, y, b->w, 1}, gfx_lerp(P.bg, P.bg2, (double)y / (double)b->h));
-    gfx_circle(b, cx, b->h / 2 - 120, 220, (P.accent & 0xFFFFFF) | 0x33000000u);
+    i32 cx = b->w / 2;
+    for (i32 y = 0; y < b->h; y++)
+    {
+        double t = (double)y / (double)b->h;
+        u32 top = gfx_lerp(RGB(232, 241, 252), RGB(206, 224, 245), t * 0.4);
+        u32 bot = gfx_lerp(RGB(206, 224, 245), RGB(178, 205, 236), t);
+        gfx_fill(b, (Rect){0, y, b->w, 1}, gfx_lerp(top, bot, t));
+    }
+    // soft bloom petals, the signature of the Windows 11 light wallpaper
+    i32 bx = cx, by = b->h / 2 - 40;
+    for (int i = 4; i >= 1; i--)
+    {
+        i32 r = 150 + i * 78;
+        gfx_circle(b, bx - i * 26, by + i * 8, r, RGB(255, 255, 255) & 0x00FFFFFFu | 0x22000000u);
+        gfx_circle(b, bx + i * 30, by - i * 10, r - 40, RGB(255, 255, 255) & 0x00FFFFFFu | 0x1A000000u);
+    }
 
     int yy, mo, dd, hh, mm, ss;
     rtc_read(&yy, &mo, &dd, &hh, &mm, &ss, NULL);
     char clk[32];
     snprintf(clk, sizeof clk, "%02d:%02d", hh, mm);
-    char dt[48];
-    snprintf(dt, sizeof dt, "%04d-%02d-%02d", yy, mo, dd);
-    text_center(b, font_get(27), (Rect){0, b->h / 2 - 190, b->w, 44}, P.text, clk);
-    text_center(b, font_get(13), (Rect){0, b->h / 2 - 140, b->w, 20}, P.text3, dt);
+    char dt[64];
+    snprintf(dt, sizeof dt, "%04d/%02d/%02d", yy, mo, dd);
+    text_center(b, font_get(27), (Rect){0, 92, b->w, 52}, RGB(28, 40, 58), clk);
+    text_center(b, font_get(15), (Rect){0, 146, b->w, 24}, RGB(70, 86, 108), dt);
 
-    Rect avatar = {cx - 32, b->h / 2 - 92, 64, 64};
-    gfx_round(b, avatar, 20, P.accent);
-    text_center(b, font_get(19), avatar, RGB(255, 255, 255), g_username[0] ? g_username : "U");
+    Rect avatar = {cx - 44, b->h / 2 - 96, 88, 88};
+    gfx_circle(b, cx, b->h / 2 - 52, 44, P.accent);
+    text_center(b, font_get(27), avatar, RGB(255, 255, 255), g_username[0] ? g_username : "U");
 
-    text_center(b, font_get(15), (Rect){0, b->h / 2 - 20, b->w, 20}, P.text, g_username);
-    Rect field = {cx - 150, b->h / 2 + 16, 300, 44};
+    text_center(b, font_get(19), (Rect){0, b->h / 2 + 44, b->w, 26}, RGB(24, 32, 44), g_username);
+
+    Rect field = {cx - 170, b->h / 2 + 86, 300, 38};
     if (ui_focused() < 2001)
         ui_focus(2001);
-    ui_textfield_ex(field, g_typed, sizeof g_typed, true, "Infinity 账户密码", 2001);
-    if (g_error[0])
-        text_center(b, font_get(13), (Rect){0, b->h / 2 + 82, b->w, 20}, P.bad, g_error);
-    Rect go = {cx - 90, b->h / 2 + 96, 180, 42};
+    ui_textfield_ex(field, g_typed, sizeof g_typed, true, "PIN", 2001);
+
+    Rect go = {field.x + field.w + 10, field.y, 38, 38};
     bool enter = (g_key_pending == KEY_ENTER || g_enter_count > 0);
-    if (ui_button(go, "登录", true) || enter)
+    bool go_hot = rect_has(go, wm_mouse_x, wm_mouse_y);
+    gfx_round(b, go, 6, go_hot ? (P.accent & 0xFFFFFFu) | 0xFF000000u
+                               : (RGB(255, 255, 255) & 0x00FFFFFFu) | 0xB0000000u);
+    for (i32 i = 0; i < 9; i++)
+        gfx_fill(b, (Rect){go.x + 14 + i, go.y + 19 - i, 1, 1}, go_hot ? 0xFFFFFFFFu : P.text2);
+
+    if (g_error[0])
+        text_center(b, font_get(13), (Rect){0, field.y + 52, b->w, 20}, P.bad, g_error);
+
+    // power glyph bottom right, like the lock screen controls
+    Rect pw = {b->w - 56, b->h - 56, 36, 36};
+    gfx_circle(b, pw.x + 18, pw.y + 18, 16, (RGB(255, 255, 255) & 0x00FFFFFFu) | 0x33000000u);
+    gfx_fill(b, (Rect){pw.x + 17, pw.y + 9, 2, 9}, RGB(70, 86, 108));
+    gfx_fill(b, (Rect){pw.x + 12, pw.y + 14, 12, 2}, RGB(70, 86, 108));
+
+    if (ui_button(go, "", true) || enter)
     {
         OAuthSession sess;
-        if (oauth_sign_in(g_username, g_typed, &sess) == 0 && oauth_session_valid())
+        bool recovery_ok = false;
+        if (ifs_encrypted() && !ifs_encryption_ready() && g_typed[0] &&
+            strchr(g_typed, '-'))
+            recovery_ok = ifs_arm_recovery(g_typed);
+        if (recovery_ok)
         {
+            klog("[ifs] recovery code accepted, volume unlocked\n");
+            ifs_mount();
+            g_error[0] = 0;
+            g_state = SS_DESKTOP;
+            g_typed[0] = 0;
+            shell_toast("恢复密钥已解锁磁盘");
+        }
+        else if (oauth_sign_in(g_username, g_typed, &sess) == 0 && oauth_session_valid())
+        {
+            if (ifs_encrypted() && !ifs_arm(g_typed))
+                klog("[ifs] wrong password for encrypted volume\n");
+            else if (ifs_encryption_ready())
+                ifs_mount();
             oauth_save();
             g_error[0] = 0;
             g_state = SS_DESKTOP;
@@ -449,6 +620,7 @@ static void draw_login(Surface *b)
         else
         {
             snprintf(g_error, sizeof g_error, "%s", oauth_last_error());
+            klog("[login] rejected: %s\n", g_error);
             g_typed[0] = 0;
         }
     }
@@ -456,11 +628,15 @@ static void draw_login(Surface *b)
 
 void setup_frame(Surface *b)
 {
+    if (g_key_pending == KEY_ENTER || g_enter_count > 0)
+        g_enter_latch = true;
     ui_begin(b, wm_mouse_x, wm_mouse_y, wm_mouse_down, g_click_pending, g_key_pending,
              g_text_pending, 0, input_mods());
 
     if (g_state == SS_LOGIN)
     {
+        if (ui_focused() < 2001)
+            ui_focus(2001);
         draw_login(b);
         ui_end();
         return;
@@ -486,12 +662,15 @@ void setup_frame(Surface *b)
              g_disk.ok ? "本地磁盘 0  (A:)" : "未检测到磁盘");
         char info[128];
         if (g_disk.ok)
-            snprintf(info, sizeof info, "%u GB   ATA/ATAPI   GPT", g_disk.sectors / 2097152);
+            snprintf(info, sizeof info, "%u GB   %s   GPT", g_disk.sectors / 2097152, ata_kind());
         else
             snprintf(info, sizeof info, "请在虚拟机里挂载一块至少 8 GB 的硬盘");
         text(b, font_get(13), card.x + 22, card.y + 48, P.text2, info);
-        snprintf(info, sizeof info, "分区大小 %u GB（最小 8 GB，最大 %u GB）", g_part_gb,
-                 g_disk.ok ? g_disk.sectors / 2048 : 0);
+        if (g_disk.ok)
+            snprintf(info, sizeof info, "分区大小 %u GB（最小 8 GB，最大 %u GB）", g_part_gb,
+                     g_disk.sectors / 2097152);
+        else
+            snprintf(info, sizeof info, "分区大小 %u GB（最小 8 GB）", g_part_gb);
         text(b, font_get(13), card.x + 22, card.y + 74, P.text3, info);
 
         Rect minus = {card.x + card.w - 230, card.y + 84, 44, 40};
@@ -647,6 +826,13 @@ void setup_frame(Surface *b)
                     make_hash(g_username, g_pass);
                     oauth_bind(g_username, g_hash);
                     gen_recovery();
+                    install_choices();
+                    if (g_encrypt && ifs_enable_encryption(g_pass))
+                    {
+                        const char *codes[4] = {g_recovery[0], g_recovery[1], g_recovery[2],
+                                                g_recovery[3]};
+                        ifs_set_recovery(codes);
+                    }
                     g_step = 7;
                     g_error[0] = 0;
                 }

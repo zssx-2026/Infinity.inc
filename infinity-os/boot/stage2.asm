@@ -325,8 +325,8 @@ putc1:
     ret
 
 mnu_title: db 13, 10, "  Infinity Boot", 13, 10, 0
-mnu_item1: db "  > Infinity OS 26P1 (A:)", 0
-mnu_item2: db "    Infinity OS 26P1 (safe mode)", 0
+mnu_item1: db "  > Infinity OS 26.01p1 (A:)", 0
+mnu_item2: db "    Infinity OS 26.01p1 (safe mode)", 0
 mnu_item3: db "    Boot from optical disc", 0
 mnu_hint:  db 13, 10, "  starting in 30s, press Enter to boot now", 13, 10, 0
 msec:      db 30

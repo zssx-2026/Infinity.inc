@@ -1,4 +1,6 @@
 #include "disk.h"
+#include "crypto.h"
+#include "sys.h"
 #include "ata.h"
 #include "fs.h"
 #include "kernel.h"
@@ -23,7 +25,11 @@ typedef struct
     u32 root_inode;
     u32 used_blocks;
     u32 flags;
-    u8 pad[512 - 8 - 9 * 4];
+    u8 salt[16];
+    u8 keycheck[32];
+    u8 recovery_nonce[4][CRYPTO_NONCE];
+    u8 recovery_wrapped[4][32];
+    u8 pad[512 - 8 - 9 * 4 - 48 - 4 * 12 - 4 * 32];
 } __attribute__((packed)) IfsSuper;
 
 typedef struct
@@ -34,8 +40,10 @@ typedef struct
     u32 size;
     u32 blocks[IFS_DIRECT];
     u32 parent;
-    char name[24];
-    u8 tail[96 - (4 + 4 + 4 + IFS_DIRECT * 4 + 4 + 24)];
+    // registry keys become file names (dots for slashes) and a 23-byte name
+    // cut them off: "System.Privacy.CrashReports" came back as a different key
+    char name[32];
+    u8 tail[96 - (4 + 4 + 4 + IFS_DIRECT * 4 + 4 + 32)];
 } __attribute__((packed)) IfsInode;
 
 typedef struct
@@ -46,6 +54,145 @@ typedef struct
 } IfsState;
 
 static IfsState g_ifs;
+
+// ---- volume encryption ---------------------------------------------------
+// User data blocks are sealed with ChaCha20 under a password-derived key. The
+// salt and a key verifier live in the superblock, so a wrong password fails
+// closed instead of returning garbage.
+#define IFS_FLAG_ENCRYPTED 1u
+static u8 g_key[32];
+static bool g_armed;
+
+bool ifs_encrypted(void)
+{
+    u8 sb[512];
+    if (!g_ifs.part_lba || ata_read(g_ifs.part_lba, 1, sb) < 0)
+        return false;
+    IfsSuper *sp = (IfsSuper *)sb;
+    return memcmp(sp->magic, IFS_MAGIC, 8) == 0 && (sp->flags & IFS_FLAG_ENCRYPTED) != 0;
+}
+
+bool ifs_encryption_ready(void) { return g_armed; }
+
+// Called once the account password is known (login or OOBE completion).
+bool ifs_arm(const char *password)
+{
+    u8 sb[512];
+    if (!g_ifs.part_lba || ata_read(g_ifs.part_lba, 1, sb) < 0)
+        return false;
+    IfsSuper *sp = (IfsSuper *)sb;
+    if (!(sp->flags & IFS_FLAG_ENCRYPTED))
+    {
+        g_armed = true;
+        return true;
+    }
+    u8 key[32], check[32];
+    crypto_derive_key(password, sp->salt, key);
+    hmac_sha256(key, 32, "infinity-ifs-v2", 15, check);
+    if (memcmp(check, sp->keycheck, 32) != 0)
+        return false;
+    for (int i = 0; i < 32; i++)
+        g_key[i] = key[i];
+    g_armed = true;
+    klog("[ifs] volume unlocked\n");
+    return true;
+}
+
+bool ifs_set_recovery(const char *codes[4])
+{
+    u8 sb[512];
+    if (!g_ifs.part_lba || ata_read(g_ifs.part_lba, 1, sb) < 0)
+        return false;
+    IfsSuper *sp = (IfsSuper *)sb;
+    if (!(sp->flags & IFS_FLAG_ENCRYPTED) || !g_armed)
+        return false;
+    for (int r = 0; r < 4; r++)
+    {
+        if (!codes[r] || !codes[r][0])
+            continue;
+        u8 rk[32];
+        crypto_derive_key(codes[r], sp->salt, rk);
+        crypto_seal(rk, sp->recovery_nonce[r], g_key, 32, sp->recovery_wrapped[r]);
+    }
+    if (ata_write(g_ifs.part_lba, 1, sb) < 0)
+        return false;
+    ata_flush();
+    klog("[ifs] recovery keys wrapped\n");
+    return true;
+}
+
+bool ifs_arm_recovery(const char *code)
+{
+    u8 sb[512];
+    if (!code || !code[0] || !g_ifs.part_lba || ata_read(g_ifs.part_lba, 1, sb) < 0)
+        return false;
+    IfsSuper *sp = (IfsSuper *)sb;
+    if (!(sp->flags & IFS_FLAG_ENCRYPTED))
+        return false;
+    for (int r = 0; r < 4; r++)
+    {
+        if (!sp->recovery_wrapped[r][0])
+            continue;
+        u8 rk[32], plain[32], check[32];
+        crypto_derive_key(code, sp->salt, rk);
+        crypto_open(rk, sp->recovery_nonce[r], sp->recovery_wrapped[r], 32, plain);
+        hmac_sha256(plain, 32, "infinity-ifs-v2", 15, check);
+        if (memcmp(check, sp->keycheck, 32) == 0)
+        {
+            for (int i = 0; i < 32; i++)
+                g_key[i] = plain[i];
+            g_armed = true;
+            klog("[ifs] unlocked with recovery key %d\n", r + 1);
+            return true;
+        }
+    }
+    return false;
+}
+
+// Turn encryption on for this volume; the verifier is written once the caller
+// supplies the password that keys it.
+bool ifs_enable_encryption(const char *password)
+{
+    u8 sb[512];
+    if (!g_ifs.part_lba || ata_read(g_ifs.part_lba, 1, sb) < 0)
+        return false;
+    IfsSuper *sp = (IfsSuper *)sb;
+    int yy, mo, dd, hh, mi, ss;
+    rtc_read(&yy, &mo, &dd, &hh, &mi, &ss, NULL);
+    u64 seed = rdtsc() ^ ((u64)yy << 40) ^ ((u64)hh << 32) ^ ((u64)mi << 24) ^ (u64)ss;
+    for (int i = 0; i < 16; i++)
+    {
+        seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+        sp->salt[i] = (u8)(seed >> 33);
+    }
+    crypto_derive_key(password, sp->salt, g_key);
+    hmac_sha256(g_key, 32, "infinity-ifs-v2", 15, sp->keycheck);
+    sp->flags |= IFS_FLAG_ENCRYPTED;
+    sp->version = 2;
+    g_armed = true;
+    for (int r = 0; r < 4; r++)
+    {
+        for (int i = 0; i < CRYPTO_NONCE; i++)
+            sp->recovery_nonce[r][i] = (u8)(seed >> (8 * (i + 3)));
+        // recovery_wrapped is filled by ifs_set_recovery() once the codes exist
+        sp->recovery_wrapped[r][0] = 0;
+    }
+    if (ata_write(g_ifs.part_lba, 1, sb) < 0)
+        return false;
+    ata_flush();
+    klog("[ifs] volume encryption enabled\n");
+    return true;
+}
+
+static void block_nonce(u32 index, u8 nonce[CRYPTO_NONCE])
+{
+    for (int i = 0; i < CRYPTO_NONCE; i++)
+        nonce[i] = 0;
+    nonce[0] = (u8)(index);
+    nonce[1] = (u8)(index >> 8);
+    nonce[2] = (u8)(index >> 16);
+    nonce[3] = (u8)(index >> 24);
+}
 
 static u32 crc32(const void *data, usize len)
 {
@@ -345,6 +492,15 @@ int ifs_format(u32 part_lba, u32 part_sectors)
     return ata_write(part_lba, 1, sb);
 }
 
+static bool seal_exempt(FsNode *n)
+{
+    // the system volume has to stay readable before the password is entered,
+    // so configuration and version files are left in the clear
+    char path[160];
+    fs_path(n, path, sizeof path);
+    return str_starts(path, "/System");
+}
+
 static FsNode *g_list[IFS_INODES];
 static int g_list_n;
 
@@ -393,11 +549,20 @@ int ifs_save_tree(void)
             u32 remain = n->size, off = 0;
             for (int b = 0; b < IFS_DIRECT && remain; b++)
             {
-                in->blocks[b] = block;
+                // the inode must point at the block the data lands in: the
+                // write cursor keeps growing across saves, so a counter that
+                // restarts at zero would alias older blocks
+                in->blocks[b] = g_ifs.next_block;
                 u32 chunk = MIN(remain, (u32)IFS_BLOCK_BYTES);
                 u8 buf[IFS_BLOCK_BYTES];
                 memset(buf, 0, sizeof buf);
                 memcpy(buf, n->data + off, chunk);
+                if (g_armed && !seal_exempt(n))
+                {
+                    u8 nonce[CRYPTO_NONCE];
+                    block_nonce(in->blocks[b], nonce);
+                    crypto_seal(g_key, nonce, buf, IFS_BLOCK_BYTES, buf);
+                }
                 if (ata_write(g_ifs.part_lba + 1 + IFS_INODE_SECTORS +
                                   g_ifs.next_block * IFS_BLOCK_SECTORS,
                               IFS_BLOCK_SECTORS, buf) < 0)
@@ -417,7 +582,12 @@ int ifs_save_tree(void)
             return -1;
     }
 
+    // keep the volume's encryption header intact across saves: the salt and
+    // verifier must survive every write or a wrong password would be accepted
     u8 sb[512];
+    u8 prev[512];
+    bool have_prev = ata_read(g_ifs.part_lba, 1, prev) == 0 &&
+                     memcmp(prev, IFS_MAGIC, 8) == 0;
     memset(sb, 0, sizeof sb);
     IfsSuper *sp = (IfsSuper *)sb;
     memcpy(sp->magic, IFS_MAGIC, 8);
@@ -427,6 +597,19 @@ int ifs_save_tree(void)
     sp->inode_count = IFS_INODES;
     sp->data_start = 1 + IFS_INODE_SECTORS;
     sp->used_blocks = g_ifs.next_block;
+    if (have_prev)
+    {
+        IfsSuper *old = (IfsSuper *)prev;
+        if (old->flags & IFS_FLAG_ENCRYPTED)
+        {
+            sp->flags = old->flags;
+            sp->version = 2;
+            for (int i = 0; i < 16; i++)
+                sp->salt[i] = old->salt[i];
+            for (int i = 0; i < 32; i++)
+                sp->keycheck[i] = old->keycheck[i];
+        }
+    }
     if (ata_write(g_ifs.part_lba, 1, sb) < 0)
         return -1;
     ata_flush();
@@ -483,6 +666,15 @@ int ifs_mount(void)
                                  in->blocks[b] * IFS_BLOCK_SECTORS,
                              IFS_BLOCK_SECTORS, buf) < 0)
                     break;
+                char npath[160];
+                fs_path(n, npath, sizeof npath);
+                if (g_armed && (sp->flags & IFS_FLAG_ENCRYPTED) && !str_starts(npath, "/System"))
+                {
+                    // blocks written after encryption was enabled are sealed
+                    u8 nonce[CRYPTO_NONCE];
+                    block_nonce(in->blocks[b], nonce);
+                    crypto_open(g_key, nonce, buf, IFS_BLOCK_BYTES, buf);
+                }
                 u32 chunk = MIN(remain, (u32)IFS_BLOCK_BYTES);
                 char tmp[IFS_BLOCK_BYTES + 1];
                 memcpy(tmp, buf, chunk);

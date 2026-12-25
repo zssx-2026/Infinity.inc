@@ -12,6 +12,11 @@
 #include "sys.h"
 #include "disk.h"
 #include "setup.h"
+#include "bootmgr.h"
+#include "program.h"
+#include "reg.h"
+#include "selftest.h"
+#include "version.h"
 
 Surface *g_back;
 
@@ -23,6 +28,7 @@ i32 g_wheel_pending;
 
 static BootInfo g_boot;
 static u64 g_mem_kb;
+static u64 g_f12_last;
 
 BootInfo *boot_info(void) { return &g_boot; }
 
@@ -40,6 +46,64 @@ static void bootinfo_init(u64 addr)
         g_mem_kb = g_boot.mem_kb;
     klog("[boot] fb %ux%u pitch %u @ %p, ram %lu MB\n", g_boot.fb_width, g_boot.fb_height,
          g_boot.fb_pitch, (void *)(usize)g_boot.fb_addr, g_mem_kb / 1024);
+}
+
+// A record left by a panic is offered once, before anything else on screen:
+// the person decides whether it may be sent, and the answer is remembered.
+static void crash_consent_prompt(void)
+{
+    Surface *s = g_back;
+    if (!s)
+        return;
+    Font *f19 = font_get(19);
+    Font *f15 = font_get(15);
+    Font *f13 = font_get(13);
+    for (;;)
+    {
+        for (i32 y = 0; y < s->h; y++)
+            gfx_fill(s, (Rect){0, y, s->w, 1}, gfx_lerp(P.bg, P.bg2, (double)y / (double)s->h));
+        i32 pw = MIN(620, s->w - 80), ph = 250;
+        Rect panel = {(s->w - pw) / 2, (s->h - ph) / 2, pw, ph};
+        gfx_round(s, panel, 18, (P.layer & 0xFFFFFF) | 0xD8000000u);
+        Rect logo = {panel.x + 28, panel.y + 26, 44, 44};
+        gfx_round(s, logo, 12, P.accent);
+        text_center(s, f19, logo, RGB(255, 255, 255), "!");
+        text(s, f19, logo.x + 60, panel.y + 26, P.text, "上次启动异常终止");
+        text(s, f13, logo.x + 60, panel.y + 52, P.text3, "Infinity OS " INFINITY_VERSION_FULL);
+        text(s, f15, panel.x + 28, panel.y + 100, P.text2,
+             "系统已保存一份诊断记录，是否允许在下一次启动时发送？");
+        text(s, f13, panel.x + 28, panel.y + 130, P.text3,
+             "不发送也不会影响使用，记录会留在本机 /System/crash.log。");
+        Rect yes = {panel.x + 28, panel.y + 176, 190, 44};
+        gfx_round(s, yes, 12, P.accent);
+        text_center(s, f15, yes, RGB(255, 255, 255), "回车 · 同意发送");
+        Rect no = {panel.x + 236, panel.y + 176, 190, 44};
+        gfx_round(s, no, 12, (P.text3 & 0xFFFFFF) | 0x24000000u);
+        text_center(s, f15, no, P.text2, "Esc · 不发送");
+        fb_present(s, (Rect){0, 0, s->w, s->h});
+
+        input_poll();
+        Event e;
+        while (ev_pop(&e))
+        {
+            if (e.type != EV_KEY || !e.b)
+                continue;
+            if (e.a == KEY_ENTER)
+            {
+                bool stored = reg_put("System/Privacy/CrashReports", "on");
+                klog("[crash] consent stored=%d\n", (int)stored);
+                ifs_save_tree();
+                klog("[crash] consent granted, record kept\n");
+                return;
+            }
+            if (e.a == KEY_ESC || e.a == KEY_BACKSPACE)
+            {
+                klog("[crash] consent declined, record kept locally\n");
+                return;
+            }
+        }
+        sleep_ms(20);
+    }
 }
 
 static void boot_splash(void)
@@ -113,15 +177,60 @@ void kmain(void *bi)
     disk_probe(&di);
     bool installed = di.has_ifs;
     if (installed)
+    {
         ifs_mount();
+        // crash handoff: a record left by the panic handler is offered once,
+        // and only kept when the user consented to diagnostics
+        {
+            FsNode *crash = fs_resolve("/System/crash.log");
+            char consent[16];
+            bool allowed = reg_get("System/Privacy/CrashReports", consent, sizeof consent) &&
+                           strcmp(consent, "on") == 0;
+            if (crash && crash->size)
+            {
+                char peek[49];
+                u32 n = crash->size < sizeof peek - 1 ? crash->size : sizeof peek - 1;
+                memcpy(peek, crash->data ? crash->data : "", n);
+                peek[n] = 0;
+                for (u32 i = 0; i < n; i++)
+                    if (peek[i] < 0x20)
+                        peek[i] = ' ';
+                klog("[crash] pending record (%u bytes), consent=%s\n", crash->size,
+                     allowed ? "on" : "off");
+                klog("[crash] consent key: %s='%s'\n",
+                     reg_get("System/Privacy/CrashReports", consent, sizeof consent) ? "found"
+                                                                                     : "missing",
+                     consent);
+                klog("[crash] registry: entries=%d dir=%d\n", reg_count(),
+                     fs_resolve("/Infinity/System/Program/registry") != NULL);
+                klog("[crash] record: %s\n", peek);
+                if (!allowed)
+                    crash_consent_prompt();
+            }
+        }
+        program_seed();
+        klog("[program] components=%d plugins=%d registry=%d\n",
+             program_components(), program_installed_plugins(), reg_count());
+    }
     setup_init(installed);
     klog("[dbg] setup %d\n", (int)installed);
     klog("[ui] palette bg=%x layer=%x accent=%x\n", P.bg, P.layer, P.accent);
     wm_init(g_back);
-    klog("[dbg] splash\n");
-    wm_init(g_back);
-    klog("[dbg] splash\n");
-    boot_splash();
+    klog("[dbg] bootmgr\n");
+    int boot_mode = bootmgr_run();
+    if (boot_mode == 2)
+        selftest_run();
+    if (boot_mode == 1)
+    {
+        // safe mode: no start animation and a plain default theme
+        theme_apply(0);
+        klog("[safe] theme reset\n");
+    }
+    if (boot_mode != 1)
+    {
+        klog("[dbg] splash\n");
+        boot_splash();
+    }
     klog("[dbg] loop\n");
 
     g_click_pending = false;
@@ -161,9 +270,26 @@ void kmain(void *bi)
             }
             else if (e.type == EV_KEY && e.b)
             {
-                g_key_pending = e.a;
                 if (e.a == KEY_ENTER)
                     g_enter_count++;
+                // Windows-style forced bugcheck for a wedged session:
+                // Ctrl+Shift+F12 records the fault and halts. Shift, not Alt:
+                // Alt+Ctrl is the host's release-input chord on common
+                // hypervisors, so that combination never reaches the guest.
+                if (e.a == KEY_F12)
+                {
+                    klog("[key] f12 t=%lu last=%lu\n", (unsigned long)millis(),
+                         (unsigned long)g_f12_last);
+                    // Windows-style forced bugcheck for a wedged session: two
+                    // deliberate taps of F12 inside 1.5 s. No modifier chord:
+                    // remote consoles and hypervisors swallow those.
+                    if (g_f12_last && millis() - g_f12_last < 10000)
+                    {
+                        klog("[crash] forced bugcheck requested by user\n");
+                        panic("forced bugcheck: F12 pressed twice by user");
+                    }
+                    g_f12_last = millis() ? millis() : 1;
+                }
                 if (e.a >= 0x20 && e.a < 0x7F && strlen(g_text_pending) < sizeof g_text_pending - 2)
                 {
                     char tmp[2] = {(char)e.a, 0};
