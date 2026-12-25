@@ -131,7 +131,11 @@ bool ifs_arm_recovery(const char *code)
         return false;
     for (int r = 0; r < 4; r++)
     {
-        if (!sp->recovery_wrapped[r][0])
+        bool blank = true;
+        for (int i = 0; i < 32; i++)
+            if (sp->recovery_wrapped[r][i])
+                blank = false;
+        if (blank)
             continue;
         u8 rk[32], plain[32], check[32];
         crypto_derive_key(code, sp->salt, rk);
@@ -608,6 +612,15 @@ int ifs_save_tree(void)
                 sp->salt[i] = old->salt[i];
             for (int i = 0; i < 32; i++)
                 sp->keycheck[i] = old->keycheck[i];
+            // the wrapped recovery keys live in the header too: dropping them
+            // here left every code unusable after the next save
+            for (int r = 0; r < 4; r++)
+            {
+                for (int i = 0; i < CRYPTO_NONCE; i++)
+                    sp->recovery_nonce[r][i] = old->recovery_nonce[r][i];
+                for (int i = 0; i < 32; i++)
+                    sp->recovery_wrapped[r][i] = old->recovery_wrapped[r][i];
+            }
         }
     }
     if (ata_write(g_ifs.part_lba, 1, sb) < 0)
