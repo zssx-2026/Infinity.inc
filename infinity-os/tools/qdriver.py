@@ -90,12 +90,12 @@ def launch(qemu_dir, disk, port, log, boot=None, iso=None):
             f.write(b"\0" * (528 * 1024))
     if os.path.exists(log):
         os.remove(log)
-    args = [qemu, "-machine", "q35", "-m", "1024", "-smp", "2",
+    args = [qemu, "-L", os.path.join(qemu_dir, "share"), "-machine", "q35", "-m", "1024", "-smp", "2",
             "-drive", "if=pflash,format=raw,readonly=on,file=" + fw.replace("\\", "/"),
             "-drive", "if=pflash,format=raw,file=" + varsf.replace("\\", "/"),
             "-drive", "file=" + disk.replace("\\", "/") + ",if=none,id=d0,format=qcow2",
             "-device", "nvme,drive=d0,serial=INFINITY",
-            "-vga", "std", "-serial", "file:" + log.replace("\\", "/"), "-display", "none",
+            "-nic", "none", "-vga", "none", "-device", "VGA,romfile=", "-serial", "file:" + log.replace("\\", "/"), "-display", "none",
             "-monitor", "telnet:127.0.0.1:%d,server,nowait" % port]
     if iso:
         args += ["-cdrom", iso.replace("\\", "/"), "-boot", "d"]
