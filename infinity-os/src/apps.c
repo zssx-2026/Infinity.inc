@@ -11,6 +11,7 @@
 #include "program.h"
 #include "version.h"
 #include "reg.h"
+#include "disk.h"
 
 bool g_animations = true;
 i32 g_wall_intensity = 70;
@@ -506,6 +507,19 @@ static void settings_draw(Window *w)
         text(s, font_get(13), x + 156, y + 66, P.text3, "离线检查，读取本机实验版本号");
 
     y += 160;
+    ui_card((Rect){x - 8, y - 8, cw + 16, 96});
+    text(s, font_get(15), x + 8, y + 4, P.text, "隐私");
+    char crash_val[16];
+    bool crash_on = reg_get("System/Privacy/CrashReports", crash_val, sizeof crash_val) &&
+                    strcmp(crash_val, "on") == 0;
+    if (ui_toggle(x + 8, y + 30, cw - 32, "发送错误报告",
+                  "异常终止后保留诊断记录，下次启动时询问", &crash_on))
+    {
+        reg_put("System/Privacy/CrashReports", crash_on ? "on" : "off");
+        ifs_save_tree();
+    }
+
+    y += 106;
     text(s, font_get(13), x + 8, y, P.text3, "Infinity OS " INFINITY_VERSION_FULL "  -  all settings apply immediately");
 }
 
@@ -778,7 +792,7 @@ static void store_draw(Window *w)
 // ------------------------------------------------------------------ launcher
 static void (*const k_draws[])(Window *) = {files_draw,   terminal_draw, settings_draw, editor_draw,
                                             monitor_draw, calc_draw,     about_draw,    store_draw};
-static const i32 k_sizes[][2] = {{760, 520}, {720, 460}, {820, 700}, {700, 520},
+static const i32 k_sizes[][2] = {{760, 520}, {720, 460}, {820, 850}, {700, 520},
                                  {560, 420}, {330, 470}, {540, 470}, {640, 520}};
 
 int shell_launch(int app) { return 0; }

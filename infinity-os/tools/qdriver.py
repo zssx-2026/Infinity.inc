@@ -17,6 +17,9 @@ SPECIAL = {"ret": "ret", "tab": "tab", "spc": "spc", "esc": "esc", "up": "up",
            "del": "delete"}
 
 
+STATE = {"mx": 640, "my": 512}
+
+
 class Mon:
     def __init__(self, port):
         self.s = socket.create_connection(("127.0.0.1", port), timeout=10)
@@ -57,6 +60,19 @@ def run_step(m, step):
                 m.cmd("sendkey shift-" + ch.lower(), 0.16)
             else:
                 m.cmd("sendkey " + {"-": "minus", ".": "dot", ",": "comma"}.get(ch, ch), 0.16)
+    elif kind == "click":
+        tx, _, ty = arg.partition(",")
+        tx, ty = int(tx), int(ty)
+        for _ in range(40):
+            dx = max(-40, min(40, tx - STATE["mx"]))
+            dy = max(-40, min(40, ty - STATE["my"]))
+            if dx == 0 and dy == 0:
+                break
+            m.cmd("mouse_move %d %d" % (dx, dy), 0.05)
+            STATE["mx"] += dx
+            STATE["my"] += dy
+        m.cmd("mouse_button 1", 0.08)
+        m.cmd("mouse_button 0", 0.15)
     elif kind == "shot":
         ppm = os.path.abspath(arg if arg.endswith(".ppm") else arg + ".ppm")
         m.cmd("screendump " + ppm, 0.6)
@@ -93,12 +109,14 @@ def launch(qemu_dir, disk, port, log, boot=None, iso=None):
     args = [qemu, "-L", os.path.join(qemu_dir, "share"), "-machine", "q35", "-m", "1024", "-smp", "2",
             "-drive", "if=pflash,format=raw,readonly=on,file=" + fw.replace("\\", "/"),
             "-drive", "if=pflash,format=raw,file=" + varsf.replace("\\", "/"),
-            "-drive", "file=" + disk.replace("\\", "/") + ",if=none,id=d0,format=qcow2",
+            "-drive", "file=" + disk.replace("\\", "/") + ",if=none,id=d0,format=" + ("raw" if disk.endswith(".raw") else "qcow2"),
             "-device", "nvme,drive=d0,serial=INFINITY",
             "-nic", "none", "-vga", "none", "-device", "VGA,romfile=", "-serial", "file:" + log.replace("\\", "/"), "-display", "none",
             "-monitor", "telnet:127.0.0.1:%d,server,nowait" % port]
     if iso:
         args += ["-cdrom", iso.replace("\\", "/"), "-boot", "d"]
+    if os.environ.get("QDBG"):
+        args += ["-d", os.environ["QDBG"], "-D", os.path.join(os.path.dirname(disk), "qlog.txt")]
     return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=open(os.path.join(os.path.dirname(disk), "qemu_err.txt"), "wb"))
 
 
@@ -107,8 +125,8 @@ def main():
     if mode == "install":
         iso, disk, port, log = sys.argv[3], sys.argv[4], int(sys.argv[5]), sys.argv[6]
         if not os.path.exists(disk):
-            subprocess.run([os.path.join(qemu_dir, "qemu-img.exe"), "create", "-f", "qcow2",
-                            disk, "16G"], check=True, stdout=subprocess.DEVNULL)
+            with open(disk, "wb") as f:
+                f.truncate(16 * 1024 * 1024 * 1024)
         p = launch(qemu_dir, disk, port, log, iso=iso)
         time.sleep(26)
         m = Mon(port)

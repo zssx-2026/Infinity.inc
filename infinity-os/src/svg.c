@@ -46,31 +46,35 @@ static u32 parse_color(const char *p)
     return 0xFF000000u | 0x808080u;
 }
 
-static float num(const char **p)
+static float num(const char **pp)
 {
-    while (**p == ' ' || **p == ',' || **p == '\n' || **p == '\t')
-        (*p)++;
+    // work through a local cursor: poking through **pp on every character
+    // generated a bad address on one of the draws (char** aliasing)
+    const char *p = *pp;
+    while (*p == ' ' || *p == ',' || *p == '\n' || *p == '\t')
+        p++;
     int sign = 1;
-    if (**p == '-')
+    if (*p == '-')
     {
         sign = -1;
-        (*p)++;
+        p++;
     }
-    else if (**p == '+')
-        (*p)++;
+    else if (*p == '+')
+        p++;
     float v = 0;
-    while (**p >= '0' && **p <= '9')
-        v = v * 10 + (float)(**p++ - '0');
-    if (**p == '.')
+    while (*p >= '0' && *p <= '9')
+        v = v * 10 + (float)(*p++ - '0');
+    if (*p == '.')
     {
-        (*p)++;
+        p++;
         float f = 0.1f;
-        while (**p >= '0' && **p <= '9')
+        while (*p >= '0' && *p <= '9')
         {
-            v += (float)(**p++ - '0') * f;
+            v += (float)(*p++ - '0') * f;
             f *= 0.1f;
         }
     }
+    *pp = p;
     return v * (float)sign;
 }
 

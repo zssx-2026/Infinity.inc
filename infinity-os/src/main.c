@@ -48,64 +48,6 @@ static void bootinfo_init(u64 addr)
          g_boot.fb_pitch, (void *)(usize)g_boot.fb_addr, g_mem_kb / 1024);
 }
 
-// A record left by a panic is offered once, before anything else on screen:
-// the person decides whether it may be sent, and the answer is remembered.
-static void crash_consent_prompt(void)
-{
-    Surface *s = g_back;
-    if (!s)
-        return;
-    Font *f19 = font_get(19);
-    Font *f15 = font_get(15);
-    Font *f13 = font_get(13);
-    for (;;)
-    {
-        for (i32 y = 0; y < s->h; y++)
-            gfx_fill(s, (Rect){0, y, s->w, 1}, gfx_lerp(P.bg, P.bg2, (double)y / (double)s->h));
-        i32 pw = MIN(620, s->w - 80), ph = 250;
-        Rect panel = {(s->w - pw) / 2, (s->h - ph) / 2, pw, ph};
-        gfx_round(s, panel, 18, (P.layer & 0xFFFFFF) | 0xD8000000u);
-        Rect logo = {panel.x + 28, panel.y + 26, 44, 44};
-        gfx_round(s, logo, 12, P.accent);
-        text_center(s, f19, logo, RGB(255, 255, 255), "!");
-        text(s, f19, logo.x + 60, panel.y + 26, P.text, "上次启动异常终止");
-        text(s, f13, logo.x + 60, panel.y + 52, P.text3, "Infinity OS " INFINITY_VERSION_FULL);
-        text(s, f15, panel.x + 28, panel.y + 100, P.text2,
-             "系统已保存一份诊断记录，是否允许在下一次启动时发送？");
-        text(s, f13, panel.x + 28, panel.y + 130, P.text3,
-             "不发送也不会影响使用，记录会留在本机 /System/crash.log。");
-        Rect yes = {panel.x + 28, panel.y + 176, 190, 44};
-        gfx_round(s, yes, 12, P.accent);
-        text_center(s, f15, yes, RGB(255, 255, 255), "回车 · 同意发送");
-        Rect no = {panel.x + 236, panel.y + 176, 190, 44};
-        gfx_round(s, no, 12, (P.text3 & 0xFFFFFF) | 0x24000000u);
-        text_center(s, f15, no, P.text2, "Esc · 不发送");
-        fb_present(s, (Rect){0, 0, s->w, s->h});
-
-        input_poll();
-        Event e;
-        while (ev_pop(&e))
-        {
-            if (e.type != EV_KEY || !e.b)
-                continue;
-            if (e.a == KEY_ENTER)
-            {
-                bool stored = reg_put("System/Privacy/CrashReports", "on");
-                klog("[crash] consent stored=%d\n", (int)stored);
-                ifs_save_tree();
-                klog("[crash] consent granted, record kept\n");
-                return;
-            }
-            if (e.a == KEY_ESC || e.a == KEY_BACKSPACE)
-            {
-                klog("[crash] consent declined, record kept locally\n");
-                return;
-            }
-        }
-        sleep_ms(20);
-    }
-}
-
 static void boot_splash(void)
 {
     Surface *b = g_back;
@@ -204,8 +146,6 @@ void kmain(void *bi)
                 klog("[crash] registry: entries=%d dir=%d\n", reg_count(),
                      fs_resolve("/Infinity/System/Program/registry") != NULL);
                 klog("[crash] record: %s\n", peek);
-                if (!allowed)
-                    crash_consent_prompt();
             }
         }
         program_seed();
